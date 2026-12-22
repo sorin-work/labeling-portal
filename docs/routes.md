@@ -25,6 +25,10 @@ lists who can open each page.
 | `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision   | reviewers, managers (not who decided it)     |
 | `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |
 | `/projects/:id/quality`             | Annotator stats, kappa, gold accuracy    | reviewers, managers                          |
+| `/projects/:id/audits`              | Quality audits, not the audit trail      | managers; reviewers see those they work on   |
+| `/projects/:id/audits/new`          | Count what matches and draw a sample     | admin, project manager                       |
+| `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
+| `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
 | `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
 | `/projects/:id/members`             | Add people, reset qualification          | admin, project manager                       |
@@ -43,6 +47,14 @@ lists who can open each page.
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
 in [architecture](architecture.md#changing-the-schema-once-work-exists).
+
+`/projects/:id/audits/new` takes the filters `batch`, `annotator`,
+`reviewer`, `from` and `to` in the address and counts what matches. An
+audit takes `intent=ask` and `take-off` with a `userId`, and `intent=close`,
+which needs `partial=yes` while items are open. An item takes `intent=save`. A
+save that comes after the close, after somebody else's save or from an old
+form gets 409, and one on work the person had a hand in 403. A reviewer who
+was not asked gets 403 on the audit.
 
 `/audit` takes `person`, `action`, `project`, `from`, `to` (days in UTC,
 both included; no dates means all of them) and `page`. Every read names the
@@ -75,6 +87,7 @@ These are resource routes that return files or JSON instead of pages.
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                  | Example import file for the project's schema                             |
 | `GET /projects/:id/quality.csv`                                | Annotator quality table                                                  |
+| `GET /projects/:id/audits/:auditId/results.csv`                | Quality audit, one row per item (admins, project managers)               |
 | `GET /payouts/export?from=&to=`                                | Payout CSV, one row per person, project, rate                            |
 | `GET /payouts/runs/:runId/export`                              | The CSV of a closed pay run, read from its copied lines                  |
 | `GET /audit/export?person=&action=&project=&from=&to=`         | Audit CSV with the filters of `/audit`, oldest first (admins)            |

@@ -200,6 +200,38 @@ are categorical is decided by `categoricalValue` in
 `isCategorical`, which the quality page asks, is derived from it, so the
 two cannot disagree.
 
+## Quality audits
+
+The numbers above come from people inside the workflow: annotators compared
+with each other, and reviewers who look at work while deciding on it. An audit
+asks afterwards, of a random sample of what was accepted, how much of it is
+right. How it works is in [architecture](architecture.md#quality-audits).
+
+- **Error rate**: audited items found wrong, divided by the audited items.
+  Items nobody audited are left out, and the page says how many. If those are
+  the hard ones, the rate is too low.
+- **Likely range**: the 95% Wilson interval. With 1 wrong of 20 the rate is 5%
+  and the range 0.9% to 24%: a sample that small cannot tell a good batch from
+  a bad one. With 10 wrong of 200 it is 2.7% to 9%. The range takes no account
+  of how much of the pool was drawn, so with a large share it is wider than it
+  has to be.
+- Once everything that matched was audited there is no range: the rate is a
+  count, not an estimate.
+- **By annotator and by reviewer**: parts of the same sample, so each has fewer
+  items and a wider range. Under 20 audited items the page shows the range but
+  no rate. The lists are in order of items audited, not of the rate, since the
+  highest of many small rates is mostly chance. When two ranges overlap, the
+  difference can be chance too. For a statement about one person, make an audit
+  of their work alone.
+- **By category**: the audited items with at least one finding of the category.
+  An item can be in several, so they do not add up to the error rate, and a
+  right answer can have minor findings.
+- Each item is judged by one auditor, and auditors err as well. The range covers
+  the luck of the draw, not that. Two answers to the same task count as two
+  items, though a hard task makes both go wrong more often.
+- The rate is about the work that matched when the sample was drawn: not about
+  work accepted later, and not about gold tasks or disputed work.
+
 ## Suggested answers
 
 When tasks carry suggestions (see `docs/architecture.md`), the quality page
