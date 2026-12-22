@@ -1,8 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import { data, Form, Link } from 'react-router';
 
+import { AudienceForm } from '~/components/audience-fields';
 import { Pagination } from '~/components/pagination';
 import { Alert, Badge, Button, EmptyState, Input, PageHeader } from '~/components/ui';
+import { coverageProblem, describeAudience, readAudience } from '~/domain/audience';
 import { taskPreview } from '~/domain/preview';
 import { MAX_BATCH_PRIORITY, parseBatchPriority } from '~/domain/queue-order';
 import { refSuffix } from '~/domain/reference';
@@ -13,6 +15,12 @@ import { formatDate, formatDateTime, TASK_STATUS_BADGES } from '~/lib/format';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { badRequest, notFound } from '~/lib/http';
 import { paginate, readPage } from '~/lib/pagination';
+import {
+  audienceOptions,
+  audiencesOf,
+  batchCoverage,
+  setBatchAudience,
+} from '~/models/audience.server';
 import {
   batchStanding,
   deleteBatch,
@@ -84,8 +92,23 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
   });
 
+  const audience = (await audiencesOf([batch])).get(batch.id)!;
+  const coverage = (await batchCoverage({ batchId: batch.id })).get(batch.id);
+  const isTest =
+    (await prisma.task.count({ where: { batchId: batch.id, isQualification: true } })) > 0;
+
   return {
     projectId: project.id,
+    // the qualification test is for everyone who wants to work on the project
+    audience: isTest
+      ? null
+      : {
+          names: audience.names,
+          teamIds: audience.teamIds,
+          userIds: audience.userIds,
+          options: await audienceOptions(project, audience),
+        },
+    problem: coverage ? coverageProblem(coverage) : null,
     batch: {
       id: batch.id,
       name: batch.name,
@@ -101,7 +124,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     status,
     q,
     page,
-    openBatches: await openBatches(project.id),
+    openBatches: await openBatches(project.id, undefined, [batch.id]),
     tasks: tasks.map((t) => ({
       id: t.id,
       position: t.position,
@@ -203,6 +226,26 @@ export async function action({ request, params }: Route.ActionArgs) {
       changed.ok
         ? `Priority set to ${priority.value}. It counts from the next task anyone asks for.`
         : `The priority is ${priority.value} already.`,
+    );
+  }
+  if (form.get('intent') === 'audience') {
+    const read = readAudience(form);
+    if (!read.ok) return data({ error: read.error }, { status: 400 });
+    const changed = await setBatchAudience(project, params.batchId, current.user.id, read.choice);
+    if (!changed.ok) {
+      switch (changed.error) {
+        case 'not_found':
+          throw notFound('Batch not found');
+        case 'refused':
+          return data({ error: changed.message }, { status: 400 });
+        case 'unchanged':
+          return redirectWithFlash(request, here, 'That is who the batch is for already.');
+      }
+    }
+    return redirectWithFlash(
+      request,
+      here,
+      `The batch is for ${describeAudience(changed.names)} from the next task anyone asks for. Tasks that are being worked on can be finished.`,
     );
   }
   if (form.get('intent') === 'pause' || form.get('intent') === 'resume') {
@@ -339,6 +382,12 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
           .
         </p>
       </div>
+      {loaderData.problem && (
+        <div className="mb-4">
+          <Alert>{loaderData.problem}</Alert>
+        </div>
+      )}
+      {loaderData.audience && <AudienceForm {...loaderData.audience} />}
       <div className="mb-3 flex flex-wrap items-center gap-1">
         {filters.map((f) => (
           <Link
@@ -392,6 +441,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
                     {openBatches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
+                        {b.audience ? `, for ${b.audience}` : ''}
                       </option>
                     ))}
                   </select>

@@ -33,6 +33,7 @@ export default [
     route('payouts', 'routes/payouts.tsx'),
     route('earnings', 'routes/earnings.tsx'),
     route('people', 'routes/people.tsx'),
+    route('teams', 'routes/teams.tsx'),
     route('audit', 'routes/audit.tsx'),
     route('account', 'routes/account.tsx'),
     route('notifications', 'routes/notifications.tsx'),

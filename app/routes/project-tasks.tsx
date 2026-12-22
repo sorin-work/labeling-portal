@@ -137,12 +137,12 @@ const movePlan = ({ ids, from, leftOut, notes, target, digest }: MovePlan) => ({
   notes,
   digest,
 });
-const goldPlan = ({ ids, leftOut, target, digest }: GoldPlan) => ({
+const goldPlan = ({ ids, leftOut, notes, target, digest }: GoldPlan) => ({
   tasks: ids.length,
   target: target.name,
   from: [],
   leftOut,
-  notes: [],
+  notes,
   digest,
 });
 

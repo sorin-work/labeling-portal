@@ -37,6 +37,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     { to: '/earnings', label: 'Earnings', show: can(role, 'annotate') },
     { to: '/payouts', label: 'Payouts', show: can(role, 'viewPayouts') },
     { to: '/people', label: 'People', show: can(role, 'manageUsers') },
+    { to: '/teams', label: 'Teams', show: can(role, 'manageTeams') },
     { to: '/audit', label: 'Audit', show: can(role, 'viewAudit') },
   ].filter((link) => link.show);
 
@@ -97,7 +98,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
                 end={link.to === '/'}
                 className={({ isActive }) =>
                   cx(
-                    'rounded-md px-3 py-1.5 text-sm font-medium',
+                    'rounded-md px-2 py-1.5 text-sm font-medium lg:px-3',
                     isActive ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-100',
                   )
                 }

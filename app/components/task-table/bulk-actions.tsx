@@ -25,8 +25,13 @@ export type BulkReply = {
 
 export type BulkTargets = {
   /** batches to move to; null for people who may not move tasks */
-  move: Array<{ id: string; name: string; pausedAt: Date | string | null }> | null;
-  gold: Array<{ id: string; name: string }> | null;
+  move: Array<{
+    id: string;
+    name: string;
+    pausedAt: Date | string | null;
+    audience?: string | null;
+  }> | null;
+  gold: Array<{ id: string; name: string; audience?: string | null }> | null;
   export: Array<{ name: string; label: string; hint: string }> | null;
 };
 
@@ -260,6 +265,7 @@ function BulkDialog({
                     <option key={batch.id} value={batch.id}>
                       {batch.name}
                       {'pausedAt' in batch && batch.pausedAt ? ' (paused)' : ''}
+                      {batch.audience ? `, for ${batch.audience}` : ''}
                     </option>
                   ))}
                 </select>
