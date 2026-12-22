@@ -1,4 +1,5 @@
 import { checkChoice, type AudienceChoice } from '~/domain/audience';
+import { DUPLICATE_CHOICES, parseDuplicateChoice } from '~/domain/duplicates';
 import { MAX_IMPORT_BYTES } from '~/domain/import';
 import { apiRoute } from '~/lib/api.server';
 import { apiError } from '~/lib/auth.server';
@@ -15,7 +16,10 @@ const MAX_KEY = 200;
  * all or nothing, with the same limits and the same `{ line, message }`
  * problems. `?name=` names the batch and `?filename=` helps tell the format;
  * `?qualification=1` makes the rows qualification questions. `?team=` and
- * `?tag=`, each as often as needed, say who the batch is for. With an
+ * `?tag=`, each as often as needed, say who the batch is for.
+ * `?duplicates=` says what to do with rows that are there already: `import`
+ * takes them in, which is also what happens without it, `skip` leaves them
+ * out and `stop` imports nothing when there are any. With an
  * `Idempotency-Key` header, sending the same upload again answers with the
  * batch the first one made, and nothing is imported twice.
  */
@@ -28,6 +32,11 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
     return apiError(400, `Idempotency-Key must be 1 to ${MAX_KEY} characters.`);
   }
   const url = new URL(request.url);
+  const said = url.searchParams.get('duplicates');
+  const duplicates = said === null ? 'import' : parseDuplicateChoice(said);
+  if (duplicates === null) {
+    return apiError(400, `duplicates can be ${DUPLICATE_CHOICES.join(', ')}.`);
+  }
   let audience: AudienceChoice = null;
   if (url.searchParams.has('team') || url.searchParams.has('tag')) {
     const teams = await teamIdsByName(current.membership.orgId, url.searchParams.getAll('team'));
@@ -62,7 +71,15 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
     idempotencyKey: key,
     via: 'api',
     audience,
+    duplicates,
   });
+  // asked to leave them out, and that was every row: done, with nothing to add
+  if (!result.ok && result.nothingLeft) {
+    return Response.json(
+      { batch: null, repeated: false, duplicates: result.duplicates },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   if (!result.ok) {
     const { status, ...body } = result;
     return Response.json(
@@ -72,6 +89,7 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
         more: body.more ?? 0,
         unit: body.unit ?? 'line',
         validRows: body.validRows ?? 0,
+        ...(body.duplicates ? { duplicates: body.duplicates } : {}),
       },
       { status, headers: { 'Cache-Control': 'no-store' } },
     );
@@ -86,6 +104,7 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
         createdAt: result.batch.createdAt.toISOString(),
       },
       repeated: result.repeated,
+      duplicates: result.duplicates,
     },
     { status: result.repeated ? 200 : 201, headers: { 'Cache-Control': 'no-store' } },
   );
