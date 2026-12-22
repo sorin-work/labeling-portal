@@ -1,6 +1,7 @@
 import type { Answer } from './answers';
 import { parseCsv, sniffDelimiter, unguardFormula, type Delimiter } from './csv';
 import { turnsOf } from './conversation';
+import { isAddress } from './files';
 import { goldFromConsensus, parseGold } from './gold';
 import { parsePrediction } from './prelabel';
 import { imageFields, requiredFields, type TaskSchema } from './task-schema';
@@ -487,7 +488,21 @@ export type ImportOptions = {
   qualification?: boolean;
   /** internal image hosts this installation allows, lower case (`INTERNAL_IMAGE_HOSTS`) */
   internalImageHosts?: readonly string[];
+  /**
+   * Only where the installation keeps files: what is wrong with a picture that
+   * is given by a name instead of an address, or null when the file is there.
+   */
+  fileProblem?: (name: string) => string | null;
 };
+
+/** What is wrong with a value in a field that is shown as a picture, or null. */
+function imageProblem(value: unknown, options: ImportOptions): string | null {
+  if (isImageRef(value, options.internalImageHosts)) return null;
+  const { fileProblem } = options;
+  if (!fileProblem) return 'must be a public http(s) URL or a path starting with /';
+  if (typeof value === 'string' && !isAddress(value)) return fileProblem(value);
+  return 'must be a public http(s) URL, a path starting with / or the name of a file';
+}
 
 /**
  * What a kind asks of the row besides having its fields: the row to store, or
@@ -570,12 +585,12 @@ export function parseImport(
       errors.push({ line: record.line, message: `Missing ${missing.join(', ')}` });
       continue;
     }
-    const badImage = images.find((f) => !isImageRef(data[f], options.internalImageHosts));
-    if (badImage !== undefined) {
-      errors.push({
-        line: record.line,
-        message: `${badImage} must be a public http(s) URL or a path starting with /`,
-      });
+    const badImages = images.flatMap((field) => {
+      const problem = imageProblem(data[field], options);
+      return problem ? [`${field} ${problem}`] : [];
+    });
+    if (badImages.length > 0) {
+      errors.push({ line: record.line, message: badImages[0] });
       continue;
     }
     const checked = readRowData(schema, data);

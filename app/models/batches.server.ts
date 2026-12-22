@@ -15,6 +15,7 @@ import {
   writeAudience,
 } from './audience.server';
 import { queueMoved } from './automation-events.server';
+import { claimFiles, dropUnusedFiles, FilesChanged, type BatchFile } from './files.server';
 import { startPrelabel } from './prelabel.server';
 
 export type CreateBatchResult =
@@ -26,7 +27,8 @@ export type CreateBatchResult =
       /** an earlier upload with the same Idempotency-Key made it; nothing new was written */
       repeated: boolean;
     }
-  | { ok: false; error: 'schema_changed' | 'key_reused' }
+  /** `files_changed`: a file its rows name was removed, or brought by another import */
+  | { ok: false; error: 'schema_changed' | 'key_reused' | 'files_changed' }
   /** who the batch is for could not be used, and why */
   | { ok: false; error: 'audience'; message: string };
 
@@ -85,6 +87,8 @@ export async function createBatch(
      * the tasks, so nobody else gets one of them in between.
      */
     audience?: AudienceChoice;
+    /** the files of this installation that the rows name; they get their names here */
+    files?: BatchFile[];
   },
 ): Promise<CreateBatchResult> {
   const key = input.idempotencyKey ?? null;
@@ -97,6 +101,7 @@ export async function createBatch(
       const earlier = await earlierBatch(prisma, projectId, key, input.idempotencyHash ?? null);
       if (earlier) return earlier;
     }
+    if (error instanceof FilesChanged) return { ok: false, error: 'files_changed' };
     throw error;
   }
 }
@@ -156,6 +161,7 @@ async function writeBatch(
       })),
     });
     if (choice) await writeAudience(tx, batch.id, choice);
+    if (input.files?.length) await claimFiles(tx, projectId, input.files);
     // the job commits with the batch, so a crash cannot leave one without the other
     if (batch.prelabelState === 'PENDING') await startPrelabel(tx, batch.id);
     await logActivity(tx, {
@@ -352,6 +358,7 @@ export async function deleteBatch(
     }
     const tasks = await tx.task.count({ where: { batchId } });
     await tx.batch.delete({ where: { id: batchId } });
+    await dropUnusedFiles(tx, projectId);
     await logActivity(tx, {
       projectId,
       actorId,
