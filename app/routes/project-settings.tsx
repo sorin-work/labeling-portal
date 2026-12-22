@@ -5,6 +5,7 @@ import { CheckEditor } from '~/components/check-editor';
 import { LlmCheckLink } from '~/components/llm-check-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
+import { SaveTemplateForm } from '~/components/templates/save-template-form';
 import { Alert, Button, Card } from '~/components/ui';
 import { readChecks } from '~/domain/checks';
 import { centsToDecimal } from '~/domain/payouts';
@@ -29,6 +30,7 @@ import {
   setProjectStatus,
   updateProject,
 } from '~/models/projects.server';
+import { saveAsTemplate } from '~/models/templates.server';
 
 import type { Route } from './+types/project-settings';
 
@@ -116,6 +118,35 @@ export async function action({ request, params }: Route.ActionArgs) {
       request,
       `/projects/${copy.id}/settings`,
       'Created a copy as a draft.',
+    );
+  }
+
+  if (intent === 'template') {
+    const saved = await saveAsTemplate(
+      project,
+      { name: form.get('name'), description: form.get('description') },
+      current.user.id,
+    );
+    if (!saved.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          templateErrors: saved.errors,
+        },
+        { status: 400 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      `Saved as the template “${saved.name}”. It is offered for every new project.${
+        saved.left.length > 0
+          ? ` Left out, because it does not run in this project: ${saved.left.join(' and ')}.`
+          : ''
+      }`,
     );
   }
 
@@ -338,6 +369,12 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             Duplicate project
           </Button>
         </Form>
+        <SaveTemplateForm
+          project={project}
+          errors={
+            actionData && 'templateErrors' in actionData ? actionData.templateErrors : undefined
+          }
+        />
       </Card>
     </div>
   );

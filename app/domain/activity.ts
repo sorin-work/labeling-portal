@@ -23,6 +23,10 @@ export const ACTIVITY_ACTIONS = {
   'project.llm_check': 'Language model check changed',
   'project.llm_trial': 'Language model check tried',
   'project.limits': 'Due date or budget changed',
+  'template.saved': 'Project saved as a template',
+  'template.imported': 'Project template imported',
+  'template.changed': 'Project template renamed',
+  'template.removed': 'Project template removed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -64,6 +68,7 @@ export const ACTIVITY_ACTIONS = {
   'export.labels': 'Labels downloaded',
   'export.quality': 'Quality table downloaded',
   'export.payouts': 'Pay report downloaded',
+  'export.template': 'Project template downloaded',
   'payrun.closed': 'Pay period closed as paid',
   'quality_audit.created': 'Quality audit made',
   'quality_audit.asked': 'Reviewer asked to audit',
@@ -238,7 +243,9 @@ export function describeActivity(action: string, detail: unknown): string {
   const project = typeof d.projectName === 'string' ? ` “${d.projectName}”` : '';
   switch (action as ActivityAction) {
     case 'project.created':
-      return `created the project${project}`;
+      return `created the project${project}${
+        typeof d.template === 'string' ? ` from the template “${d.template}”` : ''
+      }`;
     case 'project.settings': {
       const parts = describeSettingsChanges(d.changes);
       return parts.length
@@ -276,6 +283,16 @@ export function describeActivity(action: string, detail: unknown): string {
       }
       return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
     }
+    case 'template.saved':
+      return `saved the project${project} as the template “${String(d.name)}”`;
+    case 'template.imported':
+      return `imported the project template “${String(d.name)}” from a file`;
+    case 'template.changed':
+      return d.from === d.name
+        ? `changed the description of the project template “${String(d.name)}”`
+        : `renamed the project template “${String(d.from)}” to “${String(d.name)}”`;
+    case 'template.removed':
+      return `removed the project template “${String(d.name)}”`;
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
@@ -391,6 +408,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
+    case 'export.template':
+      return `downloaded the project template “${String(d.name)}”`;
     case 'export.payouts':
       return d.runId
         ? `downloaded the closed pay run for ${String(d.from)} to ${String(d.to)}`

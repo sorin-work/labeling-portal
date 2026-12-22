@@ -104,6 +104,15 @@ export async function saveCheckSettings(
   });
 }
 
+/** A new project made from a template gets its rules, switched off as in a copy. */
+export async function addCheckSettings(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  settings: Omit<CheckSettings, 'enabled'>,
+): Promise<void> {
+  await tx.llmCheck.create({ data: { ...settings, enabled: false, projectId } });
+}
+
 /** A copied project gets the rules, switched off: sending data out is decided per project. */
 export async function copyCheckSettings(
   tx: Prisma.TransactionClient,

@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@pr
 import { settingsChanges } from '~/domain/activity';
 import { parsePrelabel } from '~/domain/prelabel';
 import type { ProjectInput } from '~/domain/project-form';
+import { copiedColumns, type CarriedSetup, type CopiedTable } from '~/domain/project-setup';
 import {
   breakingChanges,
   diffSchema,
@@ -18,7 +19,7 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
-import { copyCheckSettings } from './llm-check.server';
+import { addCheckSettings, copyCheckSettings } from './llm-check.server';
 import { notify } from './notifications.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -86,20 +87,44 @@ export function projectSchema(project: Pick<Project, 'schema'>): TaskSchema {
   return parsed.schema;
 }
 
-/** Creates a project as a draft, with its entry in the audit trail. */
-export async function createProject(orgId: string, input: ProjectInput, actorId: string) {
+/**
+ * Creates a project as a draft, with its entry in the audit trail. `start`
+ * is what came from a template: its name, and the settings that the project
+ * form has no field for (`readCarried`).
+ */
+export async function createProject(
+  orgId: string,
+  input: ProjectInput,
+  actorId: string,
+  start?: { template: string | null; carried: CarriedSetup },
+) {
   return prisma.$transaction(async (tx) => {
-    const project = await tx.project.create({ data: projectData(orgId, input) });
+    const { prelabel, checks, llmCheck, ...rest } = start?.carried ?? NOTHING_CARRIED;
+    // a carried setting that is not written here would be lost without a word
+    rest satisfies Record<string, never>;
+    const project = await tx.project.create({
+      data: {
+        ...projectData(orgId, input),
+        prelabel: prelabel ?? Prisma.DbNull,
+        checks: checks as Prisma.InputJsonValue,
+      },
+    });
+    if (llmCheck) await addCheckSettings(tx, project.id, llmCheck);
     await logActivity(tx, {
       orgId,
       projectId: project.id,
       actorId,
       action: 'project.created',
-      detail: { projectName: project.name },
+      detail: {
+        projectName: project.name,
+        ...(start?.template ? { template: start.template } : {}),
+      },
     });
     return project;
   });
 }
+
+const NOTHING_CARRIED: CarriedSetup = { prelabel: null, checks: [], llmCheck: null };
 
 function projectData(orgId: string, input: ProjectInput) {
   return {
@@ -465,48 +490,43 @@ export async function setProjectStatus(
   });
 }
 
+/** How a duplicate gets its own rows of each table that `PROJECT_PARTS` copies. */
+const COPY_TABLE: Record<
+  CopiedTable,
+  (tx: Prisma.TransactionClient, fromId: string, toId: string) => Promise<void>
+> = {
+  members: async (tx, fromId, toId) => {
+    const members = await tx.projectMember.findMany({
+      where: { projectId: fromId },
+      select: { userId: true },
+    });
+    await tx.projectMember.createMany({
+      data: members.map(({ userId }) => ({ projectId: toId, userId })),
+    });
+  },
+  llmCheck: copyCheckSettings,
+};
+
 /**
  * Copies a project's setup (schema, instructions, rates, members) into a new
- * draft. Tasks, submissions and qualification results are not copied.
+ * draft. What is copied is decided in `PROJECT_PARTS`, which the templates
+ * use too. Tasks, submissions and qualification results are not copied.
  */
 export async function duplicateProject(project: Project, actorId: string) {
-  const members = await prisma.projectMember.findMany({
-    where: { projectId: project.id },
-    select: { userId: true },
-  });
   return prisma.$transaction(async (tx) => {
+    const { schema, prelabel, checks, ...columns } = copiedColumns(project);
     const copy = await tx.project.create({
       data: {
+        ...columns,
         orgId: project.orgId,
         name: `${project.name} (copy)`.slice(0, 120),
         description: project.description,
-        instructions: project.instructions,
-        kind: project.kind,
-        schema: project.schema as Prisma.InputJsonValue,
-        prelabel:
-          project.prelabel === null ? Prisma.DbNull : (project.prelabel as Prisma.InputJsonValue),
-        checks: project.checks as Prisma.InputJsonValue,
-        overlap: project.overlap,
-        timeLimitMinutes: project.timeLimitMinutes,
-        reviewRequired: project.reviewRequired,
-        reviewSamplePercent: project.reviewSamplePercent,
-        disputeWindowDays: project.disputeWindowDays,
-        goldFeedback: project.goldFeedback,
-        queueOrder: project.queueOrder,
-        goldEvery: project.goldEvery,
-        agreementThreshold: project.agreementThreshold,
-        maxExtraAnnotators: project.maxExtraAnnotators,
-        dailyTaskLimit: project.dailyTaskLimit,
-        qualificationRequired: project.qualificationRequired,
-        qualificationPassPercent: project.qualificationPassPercent,
-        payMode: project.payMode,
-        rateCents: project.rateCents,
-        workLayout: project.workLayout,
-        workLayoutLocked: project.workLayoutLocked,
-        members: { create: members },
+        schema: schema as Prisma.InputJsonValue,
+        prelabel: prelabel === null ? Prisma.DbNull : (prelabel as Prisma.InputJsonValue),
+        checks: checks as Prisma.InputJsonValue,
       },
     });
-    await copyCheckSettings(tx, project.id, copy.id);
+    for (const copyTable of Object.values(COPY_TABLE)) await copyTable(tx, project.id, copy.id);
     await logActivity(tx, {
       orgId: project.orgId,
       projectId: project.id,

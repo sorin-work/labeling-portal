@@ -38,7 +38,7 @@ export function renderPage({
   url: string;
   /** the route module's default export */
   Component: unknown;
-  /** the loader's data, or a function of the route's params that returns it */
+  /** the loader's data, or a function of the route's params and address that returns it */
   loaderData: unknown;
   action?: (args: { request: Request }) => unknown;
   /** further pages next to it, to navigate to */
@@ -48,7 +48,8 @@ export function renderPage({
 }) {
   const loader =
     typeof loaderData === 'function'
-      ? ({ params }: { params: Record<string, string | undefined> }) => loaderData(params)
+      ? ({ params, request }: { params: Record<string, string | undefined>; request: Request }) =>
+          loaderData(params, request.url)
       : () => loaderData;
   const Stub = createRoutesStub([
     {

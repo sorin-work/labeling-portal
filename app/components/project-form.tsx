@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Form } from 'react-router';
 
 import { agreementExplained, MAX_EXTRA_ANNOTATORS } from '~/domain/adjudication';
@@ -80,6 +80,8 @@ type ProjectFormProps = {
   allowTemplates: boolean;
   /** Tasks of the project that the builder's preview can be tried on. */
   tasks?: PreviewTask[];
+  /** more of the form, shown before its button: what a template brings along */
+  extras?: ReactNode;
 };
 
 /**
@@ -117,9 +119,10 @@ function ProjectSettingsFields({
   defaults,
   errors,
   submitLabel,
+  extras,
   formId,
   builder,
-}: Pick<ProjectFormProps, 'defaults' | 'errors' | 'submitLabel'> & {
+}: Pick<ProjectFormProps, 'defaults' | 'errors' | 'submitLabel' | 'extras'> & {
   formId: string;
   builder: TaskBuilderState;
 }) {
@@ -374,6 +377,8 @@ function ProjectSettingsFields({
         locked={defaults.workLayoutLocked}
         error={errors?.workLayout}
       />
+
+      {extras}
 
       <div className="flex justify-end">
         <Button type="submit">{submitLabel}</Button>
