@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId } from 'react';
 
 /** A labelled box for a few sentences: a comment to a batch, a note, a reply. */
 export function TextField({
@@ -11,25 +11,34 @@ export function TextField({
   rows = 3,
 }: {
   label: string;
-  hint?: ReactNode;
+  hint?: string;
   name: string;
   max: number;
   required?: boolean;
   defaultValue?: string;
   rows?: number;
 }) {
+  const id = useId();
   return (
-    <label className="block text-sm font-medium text-slate-700">
-      {label}
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-slate-700">
+        {label}
+      </label>
       <textarea
+        id={id}
         name={name}
         rows={rows}
         required={required}
         maxLength={max}
         defaultValue={defaultValue}
-        className="mt-1 block w-full rounded-md px-3 py-2 font-normal ring-1 ring-slate-300"
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="mt-1 block w-full rounded-md px-3 py-2 text-sm ring-1 ring-slate-300"
       />
-      {hint && <span className="mt-1 block text-xs font-normal text-slate-600">{hint}</span>}
-    </label>
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-slate-600">
+          {hint}
+        </p>
+      )}
+    </div>
   );
 }

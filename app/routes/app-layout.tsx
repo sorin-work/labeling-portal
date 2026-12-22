@@ -66,7 +66,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         Skip to content
       </a>
       <header className="border-b border-slate-200 bg-white">
-        <div className="page-width mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-6">
+        <div className="page-width mx-auto flex max-w-6xl items-center gap-2 px-4 py-3 sm:gap-6">
           <details className="relative sm:hidden">
             <summary className="cursor-pointer list-none rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
               <span className="sr-only">Menu</span>

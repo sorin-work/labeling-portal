@@ -198,7 +198,7 @@ function Decide({ batch }: { batch: LoaderData['batch'] }) {
   const refusal = sendBackRefusal(batch, batch.marks, 'all');
   if (refusal) return null;
   const cannotAccept = acceptRefusal(batch, batch.marks);
-  const marked = batch.marks === 1 ? '1 marked task' : `${batch.marks} marked tasks`;
+  const marked = batch.marks === 1 ? 'marked task' : `${batch.marks} marked tasks`;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {cannotAccept !== 'already_accepted' && (
