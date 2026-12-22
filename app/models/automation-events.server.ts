@@ -23,8 +23,9 @@ import { goldStandings } from './quality.server';
  * Automations never call these: what one does starts no other one.
  *
  * Lock order: these come after every row the caller locks. First an advisory
- * lock, batches (in task-events.server.ts) before gold before the queue, then the automation rows
- * (`FOR KEY SHARE`, which only a removal of one waits for), then the marks.
+ * lock, batches (in task-events.server.ts) before gold before the queue, then
+ * the automation rows (`FOR KEY SHARE`, which only a removal of one waits for),
+ * then the marks.
  * Whoever holds them only has its commit left to do.
  */
 
