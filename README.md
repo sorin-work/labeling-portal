@@ -281,13 +281,17 @@ docker compose up --build
 ```
 
 Open http://localhost:4421. On first start the database is migrated and a demo
-organisation, _Harbor Data Labs_, is created with six projects (one per
-labeling kind), a few weeks of reviewed work, gold tasks and a qualification
-test, a seventh, _Support ticket topics_, in the middle of its run for the
-Progress tab, an eighth, _Incident report severity_, with two review
-stages, a ninth, _Travel support messages_, with a client, and _Reasons for
-returns_, where the work of one annotator has a sign to look at. Every demo
-account uses the password `labeling-demo`:
+organisation, _Harbor Data Labs_, is created with twelve projects. Seven are
+there for the labeling kinds, one each, with a few weeks of reviewed work,
+gold tasks and a qualification test. The others show one thing each:
+
+- _Support ticket topics_: the middle of a run, for the Progress tab
+- _Incident report severity_: two review stages
+- _Four assistants compared_: results by model
+- _Reasons for returns_: a sign of careless work to look at
+- _Travel support messages_: a client who accepts batches
+
+Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |
