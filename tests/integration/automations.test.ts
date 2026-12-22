@@ -540,6 +540,93 @@ describe('running', () => {
   });
 });
 
+describe('calling a webhook', () => {
+  const webhook = (project: Project, over: Partial<{ enabled: boolean }> = {}) =>
+    prisma.webhook.create({
+      data: {
+        projectId: project.id,
+        url: 'https://hooks.example.test/in?key=hidden',
+        secret: 'sealed',
+        events: ['batch.completed'],
+        ...over,
+      },
+    });
+  const settleAll = async () => {
+    // the runs only: nothing is sent from a test
+    const { automationJob } = await import('~/models/automations.server');
+    for (const job of await prisma.job.findMany({ where: { kind: 'automation', doneAt: null } })) {
+      await automationJob.run(job.payload, {
+        job,
+        holds: async () => true,
+        now: () => new Date(),
+      } as never);
+    }
+  };
+
+  it('queues one message with the batch, and names the host only in the trail', async () => {
+    const { project, ann, automate } = await setup();
+    await createTasks(project.id, [{ text: 'a' }]);
+    const { id } = await webhook(project);
+    await automate({ kind: 'batch.completed' }, [{ kind: 'webhook', webhook: id }]);
+    await submitWork(project, ann.id, good);
+    await settleAll();
+    await settleAll();
+    const messages = await prisma.webhookMessage.findMany({ where: { event: 'automation' } });
+    expect(messages).toMatchObject([
+      {
+        webhookId: id,
+        state: 'WAITING',
+        payload: {
+          event: 'automation',
+          trigger: 'batch.completed',
+          automation: { name: 'Rule 1' },
+          batch: { name: 'batch' },
+          numbers: { batchTasks: 1 },
+        },
+      },
+    ]);
+    expect(await prisma.job.count({ where: { kind: 'webhook' } })).toBe(2);
+    const [entry] = await trail('automation.called');
+    expect(entry).toMatchObject({ actorId: null, detail: { host: 'hooks.example.test' } });
+    expect(JSON.stringify(await prisma.activity.findMany())).not.toContain('hidden');
+  });
+
+  it('says nothing about who did the work', async () => {
+    const { project, ann, reviewer, automate } = await setup({ reviewRequired: true });
+    const [task] = await createTasks(project.id, [{ text: 'a' }]);
+    const { id } = await webhook(project);
+    await automate({ kind: 'submission.sent_back' }, [{ kind: 'webhook', webhook: id }]);
+    const work = await submitWork(project, ann.id, good);
+    const input = { decision: 'SEND_BACK', comment: 'Look again', qaScore: 2 } as never;
+    await recordReview(work.id, reviewer.id, input);
+    await settleAll();
+    const [{ payload }] = await prisma.webhookMessage.findMany();
+    expect(payload).toMatchObject({
+      task: { id: task.id, externalId: task.externalId },
+      numbers: { qaScore: 2, timesSentBack: 1 },
+    });
+    const body = JSON.stringify(payload);
+    for (const secret of [ann.id, 'Ann', reviewer.id, 'Rita']) expect(body).not.toContain(secret);
+  });
+
+  it('fails when the webhook is off or gone', async () => {
+    const { project, ann, automate } = await setup();
+    await createTasks(project.id, [{ text: 'a' }]);
+    const { id } = await webhook(project, { enabled: false });
+    const off = await automate({ kind: 'batch.completed' }, [{ kind: 'webhook', webhook: id }]);
+    const gone = await automate({ kind: 'batch.completed' }, [{ kind: 'webhook', webhook: 'x' }]);
+    await submitWork(project, ann.id, good);
+    await settleAll();
+    expect(await runs(off)).toMatchObject([
+      { state: 'FAILED', results: [{ text: 'The webhook to hooks.example.test is turned off' }] },
+    ]);
+    expect(await runs(gone)).toMatchObject([
+      { state: 'FAILED', results: [{ text: 'The webhook is not there any more' }] },
+    ]);
+    expect(await prisma.webhookMessage.count()).toBe(0);
+  });
+});
+
 describe('proposals', () => {
   /** Ann drops under the value with three wrong gold answers. */
   async function dropped(actions: Action[]) {

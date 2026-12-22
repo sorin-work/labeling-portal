@@ -63,7 +63,12 @@ export function AutomationsLink({ projectId }: { projectId: string }) {
 }
 
 type Named = { id: string; name: string };
-export type FormChoices = { batches: Named[]; annotators: Named[]; recipients: Named[] };
+export type FormChoices = {
+  batches: Named[];
+  annotators: Named[];
+  recipients: Named[];
+  webhooks: Named[];
+};
 
 const selectClass =
   'block w-full min-w-0 rounded-md border-0 px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600';
@@ -435,6 +440,7 @@ const ACTION_OPTIONS: Record<ActionKind, string> = {
   notify: 'tell someone',
   batch_priority: 'set the priority of a batch',
   batch_pause: 'pause a batch',
+  webhook: 'call a webhook',
   review_all: ACTIONS.review_all.title,
   take_off_queue: ACTIONS.take_off_queue.title,
 };
@@ -771,6 +777,25 @@ function ActionFields({
         <>
           <span>pause</span>
           {batch}
+        </>
+      );
+    case 'webhook':
+      return (
+        <>
+          <span>{ACTIONS.webhook.title}</span>
+          <NamedPart
+            id={`${id}-webhook`}
+            label="Webhook"
+            empty={
+              choices.webhooks.length > 0
+                ? 'Pick a webhook'
+                : 'No webhooks yet: make one in the settings'
+            }
+            value={action.webhook}
+            options={choices.webhooks}
+            error={errorId}
+            onChange={(next) => onChange({ webhook: next })}
+          />
         </>
       );
     case 'review_all':

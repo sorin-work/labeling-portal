@@ -18,8 +18,13 @@ const choices = {
   batches: [{ id: 'b1', name: 'March' }],
   annotators: [{ id: 'u2', name: 'Ann Annotator' }],
   recipients: [{ id: 'u1', name: 'Ada Admin' }],
+  webhooks: [{ id: 'w1', name: 'https://hooks.example.test/in' }],
 };
-const names = { batches: { b1: 'March' }, people: { u1: 'Ada Admin', u2: 'Ann Annotator' } };
+const names = {
+  batches: { b1: 'March' },
+  people: { u1: 'Ada Admin', u2: 'Ann Annotator' },
+  webhooks: { w1: 'hooks.example.test' },
+};
 
 const list: Data<typeof listLoader> = {
   projectId: 'p1',
@@ -217,6 +222,19 @@ describe('the form of an automation', () => {
     expect(
       within(screen.getByLabelText('What to add')).queryByRole('option', { name: /no new tasks/ }),
     ).toBeNull();
+  });
+
+  it('calls a webhook, but not about gold', async () => {
+    const { user, rule, posts } = await newForm();
+    await user.selectOptions(screen.getByLabelText('What to add'), 'webhook');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    await user.selectOptions(screen.getByLabelText('Webhook'), 'w1');
+    expect(screen.getByText(/and call the webhook to hooks.example.test\.$/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(rule().actions[1]).toEqual({ kind: 'webhook', webhook: 'w1' });
+    await user.selectOptions(screen.getByLabelText('What starts it'), 'gold.accuracy');
+    expect(screen.queryByLabelText('Webhook')).toBeNull();
   });
 
   it('shows an error at its row until the row is changed', async () => {

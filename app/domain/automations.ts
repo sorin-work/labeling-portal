@@ -235,18 +235,30 @@ export function crossing(
 // What it can do ------------------------------------------------------------------
 
 /**
- * Every action. `batch` and `person`: what the event must be about. A
- * `proposal` acts on a person, so the automation only proposes it and a
- * manager decides. A new action is a row here, its fields in `actionShape`,
+ * Every action. `person`: the event must be about one. A `proposal` acts on a
+ * person, so the automation only proposes it and a manager decides. What goes
+ * `outside` the portal is not offered for gold accuracy: nobody there may
+ * learn that there is gold. A new action is a row here, its fields in `actionShape`,
  * `ActionDraft`, the form's `ActionFields`, and its code in `ACTION_RUNNERS`
  * (models/automation-actions.server.ts); TypeScript asks for all of them.
  */
 export const ACTIONS = {
-  notify: { title: 'tell', person: false, proposal: false },
-  batch_priority: { title: 'set the priority of', person: false, proposal: false },
-  batch_pause: { title: 'pause', person: false, proposal: false },
-  review_all: { title: 'propose to review all of their work', person: true, proposal: true },
-  take_off_queue: { title: 'propose to give them no new tasks', person: true, proposal: true },
+  notify: { title: 'tell', person: false, proposal: false, outside: false },
+  batch_priority: { title: 'set the priority of', person: false, proposal: false, outside: false },
+  batch_pause: { title: 'pause', person: false, proposal: false, outside: false },
+  webhook: { title: 'call the webhook', person: false, proposal: false, outside: true },
+  review_all: {
+    title: 'propose to review all of their work',
+    person: true,
+    proposal: true,
+    outside: false,
+  },
+  take_off_queue: {
+    title: 'propose to give them no new tasks',
+    person: true,
+    proposal: true,
+    outside: false,
+  },
 } as const;
 
 export type ActionKind = keyof typeof ACTIONS;
@@ -273,11 +285,16 @@ export type Action =
   | { kind: 'notify'; to: string; message: string }
   | { kind: 'batch_priority'; batch: string; priority: number }
   | { kind: 'batch_pause'; batch: string }
+  | { kind: 'webhook'; webhook: string }
   | { kind: 'review_all' }
   | { kind: 'take_off_queue' };
 
 export function actionsFor(trigger: TriggerKind): ActionKind[] {
-  return ACTION_KINDS.filter((kind) => !ACTIONS[kind].person || TRIGGERS[trigger].person);
+  return ACTION_KINDS.filter(
+    (kind) =>
+      (!ACTIONS[kind].person || TRIGGERS[trigger].person) &&
+      !(ACTIONS[kind].outside && trigger === 'gold.accuracy'),
+  );
 }
 
 export type Rule = { trigger: Trigger; conditions: Condition[]; actions: Action[] };
@@ -346,6 +363,10 @@ const actionShapes: { [K in ActionKind]: z.ZodType<Extract<Action, { kind: K }>>
     priority: typed(-MAX_BATCH_PRIORITY, MAX_BATCH_PRIORITY, 'The priority'),
   }) as z.ZodType<Extract<Action, { kind: 'batch_priority' }>>,
   batch_pause: z.object({ kind: z.literal('batch_pause'), batch: batchShape }),
+  webhook: z.object({
+    kind: z.literal('webhook'),
+    webhook: z.string({ error: 'Pick a webhook' }).min(1, 'Pick a webhook').max(100),
+  }),
   review_all: z.object({ kind: z.literal('review_all') }),
   take_off_queue: z.object({ kind: z.literal('take_off_queue') }),
 };
@@ -402,6 +423,7 @@ export type Known = {
   batches: ReadonlySet<string>;
   annotators: ReadonlySet<string>;
   recipients: ReadonlySet<string>;
+  webhooks: ReadonlySet<string>;
 };
 
 /** Errors by place: `trigger`, `name`, `list`, and the number of a condition or an action. */
@@ -473,6 +495,9 @@ export function parseRule(
     ) {
       errors.actions[i] = 'Only admins, project managers and reviewers can be told';
     }
+    if (known && action.value.kind === 'webhook' && !known.webhooks.has(action.value.webhook)) {
+      errors.actions[i] = 'That webhook is not in the project any more';
+    }
     if (actions.some((other) => JSON.stringify(other) === JSON.stringify(action.value))) {
       errors.actions[i] = 'This is in the list twice';
     }
@@ -533,6 +558,7 @@ export type ActionDraft = {
   message: string;
   batch: string;
   priority: string;
+  webhook: string;
 };
 export type RuleDraft = {
   trigger: { kind: TriggerKind; under: string; scored: string; at: string; days: Days };
@@ -563,6 +589,7 @@ export function newAction(kind: ActionKind, trigger: TriggerKind, id: string): A
     message: '',
     batch: TRIGGERS[trigger].batch ? THAT_BATCH : '',
     priority: '',
+    webhook: '',
   };
 }
 
@@ -650,6 +677,8 @@ export function fromRuleDraft(draft: RuleDraft): unknown {
         return { kind: a.kind, batch: a.batch, priority: a.priority };
       case 'batch_pause':
         return { kind: a.kind, batch: a.batch };
+      case 'webhook':
+        return { kind: a.kind, webhook: a.webhook };
       case 'review_all':
       case 'take_off_queue':
         return { kind: a.kind };
@@ -681,8 +710,12 @@ export function toRuleDraft(rule: Rule): RuleDraft {
 
 // Sentences -----------------------------------------------------------------------
 
-/** The names of the batches and people a rule mentions, by id. */
-export type Names = { batches: Record<string, string>; people: Record<string, string> };
+/** The names of the batches, people and webhooks (their hosts) a rule mentions, by id. */
+export type Names = {
+  batches: Record<string, string>;
+  people: Record<string, string>;
+  webhooks: Record<string, string>;
+};
 
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -750,6 +783,10 @@ export function describeAction(action: Action, names: Names): string {
       return `set the priority of ${describeBatch(action.batch, names)} to ${action.priority}`;
     case 'batch_pause':
       return `pause ${describeBatch(action.batch, names)}`;
+    case 'webhook':
+      return Object.hasOwn(names.webhooks, action.webhook)
+        ? `call the webhook to ${names.webhooks[action.webhook]}`
+        : 'call a webhook that is gone';
     case 'review_all':
     case 'take_off_queue':
       return ACTIONS[action.kind].title;
@@ -826,6 +863,23 @@ export function describeNumbers(facts: EventFacts): string[] {
     parts.push(`${facts.toAdjudicate} waiting for adjudication`);
   }
   return parts;
+}
+
+/** The numbers that may leave the portal: about work and never about a person. */
+const OUTSIDE = [
+  'batchTasks',
+  'agreement',
+  'qaScore',
+  'timesSentBack',
+  'tasksLeft',
+  'toReview',
+  'toAdjudicate',
+] as const;
+
+export function outsideNumbers(facts: EventFacts): Record<string, number> {
+  return Object.fromEntries(
+    OUTSIDE.flatMap((name) => (facts[name] == null ? [] : [[name, facts[name]]])),
+  );
 }
 
 /** What a proposal asks for, about a person, after "to". */

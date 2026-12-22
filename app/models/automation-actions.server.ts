@@ -4,12 +4,15 @@ import {
   describeEvent,
   describeProposal,
   describeRecipients,
+  outsideNumbers,
   THAT_BATCH,
   type Action,
   type ActionKind,
   type EventFacts,
   type PersonAction,
 } from '~/domain/automations';
+import { webhookHost } from '~/domain/webhooks';
+import { publicUrl } from '~/lib/env.server';
 import { can } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
@@ -17,6 +20,7 @@ import { HOLD_COLUMN } from './annotator-holds.server';
 import { queueMoved } from './automation-events.server';
 import { changeBatchPaused, changeBatchPriority } from './batches.server';
 import { managersOf, notify } from './notifications.server';
+import { queueWebhook } from './webhooks.server';
 
 /**
  * What an automation does. A runner works in the transaction of the run, so
@@ -168,12 +172,36 @@ async function propose(ctx: ActionContext, { kind }: { kind: PersonAction }) {
   return { ok: true, text: `Proposed to ${describeProposal(kind, userName)}` };
 }
 
+/**
+ * The body for a webhook: what started the automation, the batch or the task,
+ * and numbers about the work. Nobody's name, and nothing about a person or
+ * about gold.
+ */
+async function outsideData(ctx: ActionContext): Promise<Prisma.InputJsonObject> {
+  const { tx, project, automation, run, facts } = ctx;
+  const api = `${publicUrl()}/api/v1/projects/${project.id}`;
+  const task = facts.taskId
+    ? await tx.task.findUnique({
+        where: { id: facts.taskId },
+        select: { id: true, externalId: true },
+      })
+    : null;
+  return {
+    automation: { id: automation.id, name: automation.name },
+    trigger: run.trigger,
+    ...(facts.batchId ? { batch: { id: facts.batchId, name: facts.batchName ?? '' } } : {}),
+    ...(task ? { task, links: { task: `${api}/tasks?id=${task.id}` } } : {}),
+    numbers: outsideNumbers(facts),
+  };
+}
+
 export const ACTION_RUNNERS: { [K in ActionKind]: Runner<K> } = {
   async notify(ctx, action) {
     const { tx, project, automation, run, facts, now } = ctx;
     const people = await audience(ctx, action.to);
     const to = describeRecipients(action.to, {
       batches: {},
+      webhooks: {},
       people: Object.fromEntries(people.map((p) => [p.userId, p.name])),
     });
     if (people.length === 0) {
@@ -235,6 +263,35 @@ export const ACTION_RUNNERS: { [K in ActionKind]: Runner<K> } = {
     if (result.ok) await queueMoved(tx, project.id, now, { silent: true });
     const name = await batchName(ctx, id);
     return { ok: true, text: result.ok ? `Paused ${name}` : `${name} was paused already` };
+  },
+
+  async webhook(ctx, action) {
+    const { tx, project, automation, run, facts, now } = ctx;
+    const webhook = await tx.webhook.findFirst({
+      where: { id: action.webhook, projectId: project.id },
+      select: { url: true },
+    });
+    const queued = await queueWebhook(tx, {
+      projectId: project.id,
+      webhookId: action.webhook,
+      event: 'automation',
+      data: await outsideData(ctx),
+      now,
+    });
+    if (!webhook || (!queued.queued && queued.why === 'not_found')) {
+      return { ok: false, text: 'The webhook is not there any more' };
+    }
+    const host = webhookHost(webhook.url);
+    if (!queued.queued) return { ok: false, text: `The webhook to ${host} is turned off` };
+    await logActivity(tx, {
+      orgId: project.orgId,
+      projectId: project.id,
+      ...actorOf(automation),
+      action: 'automation.called',
+      detail: { automationId: automation.id, host, what: describeEvent(run.trigger, facts) },
+      createdAt: now,
+    });
+    return { ok: true, text: `Called the webhook to ${host}; its page says whether it arrived` };
   },
 
   review_all: propose,

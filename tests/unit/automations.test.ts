@@ -18,6 +18,7 @@ import {
   holds,
   newAction,
   operatorsFor,
+  outsideNumbers,
   parseRule,
   PERSON_ACTIONS,
   storedRule,
@@ -34,8 +35,13 @@ const known: Known = {
   batches: new Set(['b1']),
   annotators: new Set(['u1']),
   recipients: new Set(['m1']),
+  webhooks: new Set(['w1']),
 };
-const names = { batches: { b1: 'March' }, people: { u1: 'Ann', m1: 'Max' } };
+const names = {
+  batches: { b1: 'March' },
+  people: { u1: 'Ann', m1: 'Max' },
+  webhooks: { w1: 'hooks.example.test' },
+};
 
 const tell = { kind: 'notify', to: 'managers', message: '' };
 const rule = (over: Record<string, unknown> = {}) => ({
@@ -168,6 +174,14 @@ describe('reading a rule', () => {
       }),
     ],
     ['a batch of another project', rule({ actions: [{ kind: 'batch_pause', batch: 'b2' }] })],
+    ['a webhook of another project', rule({ actions: [{ kind: 'webhook', webhook: 'w2' }] })],
+    [
+      'a webhook about gold accuracy',
+      rule({
+        trigger: { kind: 'gold.accuracy', under: 70, scored: 5 },
+        actions: [{ kind: 'webhook', webhook: 'w1' }],
+      }),
+    ],
     ['an annotator to tell', rule({ actions: [{ ...tell, to: 'person:u1' }] })],
     ['a group that is none', rule({ actions: [{ ...tell, to: 'annotators' }] })],
     [
@@ -228,6 +242,7 @@ describe('the form', () => {
         actions: [
           { kind: 'notify', to: 'person:m1', message: 'Please look.' },
           { kind: 'batch_priority', batch: 'b1', priority: -3 },
+          { kind: 'webhook', webhook: 'w1' },
         ],
       },
       {
@@ -293,6 +308,14 @@ describe('sentences', () => {
     );
     // 69.96, and not a 70 that would look like a mistake next to the 70
     expect(describeNumbers(facts)).toEqual(['gold accuracy 69.96% over 1 scored gold task']);
+  });
+
+  it('what leaves the portal says nothing about a person', () => {
+    const facts = { userId: 'u1', userName: 'Ann', sentBackLately: 4, accuracy: 0.5, scored: 9 };
+    expect(outsideNumbers({ ...facts, qaScore: 2, agreement: null, tasksLeft: 0 })).toEqual({
+      qaScore: 2,
+      tasksLeft: 0,
+    });
   });
 
   it('has one for every trigger', () => {

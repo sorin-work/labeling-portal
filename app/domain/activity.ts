@@ -77,6 +77,7 @@ export const ACTIVITY_ACTIONS = {
   'automation.removed': 'Automation removed',
   'automation.turned_off': 'Automation turned itself off',
   'automation.told': 'Automation told people',
+  'automation.called': 'Automation called a webhook',
   'automation.proposed': 'Automation proposed something about a person',
   'automation.accepted': 'Proposal of an automation accepted',
   'automation.declined': 'Proposal of an automation declined',
@@ -444,6 +445,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return `turned itself off after ${plural(d.failures, 'failed run')} in a row: ${String(d.why)}`;
     case 'automation.told':
       return `told ${plural(d.people, 'person', 'people')} (${String(d.to)}) that ${String(d.what)}`;
+    case 'automation.called':
+      return `called the webhook to ${String(d.host)}, since ${String(d.what)}`;
     case 'automation.proposed':
       return `proposed to ${aboutPerson(d.kind, who)}`;
     case 'automation.accepted':
