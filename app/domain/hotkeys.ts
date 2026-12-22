@@ -15,7 +15,7 @@ import { KIND_LABELS, type SchemaKind, type TaskSchema } from './task-schema';
  * is part of typing the character. '*' stands for any other key.
  */
 
-export type Page = 'work' | 'review';
+export type Page = 'work' | 'review' | 'qualityAudit';
 
 export type KeyBinding = {
   action: string;
@@ -100,8 +100,10 @@ export function decisionsOpen(shownAt: number, now: number): boolean {
  * Ctrl or Cmd with Enter always commits what the current mode is about: the
  * task while labeling, the skip while the skip form is open. A review
  * decision takes two keys: "a" only arms the approval and Enter records it.
+ *
+ * The audit view never edits an answer, so its `labeling` is null.
  */
-export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
+export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }> = {
   work: {
     labeling: 'labeling',
     keys: [
@@ -168,6 +170,31 @@ export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
       },
       { action: 'fix', keys: ['e'], label: 'Fix it myself', when: 'viewing' },
       { action: 'cancelFix', keys: ['Escape'], label: 'Cancel the fix', when: 'fixing' },
+    ],
+  },
+  // 'auditing' while the findings can be written, 'looking' while they cannot
+  qualityAudit: {
+    labeling: null,
+    keys: [
+      { action: 'nextItem', keys: ['n'], label: 'Next item' },
+      { action: 'previousItem', keys: ['p'], label: 'Previous item' },
+      { action: 'verdictRight', keys: ['r'], label: 'The answer is right', when: 'auditing' },
+      { action: 'verdictWrong', keys: ['w'], label: 'The answer is wrong', when: 'auditing' },
+      {
+        action: 'addFinding',
+        keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+        label: 'Add a finding of the category with that number',
+        when: 'auditing',
+      },
+      { action: 'auditNote', keys: ['e'], label: 'Go to the note', when: 'auditing' },
+      {
+        action: 'saveAudit',
+        keys: ['Mod+Enter'],
+        label: 'Save, and go to the next open item',
+        when: 'auditing',
+        typing: true,
+        commits: true,
+      },
     ],
   },
 };
@@ -590,6 +617,14 @@ export function helpSections(page: Page | null, schema: TaskSchema): HelpSection
         title: `While fixing: ${kind.toLowerCase()}`,
         rows: [...own.filter((b) => b.when === fixing).map(row), ...interfaceRows],
       },
+    ];
+  }
+  if (page === 'qualityAudit') {
+    // the answer is only looked at, so only the keys for looking around
+    const looking = interfaceKeys(schema).filter((b) => b.readOnly);
+    return [
+      { title: 'Audit', rows: own.map(row) },
+      ...(looking.length > 0 ? [{ title: kind, rows: looking.map(row) }] : []),
     ];
   }
   return [
