@@ -23,6 +23,7 @@ import { seedLlmSuggest } from './seed-llm-suggest';
 import { seedProgressProject } from './seed-progress';
 import { seedQualityAudits } from './seed-quality-audits';
 import { seedComments } from './seed-comments';
+import { seedContentHashes } from './seed-duplicates';
 import { seedErrorCategories } from './seed-error-categories';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
@@ -326,6 +327,9 @@ async function main() {
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
+
+  // last: every task is there now
+  await seedContentHashes(prisma, org.id);
 
   console.log(
     `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 2} projects (password: ${DEMO_PASSWORD})`,
