@@ -11,7 +11,7 @@ import { formatDuration } from '~/components/use-active-time';
 import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
 import { parseAnswerJson, type Answer } from '~/domain/answers';
 import { formatGoldScore, parseGoldReason } from '~/domain/gold';
-import { finalAnswer, isAccepted } from '~/domain/outcome';
+import { finalAnswer, isAccepted, isWaitingForReview } from '~/domain/outcome';
 import { assignmentRef } from '~/domain/reference';
 import { releaseConfirmation, spokenDuration } from '~/domain/release-claim';
 import { SPOT_CHECK_VERDICTS, spotCheckRefusal } from '~/domain/spot-check';
@@ -145,10 +145,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       // what the annotator sees on the work page and quotes when reporting a problem
       ref: assignmentRef(a.id),
       sampleNote: a.reviewSample ? SAMPLE_LABELS[a.reviewSample] : null,
-      heldBy:
-        a.reviewStatus === 'PENDING'
-          ? (activeHold(a, current.user.id, now)?.reviewer ?? null)
-          : null,
+      heldBy: isWaitingForReview(a.reviewStatus)
+        ? (activeHold(a, current.user.id, now)?.reviewer ?? null)
+        : null,
       claimedAt: a.claimedAt,
       submittedAt: a.submittedAt,
       activeSeconds: a.activeSeconds,

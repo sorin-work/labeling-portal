@@ -31,6 +31,7 @@ import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
 import { readIgnoredWarnings } from '~/domain/checks';
 import { decisionsOpen, pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
+import { isWaitingForReview } from '~/domain/outcome';
 import { parseReviewForm } from '~/domain/review-form';
 import { activeHold, REVIEW_HOLD_MINUTES } from '~/domain/review-hold';
 import { readReviewFilter, withFilter } from '~/domain/review-queue';
@@ -127,7 +128,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   // the versions that can be compared, and the ones replaced before they were kept
   const comparable = new Set(compare.options.map((o) => o.value));
   const decisions = assignment.reviews.filter((r) => !r.spotCheck);
-  const latestStands = assignment.reviewStatus !== 'PENDING' ? decisions.at(0)?.id : undefined;
+  const latestStands = !isWaitingForReview(assignment.reviewStatus)
+    ? decisions.at(0)?.id
+    : undefined;
 
   return {
     project: { id: project.id, name: project.name },
@@ -206,7 +209,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(here);
   }
 
-  if (assignment.reviewStatus !== 'PENDING') {
+  if (!isWaitingForReview(assignment.reviewStatus)) {
     return data({ error: REFUSED.not_pending }, { status: 409 });
   }
   // the reviewer who holds it hands it back before the hold runs out
@@ -288,7 +291,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
   const busy = navigation.state !== 'idle';
   const approveRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLTextAreaElement>(null);
-  const pending = assignment.reviewStatus === 'PENDING';
+  const pending = isWaitingForReview(assignment.reviewStatus);
   // the decision form is only there for the reviewer who holds the submission
   const deciding = pending && !ownWork && hold?.mine === true;
   const renewHold = useHoldRenewal(deciding);

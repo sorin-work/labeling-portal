@@ -5,10 +5,11 @@ import { Prisma, type Project } from '@prisma/client';
 import { consensusSource } from '~/domain/adjudication';
 import type { Answer } from '~/domain/answers';
 import type { ExportTask } from '~/domain/export';
-import { ACCEPTED_STATUSES, finalAnswer, standingReviews } from '~/domain/outcome';
+import { finalAnswer, standingReviews } from '~/domain/outcome';
 import type { TaskCursor, TaskSelection } from '~/domain/task-filters';
 import { prisma } from '~/lib/db.server';
 
+import { ACCEPTED } from './review-state.server';
 import { countTasks, selectionWhere, taskPage, type TaskPage } from './task-query.server';
 
 export type ExportScope = 'complete' | 'all';
@@ -112,7 +113,7 @@ function exportPage(
       suggestionSource: true,
       batch: { select: { name: true } },
       assignments: {
-        where: { status: 'SUBMITTED', reviewStatus: { in: [...ACCEPTED_STATUSES] } },
+        where: ACCEPTED,
         orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
         select: {
           answer: true,

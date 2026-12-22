@@ -1,11 +1,12 @@
 import { Prisma, type Project } from '@prisma/client';
 
 import { validateAnswer, type Answer } from '~/domain/answers';
-import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
+import { finalAnswer } from '~/domain/outcome';
 import { prisma } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
 import { projectSchema } from './projects.server';
+import { ACCEPTED } from './review-state.server';
 import { acceptedAnswers } from './tasks.server';
 
 /** What the adjudicator settles a task with. */
@@ -89,8 +90,7 @@ export async function adjudicateTask(
         where: {
           id: choice.assignmentId,
           taskId,
-          status: 'SUBMITTED',
-          reviewStatus: { in: [...ACCEPTED_STATUSES] },
+          ...ACCEPTED,
         },
         include: { reviews: true },
       });
@@ -173,7 +173,7 @@ export async function listAdjudication(projectId: string, userId: string) {
     include: {
       batch: { select: { name: true } },
       assignments: {
-        where: { status: 'SUBMITTED', reviewStatus: { in: [...ACCEPTED_STATUSES] } },
+        where: ACCEPTED,
         select: { userId: true },
       },
     },

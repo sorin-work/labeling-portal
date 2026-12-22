@@ -14,6 +14,7 @@ import {
 import type { Finding } from '~/domain/checks';
 import { startOfUtcDay, underLimit } from '~/domain/daily-limit';
 import { sameAnswer } from '~/domain/gold';
+import { isAcceptedUnseen } from '~/domain/outcome';
 import { payableSince } from '~/domain/payouts';
 import { goldDraw, SESSION_GAP_MINUTES } from '~/domain/queue-order';
 import { holdCutoff } from '~/domain/review-hold';
@@ -36,6 +37,7 @@ import { blockedByDispute } from './disputes.server';
 import { scoreGoldSubmission } from './gold.server';
 import { startLlmCheck } from './llm-check.server';
 import { isAnnotatorFlagged } from './quality.server';
+import { SENT_BACK } from './review-state.server';
 import { refreshTaskStatus } from './tasks.server';
 
 export type ClaimResult =
@@ -902,8 +904,7 @@ export async function resubmitAssignment(
       const sentBack: Prisma.AssignmentWhereInput = {
         id: assignmentId,
         userId,
-        status: 'SUBMITTED',
-        reviewStatus: 'SENT_BACK',
+        ...SENT_BACK,
       };
       const current = await tx.assignment.findFirst({ where: sentBack, select: REVISION_FIELDS });
       // the page counts on from the time saved with the draft, so the form has
@@ -947,7 +948,7 @@ export async function resubmitAssignment(
       // the review draw made at its first submission is kept, so taking back
       // is not a way to draw again. Work that needed no review is accepted
       // again at once, a gold task scored again.
-      const accepted = current?.takenBackFrom === 'NOT_REQUIRED';
+      const accepted = isAcceptedUnseen(current?.takenBackFrom);
       const gold =
         accepted && current?.task.isGold
           ? {

@@ -9,6 +9,7 @@ import { finalAnswer, standingReviews } from '~/domain/outcome';
 import { prisma, utc } from '~/lib/db.server';
 
 import { projectSchema } from './projects.server';
+import { ACCEPTED_SQL } from './review-state.server';
 
 export type AnnotatorStats = {
   userId: string;
@@ -308,7 +309,7 @@ export async function dailyThroughput(
   const rows = await prisma.$queryRaw<Array<{ day: Date; submitted: bigint; accepted: bigint }>>`
     SELECT date_trunc('day', a."submittedAt") AS day,
            count(*) AS submitted,
-           count(*) FILTER (WHERE a."reviewStatus" IN ('APPROVED', 'FIXED', 'NOT_REQUIRED')) AS accepted
+           count(*) FILTER (WHERE ${ACCEPTED_SQL}) AS accepted
     FROM "Assignment" a
     WHERE a."projectId" = ${projectId}
       AND a.status = 'SUBMITTED'

@@ -29,6 +29,7 @@ import {
   type RuleVerdict,
 } from '~/domain/llm-check';
 import { describeGoldAnswer } from '~/domain/gold';
+import { isAcceptedUnseen } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
 import { parseTaskSchema } from '~/domain/task-schema';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
@@ -36,6 +37,7 @@ import { enqueueJob, type JobHandler, type JobRun } from '~/lib/jobs.server';
 import { llmProvider, type LlmUsage } from '~/lib/llm.server';
 
 import { logActivity } from './activity.server';
+import { UNSEEN_SQL } from './review-state.server';
 
 /**
  * The language model check of submissions (docs/architecture.md, "Language
@@ -325,7 +327,7 @@ export const llmCheckJob: JobHandler = {
                       flagged:
                         !row.trial &&
                         settings.onFail === 'SPOT_CHECK' &&
-                        answer.reviewStatus === 'NOT_REQUIRED' &&
+                        isAcceptedUnseen(answer.reviewStatus) &&
                         anyFailed(verdicts),
                       finishedAt: new Date(),
                     }
@@ -458,7 +460,7 @@ export async function flaggedForSpotCheck(projectId: string, viewerId: string) {
     JOIN "Task" t ON t.id = a."taskId"
     JOIN "User" u ON u.id = a."userId"
     WHERE r."projectId" = ${projectId} AND r.flagged AND r."trialId" IS NULL
-      AND a.status = 'SUBMITTED' AND a."reviewStatus" = 'NOT_REQUIRED'
+      AND ${UNSEEN_SQL}
       AND a."userId" <> ${viewerId}
       AND NOT t."isGold" AND NOT t."isQualification"
       AND NOT EXISTS (SELECT 1 FROM "Review" v WHERE v."assignmentId" = a.id)

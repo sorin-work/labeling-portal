@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 
 import { countDifferences, diffAnswers, type AnswerDiff } from '~/domain/answer-diff';
 import type { Answer } from '~/domain/answers';
-import { finalAnswer, isAccepted } from '~/domain/outcome';
+import { finalAnswer, isAccepted, isWaitingForReview } from '~/domain/outcome';
 import { activeHold } from '~/domain/review-hold';
 import {
   SAMPLE_FILTERS,
@@ -14,6 +14,7 @@ import type { TaskSchema } from '~/domain/task-schema';
 import { prisma } from '~/lib/db.server';
 import { formatDateTime } from '~/lib/format';
 
+import { WAITING_SQL } from './review-state.server';
 import {
   countPendingReviews,
   listPendingReviews,
@@ -53,8 +54,7 @@ export async function queueFacets(
       JOIN "Task" t ON t.id = a."taskId"
       JOIN "Batch" b ON b.id = t."batchId"
       WHERE a."projectId" = ${projectId}
-        AND a.status = 'SUBMITTED'
-        AND a."reviewStatus" = 'PENDING'
+        AND ${WAITING_SQL}
       GROUP BY b.id
       ORDER BY b."createdAt", b.id`,
     prisma.assignment.groupBy({
@@ -189,9 +189,9 @@ export async function compareWith(
 ): Promise<{ options: CompareOption[]; open: Comparison | null }> {
   // the latest decision on decided work was about the answer that is shown
   const decisions = submission.reviews.filter((r) => !r.spotCheck);
-  const earlier = (submission.reviewStatus === 'PENDING' ? decisions : decisions.slice(1)).filter(
-    (r) => r.decision === 'SEND_BACK' && r.answer !== null,
-  );
+  const earlier = (
+    isWaitingForReview(submission.reviewStatus) ? decisions : decisions.slice(1)
+  ).filter((r) => r.decision === 'SEND_BACK' && r.answer !== null);
   const labeling = await prisma.assignment.count({
     where: { taskId: submission.taskId, userId: viewerId, status: { in: ['ACTIVE', 'SUBMITTED'] } },
   });

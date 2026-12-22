@@ -7,6 +7,7 @@ import {
   type ReviewStatus,
 } from '@prisma/client';
 
+import { isWaitingForReview } from '~/domain/outcome';
 import { payableSince } from '~/domain/payouts';
 import { holdCutoff } from '~/domain/review-hold';
 import { isFiltered, type ReviewFilter } from '~/domain/review-queue';
@@ -15,6 +16,7 @@ import { lockTaskOfAssignment, prisma, retryOnLockConflict, utc } from '~/lib/db
 
 import { logActivity } from './activity.server';
 import { notify } from './notifications.server';
+import { WAITING, WAITING_SQL } from './review-state.server';
 import { refreshTaskStatus } from './tasks.server';
 
 const STATUS_AFTER: Record<ReviewDecision, ReviewStatus> = {
@@ -52,7 +54,7 @@ async function refusal(db: Prisma.TransactionClient, assignmentId: string): Prom
     where: { id: assignmentId },
     select: { status: true, reviewStatus: true },
   });
-  const pending = current?.status === 'SUBMITTED' && current.reviewStatus === 'PENDING';
+  const pending = current?.status === 'SUBMITTED' && isWaitingForReview(current.reviewStatus);
   return pending ? 'held' : 'not_pending';
 }
 
@@ -64,8 +66,7 @@ export function pendingWhere(
 ): Prisma.AssignmentWhereInput {
   return {
     projectId,
-    status: 'SUBMITTED',
-    reviewStatus: 'PENDING',
+    ...WAITING,
     ...(filter.annotator ? { userId: filter.annotator } : {}),
     ...(filter.batch ? { task: { batchId: filter.batch } } : {}),
     ...(filter.sample ? { reviewSample: filter.sample === 'ALL' ? null : filter.sample } : {}),
@@ -106,7 +107,7 @@ export function countPendingReviews(projectId: string, filter: ReviewFilter = {}
 export async function pendingByAnnotator(projectId: string) {
   const groups = await prisma.assignment.groupBy({
     by: ['userId'],
-    where: { projectId, status: 'SUBMITTED', reviewStatus: 'PENDING' },
+    where: { projectId, ...WAITING },
     _count: { _all: true },
   });
   const users = await prisma.user.findMany({
@@ -157,8 +158,7 @@ export async function reserveNextReview(
       SELECT a.id
       FROM "Assignment" a
       WHERE a."projectId" = ${projectId}
-        AND a.status = 'SUBMITTED'
-        AND a."reviewStatus" = 'PENDING'
+        AND ${WAITING_SQL}
         AND a."userId" <> ${reviewerId}
         AND (
           a."reviewHeldById" IS NULL
@@ -215,8 +215,7 @@ export async function holdReview(
       const [held] = await tx.assignment.updateManyAndReturn({
         where: {
           id: assignmentId,
-          status: 'SUBMITTED',
-          reviewStatus: 'PENDING',
+          ...WAITING,
           userId: { not: reviewerId },
           ...freeFor(reviewerId, now),
         },
@@ -248,8 +247,7 @@ export async function renewReviewHold(
   const renewed = await prisma.assignment.updateMany({
     where: {
       id: assignmentId,
-      status: 'SUBMITTED',
-      reviewStatus: 'PENDING',
+      ...WAITING,
       reviewHeldById: reviewerId,
     },
     data: { reviewHeldAt: now },
@@ -311,8 +309,7 @@ export async function recordReview(
     const [assignment] = await tx.assignment.updateManyAndReturn({
       where: {
         id: assignmentId,
-        status: 'SUBMITTED',
-        reviewStatus: 'PENDING',
+        ...WAITING,
         ...freeFor(reviewerId, now),
       },
       data: {
@@ -461,8 +458,7 @@ export async function letGoOfReviewHold(
   const freed = await prisma.assignment.updateMany({
     where: {
       id: assignmentId,
-      status: 'SUBMITTED',
-      reviewStatus: 'PENDING',
+      ...WAITING,
       reviewHeldById: reviewerId,
     },
     data: { reviewHeldById: null, reviewHeldAt: null },
@@ -488,8 +484,7 @@ export async function releaseReviewHold(
       where: {
         id: assignmentId,
         projectId: project.id,
-        status: 'SUBMITTED',
-        reviewStatus: 'PENDING',
+        ...WAITING,
         reviewHeldById: holderId,
         reviewHeldAt: { gt: holdCutoff(now) },
       },

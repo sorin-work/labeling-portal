@@ -3,8 +3,27 @@ import type { ReviewStatus } from '@prisma/client';
 /** Review states that count a submission as finished work. */
 export const ACCEPTED_STATUSES: readonly ReviewStatus[] = ['APPROVED', 'FIXED', 'NOT_REQUIRED'];
 
+/** Review states of work that may still be accepted: a reviewer or its annotator has it. */
+export const UNDECIDED_STATUSES: readonly ReviewStatus[] = ['PENDING', 'SENT_BACK'];
+
+/**
+ * The questions every part of the app asks about a submission are answered
+ * here and in `models/review-state.server.ts`, which has the same answers as
+ * conditions for the database. Nothing else compares review states to find out
+ * whether work counts, waits or can be revised.
+ */
 export function isAccepted(status: ReviewStatus | null | undefined): boolean {
   return status != null && ACCEPTED_STATUSES.includes(status);
+}
+
+/** Waiting for a reviewer, whichever review it is waiting for. */
+export function isWaitingForReview(status: string | null | undefined): boolean {
+  return status === 'PENDING';
+}
+
+/** Accepted without anybody having looked at it: no review was asked for. */
+export function isAcceptedUnseen(status: string | null | undefined): boolean {
+  return status === 'NOT_REQUIRED';
 }
 
 type Overturnable = { overturnedAt?: Date | string | null };

@@ -13,6 +13,7 @@ import { prisma } from '~/lib/db.server';
 import { DISPUTE_BADGES, formatRelative, REVIEW_BADGES } from '~/lib/format';
 import { paginate, readPage } from '~/lib/pagination';
 import { projectSchema } from '~/models/projects.server';
+import { SENT_BACK } from '~/models/review-state.server';
 
 import type { Route } from './+types/my-work';
 
@@ -27,13 +28,13 @@ export async function loader({ request }: Route.LoaderArgs) {
   const where: Prisma.AssignmentWhereInput = {
     userId: user.id,
     status: 'SUBMITTED',
-    ...(returnedOnly ? { reviewStatus: 'SENT_BACK' } : {}),
+    ...(returnedOnly ? SENT_BACK : {}),
   };
 
   const [total, returned] = await Promise.all([
     prisma.assignment.count({ where }),
     prisma.assignment.count({
-      where: { userId: user.id, status: 'SUBMITTED', reviewStatus: 'SENT_BACK' },
+      where: { userId: user.id, ...SENT_BACK },
     }),
   ]);
   const page = paginate(total, readPage(url));
