@@ -22,6 +22,7 @@ export const NOTIFICATION_KINDS = {
   'comment.opened': 'New comment thread',
   'comment.reply': 'Reply to a comment',
   'comment.mention': 'Mentioned in a comment',
+  'webhook.off': 'Webhook turned off',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -85,6 +86,8 @@ export function describeNotification(kind: string, detail: unknown): string {
       return typeof d.ref === 'string'
         ? `${who} mentioned you in a comment on your work ${d.ref} in ${project}.`
         : `${who} mentioned you in a comment on ${task} in ${project}.`;
+    case 'webhook.off':
+      return `The webhook to ${String(d.host)} in ${project} was turned off: nothing reached it for a day.`;
     default:
       return kind;
   }

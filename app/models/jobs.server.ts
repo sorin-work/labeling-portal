@@ -3,12 +3,15 @@ import { processDueJobs, startJobLoop, type JobHandlers, type JobLoop } from '~/
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
+import { WEBHOOK_CLEANUP_JOB, WEBHOOK_JOB, webhookCleanupJob, webhookJob } from './webhooks.server';
 
 /** Every kind of background job, with the handler that runs it. */
 export const JOB_HANDLERS: JobHandlers = {
   [PRELABEL_JOB]: prelabelJob,
   [LLM_CHECK_JOB]: llmCheckJob,
   [FORECAST_JOB]: forecastJob,
+  [WEBHOOK_JOB]: webhookJob,
+  [WEBHOOK_CLEANUP_JOB]: webhookCleanupJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

@@ -167,7 +167,11 @@ describe('the rule', () => {
     const before = await tasks();
     await prelabelJob.run(
       { batchId: batch.id },
-      { job: { id: 'x', attempts: 2, maxAttempts: 3 }, holds: async () => true },
+      {
+        job: { id: 'x', attempts: 2, maxAttempts: 3 },
+        holds: async () => true,
+        now: () => new Date(),
+      },
     );
     expect(await tasks()).toEqual(before);
     expect(await prisma.batch.findFirstOrThrow()).toMatchObject({
@@ -177,7 +181,11 @@ describe('the rule', () => {
     // a batch that was deleted in the meantime
     await prelabelJob.run(
       { batchId: 'gone' },
-      { job: { id: 'y', attempts: 1, maxAttempts: 3 }, holds: async () => true },
+      {
+        job: { id: 'y', attempts: 1, maxAttempts: 3 },
+        holds: async () => true,
+        now: () => new Date(),
+      },
     );
   });
 

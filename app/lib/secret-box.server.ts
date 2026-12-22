@@ -3,20 +3,24 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { totpKey } from './env.server';
 
 /**
- * Encrypts the two-step secrets at rest with AES-256-GCM under a key made
- * from `TOTP_KEY`. A secret has to be read back to check a code, so it
- * cannot be hashed like a password. Stored as `v1.<iv>.<tag>.<ciphertext>`
+ * Encrypts the two-step secrets, and the secrets webhooks are signed with, at
+ * rest with AES-256-GCM under a key made from `TOTP_KEY`. A secret has to be
+ * read back to check a code or to sign, so it cannot be hashed like a
+ * password. Each `use` has a key of its own, so a value stored for one is
+ * no secret of the other. Stored as `v1.<iv>.<tag>.<ciphertext>`
  * in base64url; the tag makes a changed or mixed-up value fail instead of
  * decrypting to something else. A database dump alone does not give the
  * secrets away.
  */
-function key(): Buffer {
-  return createHash('sha256').update(`labeling-portal totp ${totpKey()}`).digest();
+export type SecretUse = 'totp' | 'webhook';
+
+function key(use: SecretUse): Buffer {
+  return createHash('sha256').update(`labeling-portal ${use} ${totpKey()}`).digest();
 }
 
-export function sealSecret(plain: string): string {
+export function sealSecret(plain: string, use: SecretUse = 'totp'): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key(), iv);
+  const cipher = createCipheriv('aes-256-gcm', key(use), iv);
   const body = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   return ['v1', iv, cipher.getAuthTag(), body]
     .map((p) => (typeof p === 'string' ? p : p.toString('base64url')))
@@ -24,11 +28,11 @@ export function sealSecret(plain: string): string {
 }
 
 /** The secret, or null when the value was made with another key or changed. */
-export function openSecret(sealed: string): string | null {
+export function openSecret(sealed: string, use: SecretUse = 'totp'): string | null {
   const [version, iv, tag, body] = sealed.split('.');
   if (version !== 'v1' || !iv || !tag || body === undefined) return null;
   try {
-    const decipher = createDecipheriv('aes-256-gcm', key(), Buffer.from(iv, 'base64url'));
+    const decipher = createDecipheriv('aes-256-gcm', key(use), Buffer.from(iv, 'base64url'));
     decipher.setAuthTag(Buffer.from(tag, 'base64url'));
     return Buffer.concat([
       decipher.update(Buffer.from(body, 'base64url')),

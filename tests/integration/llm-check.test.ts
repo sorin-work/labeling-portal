@@ -443,7 +443,10 @@ describe('running twice', () => {
     await runDueJobs();
     const [row] = await results(project.id);
     const job = await prisma.job.findFirstOrThrow();
-    await llmCheckJob.run({ resultId: row.id }, { job, holds: () => Promise.resolve(true) });
+    await llmCheckJob.run(
+      { resultId: row.id },
+      { job, holds: () => Promise.resolve(true), now: () => new Date() },
+    );
     expect(asked).toHaveLength(1);
     expect(await results(project.id)).toEqual([row]);
   });
@@ -458,7 +461,10 @@ describe('running twice', () => {
       held = false;
       return Promise.resolve(says('fail'));
     });
-    await llmCheckJob.run({ resultId: row.id }, { job, holds: () => Promise.resolve(held) });
+    await llmCheckJob.run(
+      { resultId: row.id },
+      { job, holds: () => Promise.resolve(held), now: () => new Date() },
+    );
     expect(await results(project.id)).toMatchObject([{ state: 'WAITING', verdicts: null }]);
     expect((await checkUsage(project.id)).total).toMatchObject({ calls: 1, inputTokens: 100 });
   });

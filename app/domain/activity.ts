@@ -70,6 +70,10 @@ export const ACTIVITY_ACTIONS = {
   'quality_audit.unasked': 'Reviewer taken off an audit',
   'quality_audit.closed': 'Quality audit closed',
   'export.quality_audit': 'Quality audit downloaded',
+  'webhook.created': 'Webhook made',
+  'webhook.changed': 'Webhook changed',
+  'webhook.secret': 'New secret for a webhook',
+  'webhook.deleted': 'Webhook deleted',
 } as const;
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTIONS;
@@ -414,7 +418,27 @@ export function describeActivity(action: string, detail: unknown): string {
       }`;
     case 'export.quality_audit':
       return `downloaded the results of the quality audit “${String(d.name)}”${d.open === true ? ' while it was open' : ''}`;
+    case 'webhook.created':
+      return `made a webhook to ${String(d.host)} for ${eventList(d.events)}`;
+    case 'webhook.changed': {
+      if (typeof d.on === 'boolean') {
+        return `turned the webhook to ${String(d.host)} ${d.on ? 'on' : 'off'}`;
+      }
+      const parts = [
+        d.address === true ? 'its address' : '',
+        Array.isArray(d.events) ? `its events to ${eventList(d.events)}` : '',
+      ].filter(Boolean);
+      return `changed the webhook to ${String(d.host)}: ${parts.join(' and ')}`;
+    }
+    case 'webhook.secret':
+      return `made a new secret for the webhook to ${String(d.host)}`;
+    case 'webhook.deleted':
+      return `deleted the webhook to ${String(d.host)}`;
     default:
       return action;
   }
+}
+
+function eventList(events: unknown): string {
+  return Array.isArray(events) ? events.map(String).join(', ') : 'no events';
 }
