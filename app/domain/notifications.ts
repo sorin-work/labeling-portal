@@ -16,6 +16,7 @@ export const NOTIFICATION_KINDS = {
   'gold.rescored': 'Gold score changed',
   'claim.released': 'Claim released',
   'project.instructions': 'Instructions changed',
+  'quality_audit.asked': 'Asked to audit',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -57,6 +58,8 @@ export function describeNotification(kind: string, detail: unknown): string {
       return `${who} released your claim on ${task} in ${project}. Your draft is gone and the task went back to the queue.`;
     case 'project.instructions':
       return `${who} changed the instructions of ${project}.`;
+    case 'quality_audit.asked':
+      return `${who} asked you to work on the quality audit “${String(d.name)}” in ${project}.`;
     default:
       return kind;
   }
