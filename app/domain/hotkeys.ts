@@ -42,7 +42,8 @@ export type KeyBinding = {
   repeat?: boolean;
   /**
    * Listed in the cheat sheet but not handled through the key map: the browser
-   * does it (Tab), or it only means something while the pointer is down.
+   * does it (Tab), it only means something while the pointer is down, or the
+   * box the cursor is in handles it before the page sees it (a comment).
    */
   passive?: boolean;
 };
@@ -129,6 +130,12 @@ export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
         when: 'skipping',
         typing: true,
       },
+      {
+        action: 'postComment',
+        keys: ['Mod+Enter'],
+        label: 'In a comment: post it',
+        passive: true,
+      },
     ],
   },
   review: {
@@ -168,6 +175,12 @@ export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
       },
       { action: 'fix', keys: ['e'], label: 'Fix it myself', when: 'viewing' },
       { action: 'cancelFix', keys: ['Escape'], label: 'Cancel the fix', when: 'fixing' },
+      {
+        action: 'postComment',
+        keys: ['Mod+Enter'],
+        label: 'In a comment: post it',
+        passive: true,
+      },
     ],
   },
 };
