@@ -182,9 +182,9 @@ docker compose up --build
 ```
 
 Open http://localhost:4421. On first start the database is migrated and a demo
-organisation, _Harbor Data Labs_, is created with five projects (one per
+organisation, _Harbor Data Labs_, is created with six projects (one per
 labeling kind), a few weeks of reviewed work, gold tasks and a qualification
-test, and a sixth, _Support ticket topics_, in the middle of its run for the
+test, and a seventh, _Support ticket topics_, in the middle of its run for the
 Progress tab. Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
