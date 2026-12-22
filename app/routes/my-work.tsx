@@ -9,6 +9,7 @@ import { formatDuration } from '~/components/use-active-time';
 import { shownReview } from '~/domain/disputes';
 import { shownCategories } from '~/domain/error-categories';
 import { formatGoldScore, goldFeedback } from '~/domain/gold';
+import { decidingReview } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
 import { assignmentRef } from '~/domain/reference';
 import { requireUser } from '~/lib/auth.server';
@@ -21,6 +22,7 @@ import {
   projectCategories,
 } from '~/models/error-categories.server';
 import { projectSchema } from '~/models/projects.server';
+import { SENT_BACK } from '~/models/review-state.server';
 
 import type { Route } from './+types/my-work';
 
@@ -35,13 +37,13 @@ export async function loader({ request }: Route.LoaderArgs) {
   const where: Prisma.AssignmentWhereInput = {
     userId: user.id,
     status: 'SUBMITTED',
-    ...(returnedOnly ? { reviewStatus: 'SENT_BACK' } : {}),
+    ...(returnedOnly ? SENT_BACK : {}),
   };
 
   const [total, returned] = await Promise.all([
     prisma.assignment.count({ where }),
     prisma.assignment.count({
-      where: { userId: user.id, status: 'SUBMITTED', reviewStatus: 'SENT_BACK' },
+      where: { userId: user.id, ...SENT_BACK },
     }),
   ]);
   const page = paginate(total, readPage(url));
@@ -62,7 +64,6 @@ export async function loader({ request }: Route.LoaderArgs) {
       },
       reviews: {
         orderBy: { createdAt: 'desc' },
-        take: 1,
         include: { dispute: { select: { status: true, resolution: true } } },
       },
     },
@@ -87,8 +88,11 @@ export async function loader({ request }: Route.LoaderArgs) {
       // only the score, and only where the project shows gold feedback
       goldScore: goldFeedback(a, projectSchema(a.project))?.score ?? null,
       // feedback and score of an overturned decision give way to the dispute's outcome
-      ...shownReview(a.reviews.at(0)),
-      categories: shownCategories(a.reviews.at(0), projectCategories(a.project)),
+      ...shownReview(decidingReview(a.reviewStatus, a.reviews)),
+      categories: shownCategories(
+        decidingReview(a.reviewStatus, a.reviews),
+        projectCategories(a.project),
+      ),
     })),
   };
 }

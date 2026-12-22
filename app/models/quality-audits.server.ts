@@ -29,6 +29,7 @@ import { can, ROLES } from '~/lib/permissions';
 import { logActivity } from './activity.server';
 import { projectCategories } from './error-categories.server';
 import { notify } from './notifications.server';
+import { ACCEPTED_SQL } from './review-state.server';
 
 /**
  * Quality audits: random samples of accepted work, looked at by people who
@@ -77,8 +78,7 @@ function poolSql(projectId: string, scope: AuditScope): Prisma.Sql {
     JOIN "Task" t ON t.id = a."taskId"
     ${ACCEPTED_BY}
     WHERE a."projectId" = ${projectId}
-      AND a.status = 'SUBMITTED'
-      AND a."reviewStatus" IN ('APPROVED', 'FIXED', 'NOT_REQUIRED')
+      AND ${ACCEPTED_SQL}
       AND a.answer IS NOT NULL
       AND NOT t."isGold" AND NOT t."isQualification"
       AND NOT EXISTS (
@@ -735,6 +735,7 @@ export async function auditItemView(audit: QualityAudit, itemId: string, schema:
       id: r.id,
       reviewer: r.reviewer.name,
       decision: r.decision,
+      stage: r.stageName,
       qaScore: r.qaScore,
       feedback: r.feedback,
       createdAt: r.createdAt,

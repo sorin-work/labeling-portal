@@ -1,4 +1,10 @@
-import { Prisma, type Assignment, type PayMode, type Project } from '@prisma/client';
+import {
+  Prisma,
+  type Assignment,
+  type PayMode,
+  type Project,
+  type ReviewSample,
+} from '@prisma/client';
 
 import {
   clampActiveSeconds,
@@ -14,11 +20,13 @@ import {
 import type { Finding } from '~/domain/checks';
 import { startOfUtcDay, underLimit } from '~/domain/daily-limit';
 import { sameAnswer } from '~/domain/gold';
+import { isAccepted, isAcceptedUnseen } from '~/domain/outcome';
 import { payableSince } from '~/domain/payouts';
 import { mustReadFirst } from '~/domain/instructions';
 import { goldDraw, SESSION_GAP_MINUTES } from '~/domain/queue-order';
 import { holdCutoff } from '~/domain/review-hold';
 import { decideReview, type SamplingDecision } from '~/domain/review-sampling';
+import { nextStage, readStages, type ReviewStage } from '~/domain/review-stages';
 import { takeBackRefusal, type TakeBackRefusal, type TakeBackState } from '~/domain/take-back';
 import { extensionsLeft, inExtendWindow, MAX_EXTENSIONS } from '~/domain/time-limit';
 import {
@@ -39,6 +47,7 @@ import { scoreGoldSubmission } from './gold.server';
 import { newestVersion, standingOf, waitingToRead } from './instructions.server';
 import { startLlmCheck } from './llm-check.server';
 import { isAnnotatorFlagged } from './quality.server';
+import { SENT_BACK } from './review-state.server';
 import { refreshTaskStatus } from './tasks.server';
 
 export type ClaimResult =
@@ -633,6 +642,35 @@ async function sampleForReview(
   return decideReview({ samplePercent, sentToReviewBefore, flagged }, random);
 }
 
+/** Review is off, or the task is gold: no stage of the project looks at it. */
+const NO_REVIEW: SamplingDecision = { review: false, sample: null };
+
+/**
+ * Where a new submission starts. What the project's sample draws goes to the
+ * first review stage, or to the one review of a project without stages. What
+ * it does not draw goes on to the stages after it, which draw their own share
+ * of it; only when none of them does is it accepted without a review.
+ */
+function placeSubmission(
+  stages: ReviewStage[] | null,
+  sampling: SamplingDecision,
+  random: () => number,
+): {
+  reviewStatus: 'PENDING' | 'NOT_REQUIRED';
+  reviewStage: string | null;
+  sample: ReviewSample | null;
+} {
+  const { sample } = sampling;
+  if (sampling.review) {
+    return { reviewStatus: 'PENDING', reviewStage: stages?.[0].key ?? null, sample };
+  }
+  const later =
+    stages && sampling !== NO_REVIEW ? nextStage(stages, stages[0], new Set(), random) : null;
+  return later
+    ? { reviewStatus: 'PENDING', reviewStage: later.key, sample: 'DRAWN' }
+    : { reviewStatus: 'NOT_REQUIRED', reviewStage: null, sample };
+}
+
 /**
  * How a submission relates to the task's suggestion. `suggestionUnchanged` is
  * set only where there was a suggestion; an answer that equals it counts as
@@ -739,9 +777,8 @@ export async function submitAssignment(
           input.reviewSamplePercent ?? 100,
           random,
         )
-      : { review: false, sample: null };
+      : NO_REVIEW;
 
-  const reviewStatus = sampling.review ? 'PENDING' : 'NOT_REQUIRED';
   const outcome = await retryOnLockConflict(() =>
     prisma.$transaction(async (tx) => {
       // The person's clock first, in every transaction that credits time: the
@@ -794,9 +831,18 @@ export async function submitAssignment(
       // The rate is frozen in the write that submits the work, and it is read
       // here, in the same transaction, holding the project row: a settings save
       // that changes the rate either waits for this submission or is seen by it.
-      const [pay] = await tx.$queryRaw<Array<{ rateCents: number; payMode: PayMode }>>`
-      SELECT "rateCents", "payMode" FROM "Project"
+      const [pay] = await tx.$queryRaw<
+        Array<{ rateCents: number; payMode: PayMode; reviewStages: unknown }>
+      >`
+      SELECT "rateCents", "payMode", "reviewStages" FROM "Project"
       WHERE id = ${found.assignment.projectId} FOR SHARE`;
+      // Which review it waits for, if any. The stages are read under the same
+      // lock, so a change of them is either waited for or moves this too.
+      const { reviewStatus, reviewStage, sample } = placeSubmission(
+        readStages(pay.reviewStages),
+        sampling,
+        random,
+      );
       // only a claim that is still active is written, so a form posted twice
       // cannot replace the first outcome with a second draw
       const [submitted] = await tx.assignment.updateManyAndReturn({
@@ -819,7 +865,8 @@ export async function submitAssignment(
           ...suggestionUse(task.suggestion, input.answer, found.assignment.fromSuggestion),
           goldScore,
           reviewStatus,
-          reviewSample: sampling.sample,
+          reviewStage,
+          reviewSample: sample,
           ...warningsToKeep(checked.ignored),
           activeSeconds: credit.seconds,
           ...NO_DRAFT,
@@ -828,7 +875,7 @@ export async function submitAssignment(
       if (submitted) await recordCredit(tx, clock, credit, now);
       // work that no reviewer will see is accepted at once and can complete the
       // task, in the same transaction as the write that accepts it
-      if (submitted && !sampling.review && !task.isGold) {
+      if (submitted && isAccepted(reviewStatus) && !task.isGold) {
         await refreshTaskStatus(submitted.taskId, tx, now);
       }
       if (submitted && !task.isGold) await startLlmCheck(tx, submitted, now);
@@ -893,6 +940,8 @@ function limitSeconds(assignment: Revised): number {
  * while they dispute the decision: it is revise or dispute, never both. The
  * time spent revising is added to the active time through `creditTime`, held
  * to `revisionCap`. The rate stays the one frozen at the first submission.
+ * With review stages it goes back to the one that sent it, which
+ * `Assignment.reviewStage` still holds.
  */
 export async function resubmitAssignment(
   assignmentId: string,
@@ -923,8 +972,7 @@ export async function resubmitAssignment(
       const sentBack: Prisma.AssignmentWhereInput = {
         id: assignmentId,
         userId,
-        status: 'SUBMITTED',
-        reviewStatus: 'SENT_BACK',
+        ...SENT_BACK,
       };
       const current = await tx.assignment.findFirst({ where: sentBack, select: REVISION_FIELDS });
       // the page counts on from the time saved with the draft, so the form has
@@ -968,7 +1016,7 @@ export async function resubmitAssignment(
       // the review draw made at its first submission is kept, so taking back
       // is not a way to draw again. Work that needed no review is accepted
       // again at once, a gold task scored again.
-      const accepted = current?.takenBackFrom === 'NOT_REQUIRED';
+      const accepted = isAcceptedUnseen(current?.takenBackFrom);
       const gold =
         accepted && current?.task.isGold
           ? {

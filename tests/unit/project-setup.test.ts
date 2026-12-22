@@ -29,6 +29,10 @@ const changed: ProjectSetup = {
   timeLimitMinutes: 12,
   reviewRequired: false,
   reviewSamplePercent: 40,
+  reviewStages: [
+    { key: 'a1', name: 'First', who: { kind: 'reviewers' }, share: 100, sendBack: 'annotator' },
+    { key: 'b2', name: 'Expert', who: { kind: 'managers' }, share: 25, sendBack: 'previous' },
+  ],
   disputeWindowDays: 3,
   goldFeedback: false,
   queueOrder: 'SHUFFLED',
@@ -84,6 +88,8 @@ describe('the list of what a copy of a project gets', () => {
     }
   });
 });
+
+const stage = changed.reviewStages![0];
 
 describe('readSetup', () => {
   it('reads back every setting as it was', () => {
@@ -141,6 +147,13 @@ describe('readSetup', () => {
       [{ errorCategoryRequired: 'yes' }, 'errorCategoryRequired: must be true or false'],
       [{ llmSuggester: { holdoutPercent: 80 } }, 'llmSuggester: holdoutPercent: This must be'],
       [{ llmSuggester: { guidance: 5 } }, 'llmSuggester: guidance must be a string'],
+      [{ reviewStages: [] }, 'reviewStages: '],
+      [{ reviewStages: [{ ...stage, share: 50 }] }, 'reviewStages: 1.share: the first stage'],
+      [{ reviewStages: [stage, stage] }, 'reviewStages: 2.key: is used twice'],
+      [
+        { reviewStages: [{ ...stage, who: { kind: 'people', userIds: ['u1'] } }] },
+        'reviewStages: 1.who: a template cannot name people',
+      ],
       [{ llmCheck: { rules: 'x' } }, 'llmCheck: rules must be a list of texts'],
       [{ llmCheck: { rules: [], dailyLimit: 0 } }, 'llmCheck: dailyLimit must be a whole number'],
     ];
@@ -224,6 +237,15 @@ describe('setupOfProject', () => {
     expect(setup).toEqual({ ...changed, prelabel: null });
     expect(left).toEqual(['the rule that suggests answers', '1 rule check']);
   });
+
+  it('names nobody: a review stage of named people becomes one for managers', () => {
+    const [first, expert] = changed.reviewStages!;
+    const named = { ...expert, who: { kind: 'people', userIds: ['u1'] } };
+    const { setup, left } = setupOfProject({ ...changed, reviewStages: [first, named] });
+    expect(setup.reviewStages).toEqual([first, expert]);
+    expect(left).toEqual(['the people named in review stages, where managers review instead']);
+    expect(JSON.stringify(setup)).not.toContain('u1');
+  });
 });
 
 describe('what goes along with the form of a new project', () => {
@@ -234,6 +256,7 @@ describe('what goes along with the form of a new project', () => {
     'checks',
     'errorCategories',
     'errorCategoryRequired',
+    'reviewStages',
     'llmCheck',
     'llmSuggester',
   ];

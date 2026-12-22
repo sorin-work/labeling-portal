@@ -22,6 +22,7 @@ import {
   createTestProject,
   prisma,
   resetDb,
+  submitWork,
 } from './helpers';
 
 /**
@@ -253,6 +254,29 @@ describe('the task row before the assignment row', () => {
         ),
       ).toBe(true);
     }
+    holder.release();
+    await holder.done;
+    expect((await pending).ok).toBe(true);
+  });
+
+  it('a decision waits for a change of the review stages before it touches the submission', async () => {
+    const { org, project, ann } = await setup();
+    const rita = await createMember(org.id, 'REVIEWER');
+    await addToProject(project.id, rita);
+    await prisma.project.update({ where: { id: project.id }, data: { reviewRequired: true } });
+    const work = await submitWork({ id: project.id }, ann.id, { labels: ['positive'] }, {});
+    // what saving the stages holds first, before it moves the submissions
+    const holder = hold(
+      Prisma.sql`SELECT id FROM "Project" WHERE id = ${project.id} FOR NO KEY UPDATE`,
+    );
+    await holder.ready;
+    const pending = recordReview(work.id, rita.id, {
+      decision: 'APPROVE',
+      qaScore: null,
+      feedback: '',
+    });
+    await settle();
+    expect(await lockable(assignmentProbe(work.id))).toBe(true);
     holder.release();
     await holder.done;
     expect((await pending).ok).toBe(true);

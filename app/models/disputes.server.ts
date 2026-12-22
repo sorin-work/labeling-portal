@@ -7,11 +7,26 @@ import {
   type DisputeRefusal,
   type ResolverRefusal,
 } from '~/domain/disputes';
+import { decidingReview, standingFix } from '~/domain/outcome';
+import {
+  readStages,
+  stageAt,
+  worksOn,
+  type ReviewStage,
+  type StageHand,
+  type StagePerson,
+} from '~/domain/review-stages';
 import { lockTaskOfAssignment, prisma } from '~/lib/db.server';
-import { can, ROLES } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
 import { managersOf, notify } from './notifications.server';
+import {
+  handsOn,
+  lockStages,
+  reviewersWhere,
+  stageAfter,
+  stageReviewers,
+} from './review-stages.server';
 import { refreshTaskStatus } from './tasks.server';
 
 type Db = typeof prisma | Prisma.TransactionClient;
@@ -46,35 +61,110 @@ export function countResolvers(
   exclude: string[],
   db: Db = prisma,
 ) {
-  const reviewing = ROLES.filter((role) => can(role, 'review'));
-  const everywhere = reviewing.filter((role) => can(role, 'manageProjects'));
-  const membersOnly = reviewing.filter((role) => !can(role, 'manageProjects'));
-  const open = project.status === 'ACTIVE' || project.status === 'PAUSED';
   return db.membership.count({
-    where: {
-      orgId: project.orgId,
-      userId: { notIn: exclude },
-      OR: [
-        { role: { in: everywhere } },
-        ...(open
-          ? [
-              {
-                role: { in: membersOnly },
-                user: { projects: { some: { projectId: project.id } } },
-              },
-            ]
-          : []),
-      ],
-    },
+    where: { ...reviewersWhere(project), userId: { notIn: exclude } },
   });
 }
 
-/** The latest decision on a submission, with what a dispute needs to know about it. */
-const latestReview = {
+/** What the stage rules say about someone settling a dispute; undefined without stages. */
+function stageTerms(
+  stages: ReviewStage[] | null,
+  review: { stage: string | null },
+  hands: readonly StageHand[],
+  person: StagePerson,
+) {
+  if (!stages) return undefined;
+  // a stage that was taken out since has no people of its own any more
+  const stage =
+    review.stage === null ? stages[0] : (stages.find((s) => s.key === review.stage) ?? null);
+  return {
+    worksOnIt: !stage || worksOn(stage, person) || worksOn({ who: { kind: 'managers' } }, person),
+    decidedBefore: hands.some((h) => h.userId === person.userId),
+  };
+}
+
+/**
+ * What decides whether a decision can be disputed, besides the decision
+ * itself: how many people could settle it, and since when the annotator has
+ * known of it. A project with review stages asks for someone who works on the
+ * stage, or a manager, who has not decided on the submission in any stage;
+ * and its annotator hears of a correction when the work leaves the last stage.
+ */
+export async function disputeTerms(
+  project: Pick<Project, 'id' | 'orgId' | 'status' | 'reviewStages'>,
+  submission: { id: string; userId: string; reviewedAt: Date | null },
+  review: { reviewerId: string; stage: string | null; createdAt: Date },
+  db: Db = prisma,
+): Promise<{ resolvers: number; staged: boolean; decidedAt: Date }> {
+  const stages = readStages(project.reviewStages);
+  if (!stages) {
+    return {
+      resolvers: await countResolvers(project, [review.reviewerId, submission.userId], db),
+      staged: false,
+      decidedAt: review.createdAt,
+    };
+  }
+  const [people, hands] = await Promise.all([
+    stageReviewers(project, db),
+    handsOn(submission.id, db),
+  ]);
+  const able = people.filter(
+    (p) =>
+      resolverRefusal({
+        resolverId: p.userId,
+        reviewerId: review.reviewerId,
+        annotatorId: submission.userId,
+        stage: stageTerms(stages, review, hands, p),
+      }) === null,
+  );
+  const heard = submission.reviewedAt ?? review.createdAt;
+  return {
+    resolvers: able.length,
+    staged: true,
+    decidedAt: heard > review.createdAt ? heard : review.createdAt,
+  };
+}
+
+/** Why this person may not settle the dispute, or null when they may. */
+export async function whyNotSettle(
+  dispute: {
+    assignmentId: string;
+    review: { reviewerId: string; stage: string | null };
+    assignment: { userId: string; projectId: string };
+  },
+  resolverId: string,
+  db: Db = prisma,
+): Promise<ResolverRefusal | null> {
+  const project = await db.project.findUniqueOrThrow({
+    where: { id: dispute.assignment.projectId },
+    select: { orgId: true, reviewStages: true },
+  });
+  const stages = readStages(project.reviewStages);
+  let stage: ReturnType<typeof stageTerms>;
+  if (stages) {
+    const [member, hands] = await Promise.all([
+      db.membership.findUnique({
+        where: { orgId_userId: { orgId: project.orgId, userId: resolverId } },
+        select: { role: true },
+      }),
+      handsOn(dispute.assignmentId, db),
+    ]);
+    const person = { userId: resolverId, role: member?.role ?? '' };
+    stage = stageTerms(stages, dispute.review, hands, person);
+  }
+  return resolverRefusal({
+    resolverId,
+    reviewerId: dispute.review.reviewerId,
+    annotatorId: dispute.assignment.userId,
+    stage,
+  });
+}
+
+/** The decisions on a submission, with what a dispute needs to know about them. */
+const decisions = {
   // a spot check moves no money and decides nothing, so it cannot be disputed
   where: { spotCheck: false },
   orderBy: { createdAt: 'desc' },
-  take: 1,
   include: { dispute: { select: { id: true } } },
 } satisfies Prisma.Assignment$reviewsArgs;
 
@@ -93,21 +183,26 @@ export async function openDispute(
     await lockSubmission(tx, assignmentId);
     const assignment = await tx.assignment.findFirst({
       where: { id: assignmentId, userId: openerId, status: 'SUBMITTED' },
-      include: { project: true, reviews: latestReview },
+      include: { project: true, reviews: decisions },
     });
     if (!assignment) return { ok: false, error: 'not_found' };
 
-    const review = assignment.reviews.at(0) ?? null;
+    // the latest one; with review stages the one the annotator was told of
+    const review = decidingReview(assignment.reviewStatus, assignment.reviews) ?? null;
+    const terms = review ? await disputeTerms(assignment.project, assignment, review, tx) : null;
     const refusal = disputeRefusal(
       {
         reviewStatus: assignment.reviewStatus,
-        review: review && { ...review, disputed: review.dispute !== null },
+        review: review && {
+          ...review,
+          createdAt: terms?.decidedAt ?? review.createdAt,
+          disputed: review.dispute !== null,
+        },
         openerId,
         windowDays: assignment.project.disputeWindowDays,
         // a dispute that nobody may settle would hold the work for good
-        resolvers: review
-          ? await countResolvers(assignment.project, [review.reviewerId, openerId], tx)
-          : 0,
+        resolvers: terms?.resolvers ?? 0,
+        staged: terms?.staged,
       },
       now,
     );
@@ -178,27 +273,30 @@ export type ResolveRefusal = ResolverRefusal | 'not_found' | 'already_resolved';
  * submission counts as approved and its task is refreshed. All of it is one
  * transaction, and each write is conditional on the state it expects, so two
  * resolvers cannot both settle a dispute and an overturn is never half done.
+ *
+ * With review stages an overturned send-back stands for an approval in that
+ * stage and no more: the work goes on to the stages after it (`goesTo` names
+ * the next one) and is accepted when it leaves the last. An overturn means
+ * that the annotator's own answer stands, so it takes back every correction
+ * the stages made to it.
  */
 export async function resolveDispute(
   disputeId: string,
   resolverId: string,
   input: { outcome: DisputeOutcome; resolution: string },
   now = new Date(),
-): Promise<{ ok: true } | { ok: false; error: ResolveRefusal }> {
+  random: () => number = Math.random,
+): Promise<{ ok: true; goesTo?: string } | { ok: false; error: ResolveRefusal }> {
   return prisma.$transaction(async (tx) => {
     const dispute = await tx.dispute.findUnique({
       where: { id: disputeId },
       include: {
-        review: { select: { decision: true, reviewerId: true } },
-        assignment: { select: { userId: true, taskId: true } },
+        review: { select: { decision: true, reviewerId: true, stage: true } },
+        assignment: { select: { userId: true, taskId: true, projectId: true } },
       },
     });
     if (!dispute) return { ok: false, error: 'not_found' };
-    const barred = resolverRefusal({
-      resolverId,
-      reviewerId: dispute.review.reviewerId,
-      annotatorId: dispute.assignment.userId,
-    });
+    const barred = await whyNotSettle(dispute, resolverId, tx);
     if (barred) return { ok: false, error: barred };
 
     const settled = await tx.dispute.updateMany({
@@ -286,6 +384,10 @@ export async function resolveDispute(
     // never lands in a period that was already paid. An overturned fix was
     // accepted and payable since the review and keeps its date.
     const sentBack = dispute.review.decision === 'SEND_BACK';
+    const stages = await lockStages(tx, dispute.assignmentId);
+    const next = stages && sentBack ? await stageAfterOverturn(tx, dispute, stages, random) : null;
+    // also without stages: they may have been taken away while the dispute was open
+    await takeBackFixes(tx, dispute.assignmentId, now);
     const undone = await tx.assignment.updateMany({
       where: {
         id: dispute.assignmentId,
@@ -293,12 +395,17 @@ export async function resolveDispute(
         reviewStatus: sentBack ? 'SENT_BACK' : 'FIXED',
       },
       data: {
-        reviewStatus: 'APPROVED',
+        reviewStatus: next ? 'PENDING' : 'APPROVED',
+        reviewStage: next?.key ?? null,
         // a revision that was started before the dispute is of no use any
         // more, and neither is the time that was saved with it
         draft: Prisma.DbNull,
         draftSeconds: 0,
-        ...(sentBack ? { reviewedAt: now, payableAt: now } : {}),
+        ...(!sentBack
+          ? {}
+          : next
+            ? { reviewedAt: null, payableAt: null }
+            : { reviewedAt: now, payableAt: now }),
       },
     });
     // nothing may change a submission while its dispute is open; if something
@@ -307,8 +414,42 @@ export async function resolveDispute(
       throw new Error(`Dispute ${disputeId}: the submission is not in the state it was decided in`);
     }
     await refreshTaskStatus(dispute.assignment.taskId, tx, now);
-    return { ok: true };
+    return { ok: true, ...(next ? { goesTo: next.name } : {}) };
   });
+}
+
+/**
+ * The stage that looks at the work after a send-back was overturned: what an
+ * approval in the stage that sent it back would have led to. When that stage
+ * was taken out since, the one its work was moved to has not looked at it yet.
+ */
+async function stageAfterOverturn(
+  tx: Prisma.TransactionClient,
+  dispute: { assignmentId: string; review: { stage: string | null } },
+  stages: ReviewStage[],
+  random: () => number,
+): Promise<ReviewStage | null> {
+  const { stage } = dispute.review;
+  const from = stage === null ? stages[0] : stages.find((s) => s.key === stage);
+  if (from) return stageAfter(tx, dispute.assignmentId, stages, from, random);
+  const { reviewStage } = await tx.assignment.findUniqueOrThrow({
+    where: { id: dispute.assignmentId },
+    select: { reviewStage: true },
+  });
+  return stageAt(stages, reviewStage);
+}
+
+/**
+ * Marks the corrections that stand as overturned, so the annotator's answer is
+ * what counts. With one review there is none left here: a corrected
+ * submission is reviewed once, and the disputed decision is marked already.
+ */
+async function takeBackFixes(tx: Prisma.TransactionClient, assignmentId: string, now: Date) {
+  const reviews = await tx.review.findMany({ where: { assignmentId } });
+  for (let fix = standingFix(reviews); fix; fix = standingFix(reviews)) {
+    fix.overturnedAt = now;
+    await tx.review.update({ where: { id: fix.id }, data: { overturnedAt: now } });
+  }
 }
 
 export function countOpenDisputes(projectId: string) {

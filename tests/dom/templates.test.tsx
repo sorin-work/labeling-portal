@@ -39,6 +39,10 @@ const OWN: Template = {
     timeLimitMinutes: 12,
     reviewRequired: false,
     reviewSamplePercent: 40,
+    reviewStages: [
+      { key: 'a1', name: 'First', who: { kind: 'reviewers' }, share: 100, sendBack: 'annotator' },
+      { key: 'b2', name: 'Expert', who: { kind: 'managers' }, share: 25, sendBack: 'previous' },
+    ],
     disputeWindowDays: 3,
     goldFeedback: false,
     queueOrder: 'SHUFFLED',

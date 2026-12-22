@@ -140,8 +140,10 @@ export type MyCategories = Array<{
 
 /**
  * What reviewers found in a person's own work lately, by project, the most
- * frequent first. Decisions that a dispute overturned are left out, and nothing
- * else: a count that skips a task would hint that it is gold.
+ * frequent first. Decisions that a dispute overturned are left out, and so are
+ * corrections that are still between review stages or were sent back after,
+ * which the annotator is not shown (`decidingReview`). Nothing else is: a count
+ * that skips a task would hint that it is gold.
  */
 export async function myCategories(userId: string, now = new Date()): Promise<MyCategories> {
   const since = new Date(now.getTime() - MY_CATEGORY_DAYS * 24 * 60 * 60_000);
@@ -155,6 +157,7 @@ export async function myCategories(userId: string, now = new Date()): Promise<My
     CROSS JOIN LATERAL jsonb_array_elements(r.categories) picked
     WHERE a."userId" = ${userId} AND a.status = 'SUBMITTED'
       AND r."overturnedAt" IS NULL AND r.decision IN ('SEND_BACK', 'FIX')
+      AND NOT (r.decision = 'FIX' AND a."reviewStatus" IN ('PENDING', 'SENT_BACK'))
       AND r."createdAt" >= ${utc(since)}
     GROUP BY 1, 2`;
   if (rows.length === 0) return [];

@@ -52,6 +52,10 @@ async function fullProject(orgId: string) {
       timeLimitMinutes: 12,
       reviewRequired: true,
       reviewSamplePercent: 40,
+      reviewStages: [
+        { key: 'a1', name: 'First', who: { kind: 'reviewers' }, share: 100, sendBack: 'annotator' },
+        { key: 'b2', name: 'Expert', who: { kind: 'managers' }, share: 25, sendBack: 'previous' },
+      ],
       disputeWindowDays: 3,
       goldFeedback: false,
       queueOrder: 'SHUFFLED',
@@ -157,9 +161,7 @@ function formOf(picked: Picked, name = 'July tickets'): Record<string, string | 
     workLayout: setup.workLayout,
     workLayoutLocked: on(setup.workLayoutLocked),
     template: picked.ref,
-    carried: JSON.stringify({
-      ...carriedValues(setup),
-    }),
+    carried: JSON.stringify(carriedValues(setup)),
     carry: Object.keys(carriedValues(setup)),
   };
 }

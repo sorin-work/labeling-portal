@@ -4,6 +4,7 @@ import { isGoldFlagged } from '~/domain/gold';
 import { prisma } from '~/lib/db.server';
 
 import { batchCoverage } from './audience.server';
+import { WAITING } from './review-state.server';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -80,8 +81,7 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
       by: ['projectId'],
       where: {
         projectId: { in: ids },
-        status: 'SUBMITTED',
-        reviewStatus: 'PENDING',
+        ...WAITING,
         submittedAt: { lt: new Date(now.getTime() - DAY) },
       },
       _count: { _all: true },

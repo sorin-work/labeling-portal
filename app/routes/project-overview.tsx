@@ -7,6 +7,7 @@ import { formInputs } from '~/domain/form-answer';
 import { mustReadFirst, readComparison } from '~/domain/instructions';
 import { renderMarkdown } from '~/domain/markdown';
 import { describeReviewPolicy } from '~/domain/review-sampling';
+import { describeStages, readStages } from '~/domain/review-stages';
 import type { TaskSchema } from '~/domain/task-schema';
 
 function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
@@ -68,6 +69,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const seesProgress =
     can(current.membership.role, 'manageProjects') || can(current.membership.role, 'review');
   const progress = seesProgress ? await projectProgress(project.id) : null;
+  const stages = readStages(project.reviewStages);
   const search = new URL(request.url).searchParams;
   const queue = search.get('queue');
   const versions = await listVersions(project.id);
@@ -93,6 +95,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       timeLimitMinutes: project.timeLimitMinutes,
       dailyTaskLimit: project.dailyTaskLimit,
       review: describeReviewPolicy(project.reviewRequired, project.reviewSamplePercent),
+      ...(project.reviewRequired && stages ? { stages: describeStages(stages) } : {}),
     },
     instructionsHtml: renderMarkdown(project.instructions),
     choices: schemaChoices(projectSchema(project)),
@@ -238,6 +241,12 @@ export default function ProjectOverview({ loaderData }: Route.ComponentProps) {
               <dt className="text-slate-500">Review</dt>
               <dd className="font-medium">{project.review}</dd>
             </div>
+            {project.stages && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Stages</dt>
+                <dd className="min-w-0 break-words text-right font-medium">{project.stages}</dd>
+              </div>
+            )}
           </dl>
           <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">
             {choices.title}

@@ -4,6 +4,7 @@ import { Pagination } from '~/components/pagination';
 import { Badge, EmptyState, PageHeader } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { shownReview } from '~/domain/disputes';
+import { decidingReview } from '~/domain/outcome';
 import { spotCheckRefusal } from '~/domain/spot-check';
 import { taskPreview } from '~/domain/preview';
 import { requireUser } from '~/lib/auth.server';
@@ -59,7 +60,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       _count: { select: { reviews: true } },
       reviews: {
         orderBy: { createdAt: 'desc' },
-        take: 1,
         include: { dispute: { select: { status: true, resolution: true } } },
       },
     },
@@ -80,8 +80,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       reviewStatus: a.reviewStatus,
       goldScore: a.goldScore,
       // the score of an overturned decision is not shown, the dispute is
-      qaScore: shownReview(a.reviews.at(0)).qaScore,
-      dispute: a.reviews.at(0)?.dispute?.status ?? null,
+      qaScore: shownReview(decidingReview(a.reviewStatus, a.reviews)).qaScore,
+      dispute: decidingReview(a.reviewStatus, a.reviews)?.dispute?.status ?? null,
       skipReason: a.skipReason,
       // accepted work that no reviewer has seen can be pulled in for a look
       spotCheckable:

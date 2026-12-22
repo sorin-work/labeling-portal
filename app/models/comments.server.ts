@@ -29,7 +29,7 @@ import {
   type Viewer,
 } from '~/domain/comments';
 import type { NotificationKind } from '~/domain/notifications';
-import { finalAnswer } from '~/domain/outcome';
+import { finalAnswer, isWaitingForReview } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
 import { assignmentRef } from '~/domain/reference';
 import type { CurrentUser } from '~/lib/auth.server';
@@ -174,6 +174,7 @@ const threadSelect = {
       id: true,
       userId: true,
       status: true,
+      reviewStatus: true,
       answer: true,
       draft: true,
       user: { select: { name: true } },
@@ -209,6 +210,8 @@ function answerNow(assignment: ThreadRow['assignment'], own: boolean): Answer | 
   // the annotator's unsaved work is theirs: a reviewer compares with what was handed in
   if (own && assignment.draft) return assignment.draft as Answer;
   if (assignment.status !== 'SUBMITTED' || !assignment.answer) return null;
+  // a correction one review stage made is for the next one until the work is accepted
+  if (own && isWaitingForReview(assignment.reviewStatus)) return assignment.answer as Answer;
   return finalAnswer<Answer>(assignment.answer, assignment.reviews);
 }
 

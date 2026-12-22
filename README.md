@@ -120,6 +120,11 @@ or fix the work.
   annotators and annotators with low gold accuracy are always reviewed.
   Reviewers can spot check work that was accepted unseen: a score, a verdict
   and feedback, counted apart and changing nothing about the work
+- **Review stages**: up to three reviews in order, each with a name, the people
+  who do it, the share of the work it looks at, and where it sends work back:
+  to the annotator or to the stage before. Nobody reviews the same work twice,
+  and it is accepted and payable when it leaves the last stage. Changing the
+  stages shows first what happens to the work that is in them
 - **Language model check**, off by default: a manager writes rules in plain
   words, and Claude holds each submission (or a share of them) against them.
   Reviewers see a verdict and a reason per rule. A verdict never approves,
@@ -224,8 +229,9 @@ docker compose up --build
 Open http://localhost:4421. On first start the database is migrated and a demo
 organisation, _Harbor Data Labs_, is created with six projects (one per
 labeling kind), a few weeks of reviewed work, gold tasks and a qualification
-test, and a seventh, _Support ticket topics_, in the middle of its run for the
-Progress tab. Every demo account uses the password `labeling-demo`:
+test, a seventh, _Support ticket topics_, in the middle of its run for the
+Progress tab, and an eighth, _Incident report severity_, with two review
+stages. Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |

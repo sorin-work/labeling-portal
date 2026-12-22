@@ -17,6 +17,7 @@ import { NO_SUGGESTER, parseSuggestForm, suggesterFor, type SuggestSettings } fr
 import { parsePrelabel, PRELABEL_RULES, type PrelabelConfig } from './prelabel';
 import { projectFormSchema } from './project-form';
 import { parseGoldEvery, parseQueueOrder } from './queue-order';
+import { describeStages, readStageList, type ReviewStage } from './review-stages';
 import { parseTaskSchema, type TaskSchema } from './task-schema';
 import { isWorkLayout, WORK_LAYOUTS, type WorkLayout } from './work-layout';
 
@@ -68,6 +69,7 @@ export const PROJECT_PARTS = {
   timeLimitMinutes: 'setup',
   reviewRequired: 'setup',
   reviewSamplePercent: 'setup',
+  reviewStages: 'setup',
   disputeWindowDays: 'setup',
   goldFeedback: 'setup',
   queueOrder: 'setup',
@@ -364,6 +366,21 @@ const SETTINGS = {
       ? { ok: true, value }
       : { ok: false, error: 'must be true or false' },
   ),
+  // null: the one review every project has
+  reviewStages: carried<ReviewStage[] | null>({
+    usual: null,
+    read: (value) => (value === null ? { ok: true, value: null } : readStageList(value)),
+    about: (stages) => stages && `Review stages: ${describeStages(stages)}`,
+    // people are never part of a template; managers keep the stage narrower than everyone
+    fit: (value) => {
+      const names = (s: unknown) => isObject(s) && isObject(s.who) && s.who.kind === 'people';
+      if (!Array.isArray(value) || !value.some(names)) return { value, left: null };
+      return {
+        value: value.map((s) => (names(s) ? { ...s, who: { kind: 'managers' } } : s)),
+        left: 'the people named in review stages, where managers review instead',
+      };
+    },
+  }),
   llmCheck: carried<LlmSetup | null>({
     usual: null,
     read: readLlmSetup,

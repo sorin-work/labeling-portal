@@ -1,5 +1,10 @@
+import type { ReviewStatus } from '@prisma/client';
+
+import { isAccepted } from '~/domain/outcome';
 import { round } from '~/domain/geometry';
 import { prisma } from '~/lib/db.server';
+
+import { SENT_BACK } from './review-state.server';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -31,17 +36,15 @@ export async function myStats(userId: string, days = 30, now = new Date()): Prom
     }),
     prisma.assignment.aggregate({ where, _sum: { activeSeconds: true } }),
   ]);
-  const count = (statuses: string[]) =>
-    byStatus
-      .filter((g) => g.reviewStatus && statuses.includes(g.reviewStatus))
-      .reduce((s, g) => s + g._count._all, 0);
+  const count = (counts: (status: ReviewStatus | null) => boolean) =>
+    byStatus.filter((g) => counts(g.reviewStatus)).reduce((s, g) => s + g._count._all, 0);
   const submitted = byStatus.reduce((s, g) => s + g._count._all, 0);
-  const accepted = count(['APPROVED', 'FIXED', 'NOT_REQUIRED']);
+  const accepted = count(isAccepted);
   // work the annotator took back themselves was not sent back by anyone
   const takenBack = await prisma.assignment.count({
-    where: { ...where, reviewStatus: 'SENT_BACK', takenBackAt: { not: null } },
+    where: { ...where, ...SENT_BACK, takenBackAt: { not: null } },
   });
-  const sentBack = count(['SENT_BACK']) - takenBack;
+  const sentBack = count((status) => status === 'SENT_BACK') - takenBack;
   const decided = accepted + sentBack;
   return {
     submitted,
@@ -91,7 +94,8 @@ export async function reviewerStats(
   const count = (d: string) => groups.find((g) => g.decision === d)?._count._all ?? 0;
   return {
     reviews: groups.reduce((s, g) => s + g._count._all, 0),
-    sentBack: count('SEND_BACK'),
+    // to the annotator, or to the review stage before
+    sentBack: count('SEND_BACK') + count('RETURN'),
     fixed: count('FIX'),
     overturned,
     avgScore: scores._avg.qaScore === null ? null : round(scores._avg.qaScore, 1),

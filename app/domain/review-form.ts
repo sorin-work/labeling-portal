@@ -1,12 +1,15 @@
 import type { ReviewDecision } from '@prisma/client';
 
+/** What a reviewer can choose. Where a send-back leads is up to the review stage. */
+export type ReviewChoice = Exclude<ReviewDecision, 'RETURN'>;
+
 export type ReviewForm = {
-  decision: ReviewDecision;
+  decision: ReviewChoice;
   qaScore: number | null;
   feedback: string;
 };
 
-const DECISIONS: Record<string, ReviewDecision> = {
+const DECISIONS: Record<string, ReviewChoice> = {
   approve: 'APPROVE',
   send_back: 'SEND_BACK',
   fix: 'FIX',

@@ -1,4 +1,4 @@
-import { Prisma, type Project } from '@prisma/client';
+import type { Project } from '@prisma/client';
 
 import { budgetState, costToFinish, type CostEstimate } from '~/domain/cost-forecast';
 import {
@@ -12,7 +12,6 @@ import {
   type WorkDay,
   type WorkLeft,
 } from '~/domain/forecast';
-import { ACCEPTED_STATUSES } from '~/domain/outcome';
 import type { ProjectLimits } from '~/domain/project-limits';
 import { toDay } from '~/lib/dates';
 import { prisma, utc } from '~/lib/db.server';
@@ -21,6 +20,7 @@ import type { JobHandler } from '~/lib/jobs.server';
 import { logActivity } from './activity.server';
 import { managersOf, notify } from './notifications.server';
 import { projectCost } from './payouts.server';
+import { ACCEPTED_SQL, UNDECIDED, WAITING } from './review-state.server';
 
 /**
  * The numbers behind `/projects/:id/progress` and the daily notice. "Ordinary"
@@ -39,10 +39,6 @@ type ForecastProject = Pick<
   | 'dueDate'
   | 'budgetCents'
 >;
-
-const ACCEPTED = Prisma.sql`(${Prisma.join(
-  ACCEPTED_STATUSES.map((status) => Prisma.sql`${status}::"ReviewStatus"`),
-)})`;
 
 /**
  * The last `HISTORY_DAYS` full days and today so far, oldest first. A
@@ -155,8 +151,7 @@ async function workLeft(
       FROM (
         SELECT ${project.overlap}::int + t."extraSlots" AS need,
                count(a.id) FILTER (WHERE a.status = 'SUBMITTED') AS submitted,
-               count(a.id) FILTER (WHERE a.status = 'SUBMITTED'
-                                     AND a."reviewStatus" IN ${ACCEPTED}) AS accepted,
+               count(a.id) FILTER (WHERE ${ACCEPTED_SQL}) AS accepted,
                count(a.id) FILTER (WHERE a.status = 'ACTIVE'
                                      AND a."expiresAt" > ${utc(now)}) AS active
         FROM "Task" t
@@ -169,8 +164,7 @@ async function workLeft(
       by: ['reviewStatus'],
       where: {
         projectId: project.id,
-        status: 'SUBMITTED',
-        reviewStatus: { in: ['PENDING', 'SENT_BACK'] },
+        ...UNDECIDED,
       },
       _count: { _all: true },
     }),
@@ -315,7 +309,7 @@ export async function reviewWait(projectId: string, now = new Date()): Promise<R
         ORDER BY a.id, r."createdAt"
       ) waits`,
     prisma.assignment.aggregate({
-      where: { projectId, status: 'SUBMITTED', reviewStatus: 'PENDING' },
+      where: { projectId, ...WAITING },
       _min: { submittedAt: true },
     }),
   ]);

@@ -1,5 +1,7 @@
 import { prisma } from '~/lib/db.server';
 
+import { WAITING } from './review-state.server';
+
 export type ProjectProgress = {
   tasks: number;
   complete: number;
@@ -24,7 +26,7 @@ export async function projectProgress(
       prisma.task.count({ where: { ...regular, status: 'ADJUDICATION' } }),
       prisma.task.count({ where: { projectId, isGold: true } }),
       prisma.assignment.count({
-        where: { projectId, status: 'SUBMITTED', reviewStatus: 'PENDING' },
+        where: { projectId, ...WAITING },
       }),
       prisma.assignment.count({ where: { projectId, status: 'ACTIVE', expiresAt: { gt: now } } }),
       prisma.assignment.count({ where: { projectId, status: 'SKIPPED' } }),

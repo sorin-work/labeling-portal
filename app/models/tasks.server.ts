@@ -3,8 +3,10 @@ import { Prisma } from '@prisma/client';
 import type { Answer } from '~/domain/answers';
 import { decideCompletion } from '~/domain/adjudication';
 import { consensus } from '~/domain/consensus';
-import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
+import { finalAnswer } from '~/domain/outcome';
 import { parseTaskSchema } from '~/domain/task-schema';
+
+import { ACCEPTED } from './review-state.server';
 
 /**
  * A task is complete once `overlap` submissions (plus any extra slots) have
@@ -106,7 +108,7 @@ export async function acceptedAnswers(
   projectSchema: Prisma.JsonValue,
 ) {
   const accepted = await db.assignment.findMany({
-    where: { taskId, status: 'SUBMITTED', reviewStatus: { in: [...ACCEPTED_STATUSES] } },
+    where: { taskId, ...ACCEPTED },
     include: { reviews: true },
   });
   const merge = () => {

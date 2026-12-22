@@ -1,4 +1,4 @@
-import type { Prisma, ReviewDecision } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { data, Link, redirect, useLocation, useNavigation } from 'react-router';
 
@@ -24,19 +24,22 @@ import {
   InstructionsSection,
   SidePanel,
 } from '~/components/review/side-panel';
+import { StagePanel, StageWait } from '~/components/review/stage-panel';
 import { useHoldRenewal } from '~/components/review/use-hold-renewal';
 import { IgnoredWarnings } from '~/components/submission-checks';
-import { Alert, Card } from '~/components/ui';
+import { Alert, Badge, Card } from '~/components/ui';
 import { useRestoreFocus } from '~/components/use-dialog-focus';
 import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
 import { readIgnoredWarnings } from '~/domain/checks';
 import { activeCategories, parsePicked, pickedLabels } from '~/domain/error-categories';
 import { decisionsOpen, pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
-import { parseReviewForm } from '~/domain/review-form';
+import { isWaitingForReview, standingFix } from '~/domain/outcome';
+import { parseReviewForm, type ReviewChoice } from '~/domain/review-form';
 import { activeHold, REVIEW_HOLD_MINUTES } from '~/domain/review-hold';
 import { readReviewFilter, withFilter } from '~/domain/review-queue';
 import { SAMPLE_LABELS } from '~/domain/review-sampling';
+import { readShownStage } from '~/domain/review-stages';
 import { parseSpotCheckForm, spotCheckRefusal, type SpotCheckRefusal } from '~/domain/spot-check';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
@@ -52,6 +55,7 @@ import {
   queueFacets,
   reviewStrip,
 } from '~/models/review-view.server';
+import { stageAccess, stageCounts, stageView } from '~/models/review-stages.server';
 import {
   holdReview,
   letGoOfReviewHold,
@@ -79,6 +83,11 @@ const SPOT_REFUSED: Record<SpotCheckRefusal | 'not_found', string> = {
 const REFUSED: Record<ReviewRefusal, string> = {
   not_pending: 'Someone already reviewed this submission.',
   held: `Another reviewer has reserved this submission. It frees up if they do not decide within ${REVIEW_HOLD_MINUTES} minutes.`,
+  other_stage: 'This submission is in a review stage you do not work on.',
+  four_eyes:
+    'You already decided on this submission in another review stage, so someone else has to do it here.',
+  stages_changed:
+    'The review stages of this project changed while you had this open, and nothing was saved. Look at where this submission is now and decide again.',
 };
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -118,22 +127,34 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const taskData = assignment.task.data as Record<string, unknown>;
   const search = new URL(request.url).searchParams;
   const filter = readReviewFilter(search);
+  // null for a project without review stages, here and below
+  const [stages, access, counts] = await Promise.all([
+    stageView(project, assignment, current.user.id),
+    stageAccess(project.id, current.user.id),
+    stageCounts(project, current.user.id),
+  ]);
+  // what a later stage decides on: with the correction an earlier one made
+  const corrected =
+    stages && isWaitingForReview(assignment.reviewStatus) ? standingFix(assignment.reviews) : null;
+  const answer = corrected ? corrected.correctedAnswer : assignment.answer;
   const [compare, record, strip, facets] = await Promise.all([
     compareWith(
-      assignment,
+      { ...assignment, answer, ...(corrected ? { original: assignment.answer } : {}) },
       { data: taskData, suggestion: assignment.task.suggestion },
       schema,
       current.user.id,
       search.get('compare'),
     ),
     annotatorRecord(project.id, assignment.userId, assignment.id),
-    reviewStrip(project.id, current.user.id, filter, now),
-    queueFacets(project.id, filter),
+    reviewStrip(project.id, current.user.id, filter, now, access),
+    queueFacets(project.id, filter, counts),
   ]);
   // the versions that can be compared, and the ones replaced before they were kept
   const comparable = new Set(compare.options.map((o) => o.value));
   const decisions = assignment.reviews.filter((r) => !r.spotCheck);
-  const latestStands = assignment.reviewStatus !== 'PENDING' ? decisions.at(0)?.id : undefined;
+  const latestStands = !isWaitingForReview(assignment.reviewStatus)
+    ? decisions.at(0)?.id
+    : undefined;
 
   return {
     project: { id: project.id, name: project.name },
@@ -148,6 +169,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     categories: activeCategories(errorCategories).map(({ key, label }) => ({ key, label })),
     categoryRequired: project.errorCategoryRequired,
     spotCheck,
+    ...(stages ? { stages } : {}),
     hold: hold && { reviewer: hold.reviewer, mine: hold.mine, until: hold.until },
     llmCheck: checks.get(assignment.id) ?? null,
     sampleNote: assignment.reviewSample ? SAMPLE_LABELS[assignment.reviewSample] : null,
@@ -158,7 +180,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       submittedAt: assignment.submittedAt,
       activeSeconds: assignment.activeSeconds,
       reviewStatus: assignment.reviewStatus,
-      answer: assignment.answer as Answer,
+      answer: answer as Answer,
+      ...(corrected ? { correctedBy: corrected.reviewer.name } : {}),
       checkWarnings: readIgnoredWarnings(assignment.checkWarnings),
       // a reviewer should know when the answer is a suggestion handed in as it came
       suggestionUse:
@@ -187,6 +210,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       createdAt: r.createdAt,
       overturned: r.overturnedAt !== null,
       spotCheck: r.spotCheck,
+      ...(r.stageName ? { stage: r.stageName } : {}),
       compare: comparable.has(`round:${r.id}`) ? `round:${r.id}` : null,
       versionLost: r.decision === 'SEND_BACK' && r.answer === null && r.id !== latestStands,
     })),
@@ -207,7 +231,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   const filter = readReviewFilter(new URL(request.url).searchParams);
   const here = withFilter(`/review/${assignment.id}`, filter);
   // what was picked as wrong, checked against the project's list
-  const pickedFor = (decision: ReviewDecision, feedback: string) =>
+  const pickedFor = (decision: ReviewChoice, feedback: string) =>
     parsePicked(form, {
       decision,
       feedback,
@@ -229,7 +253,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     return redirect(here);
   }
 
-  if (assignment.reviewStatus !== 'PENDING') {
+  if (!isWaitingForReview(assignment.reviewStatus)) {
     return data({ error: REFUSED.not_pending }, { status: 409 });
   }
   // the reviewer who holds it hands it back before the hold runs out
@@ -278,6 +302,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     ...parsed.value,
     categories: picked.picked,
     correctedAnswer,
+    shown: readShownStage(form),
   });
   if (!recorded.ok) return data({ error: REFUSED[recorded.error] }, { status: 409 });
   const next = await reserveNextReview(
@@ -305,7 +330,7 @@ export default function Review(props: Route.ComponentProps) {
 
 function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
   const { project, schema, assignment, task, history, ownWork, hold, spotCheck } = loaderData;
-  const { compare, record, queue, filter } = loaderData;
+  const { compare, record, queue, filter, stages } = loaderData;
   const [score, setScore] = useState<number | null>(null);
   const [fixing, setFixing] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -325,7 +350,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
   const busy = navigation.state !== 'idle';
   const approveRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLTextAreaElement>(null);
-  const pending = assignment.reviewStatus === 'PENDING';
+  const pending = isWaitingForReview(assignment.reviewStatus);
   // the decision form is only there for the reviewer who holds the submission
   const deciding = pending && !ownWork && hold?.mine === true;
   const renewHold = useHoldRenewal(deciding);
@@ -438,6 +463,8 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
                 {hold.reviewer} is reviewing this submission. It frees up at{' '}
                 {formatDateTime(hold.until)} if they do not decide.
               </NothingToDecide>
+            ) : stages?.here?.refusal ? (
+              <StageWait here={stages.here} />
             ) : !hold ? (
               <ReserveForm busy={busy} />
             ) : (
@@ -463,6 +490,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
                 approveRef={approveRef}
                 feedbackRef={feedbackRef}
                 armedHintRef={armedHint}
+                stage={stages?.here ?? undefined}
               />
             )}
           </>
@@ -501,6 +529,14 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
                 Task #{task.position}
                 {task.externalId && <span className="ml-2 font-mono">{task.externalId}</span>}
               </span>
+              {stages?.here && (
+                <Badge tone="indigo">
+                  Stage {stages.here.number} of {stages.steps.length}: {stages.here.name}
+                </Badge>
+              )}
+              {assignment.correctedBy && (
+                <Badge tone="sky">Corrected by {assignment.correctedBy}</Badge>
+              )}
               {compare.open?.kind === 'round' && (
                 <button
                   type="button"
@@ -543,6 +579,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
           {/* One section under the other. What a feature knows about the
             submission goes here as a `PanelSection` of its own. */}
           <SidePanel>
+            {stages && <StagePanel stages={stages} />}
             <IgnoredWarnings warnings={assignment.checkWarnings} />
             <LlmCheckPanel check={loaderData.llmCheck} />
             {loaderData.olderInstructions && (

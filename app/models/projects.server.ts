@@ -123,6 +123,7 @@ export async function createProject(
       checks,
       errorCategories,
       errorCategoryRequired,
+      reviewStages,
       llmCheck,
       llmSuggester,
       ...rest
@@ -136,6 +137,7 @@ export async function createProject(
         checks: checks as Prisma.InputJsonValue,
         errorCategories: errorCategories ?? Prisma.DbNull,
         errorCategoryRequired,
+        reviewStages: reviewStages ?? Prisma.DbNull,
       },
     });
     if (llmCheck) await addCheckSettings(tx, project.id, llmCheck);
@@ -607,7 +609,14 @@ const COPY_TABLE: Record<
  */
 export async function duplicateProject(project: Project, actorId: string) {
   return prisma.$transaction(async (tx) => {
-    const { schema, prelabel, checks, errorCategories: _, ...columns } = copiedColumns(project);
+    const {
+      schema,
+      prelabel,
+      checks,
+      errorCategories: _,
+      reviewStages,
+      ...columns
+    } = copiedColumns(project);
     const copy = await tx.project.create({
       data: {
         ...columns,
@@ -618,6 +627,8 @@ export async function duplicateProject(project: Project, actorId: string) {
         prelabel: prelabel === null ? Prisma.DbNull : (prelabel as Prisma.InputJsonValue),
         checks: checks as Prisma.InputJsonValue,
         errorCategories: copiedCategories(project),
+        reviewStages:
+          reviewStages === null ? Prisma.DbNull : (reviewStages as Prisma.InputJsonValue),
       },
     });
     await firstInstructions(tx, copy, actorId);

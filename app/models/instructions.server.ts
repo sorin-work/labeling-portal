@@ -1,3 +1,4 @@
+import { countedDecisions } from '~/domain/outcome';
 import { Prisma, type Project } from '@prisma/client';
 
 import {
@@ -426,8 +427,8 @@ export type VersionQuality = {
 /**
  * The numbers of the quality page per version of the instructions, by the
  * same rules: gold tasks are scored and not reviewed, retired ones count for
- * nobody, and spot checks and overturned decisions are left out. Counted in
- * the database, and only when the project has more than one version.
+ * nobody, and spot checks and overturned decisions are left out. Counted
+ * only when the project has more than one version.
  */
 export async function qualityByVersion(projectId: string): Promise<VersionQuality[]> {
   if (((await newestVersion(prisma, projectId)) ?? 0) < 2) return [];
@@ -442,27 +443,53 @@ export async function qualityByVersion(projectId: string): Promise<VersionQualit
       LEFT JOIN "Task" t ON t.id = a."taskId" AND a."goldScore" IS NOT NULL
       WHERE a."projectId" = ${projectId} AND a.status = 'SUBMITTED'
       GROUP BY 1`,
-    prisma.$queryRaw<
-      Array<{ version: number | null; decisions: number; approved: number; score: number | null }>
-    >`
-      SELECT a."instructionsAtHandIn" AS version, count(*)::int AS decisions,
-             count(*) FILTER (WHERE r.decision = 'APPROVE')::int AS approved,
-             avg(r."qaScore")::float8 AS score
-      FROM "Review" r
-      JOIN "Assignment" a ON a.id = r."assignmentId"
-      WHERE a."projectId" = ${projectId} AND a.status = 'SUBMITTED'
-        AND NOT r."spotCheck" AND r."overturnedAt" IS NULL AND a."goldScore" IS NULL
-      GROUP BY 1`,
+    prisma.review.findMany({
+      where: {
+        assignment: { projectId, status: 'SUBMITTED', goldScore: null },
+        spotCheck: false,
+        overturnedAt: null,
+      },
+      select: {
+        assignmentId: true,
+        decision: true,
+        qaScore: true,
+        stage: true,
+        createdAt: true,
+        assignment: { select: { instructionsAtHandIn: true } },
+      },
+    }),
   ]);
+  const byWork = new Map<string, typeof reviews>();
+  for (const review of reviews) {
+    const own = byWork.get(review.assignmentId);
+    if (own) own.push(review);
+    else byWork.set(review.assignmentId, [review]);
+  }
+  const byVersion = new Map<
+    number | null,
+    { decisions: number; approved: number; scores: number[] }
+  >();
+  for (const own of byWork.values()) {
+    const version = own[0].assignment.instructionsAtHandIn;
+    const sum = byVersion.get(version) ?? { decisions: 0, approved: 0, scores: [] };
+    byVersion.set(version, sum);
+    // what several review stages decided on one answer is one outcome
+    const counted = countedDecisions(own);
+    sum.decisions += counted.length;
+    sum.approved += counted.filter((r) => r.decision === 'APPROVE').length;
+    for (const { qaScore } of own) if (qaScore !== null) sum.scores.push(qaScore);
+  }
   return work
     .map((row) => {
-      const review = reviews.find((r) => r.version === row.version);
+      const review = byVersion.get(row.version);
+      const scores = review?.scores ?? [];
       return {
         version: row.version,
         submitted: row.submitted,
         decisions: review?.decisions ?? 0,
-        approvalRate: review ? round(review.approved / review.decisions, 4) : null,
-        avgQaScore: review?.score == null ? null : round(review.score, 2),
+        approvalRate: review?.decisions ? round(review.approved / review.decisions, 4) : null,
+        avgQaScore:
+          scores.length > 0 ? round(scores.reduce((a, b) => a + b, 0) / scores.length, 2) : null,
         goldAttempts: row.attempts,
         goldAccuracy: row.gold === null ? null : round(row.gold, 4),
       };

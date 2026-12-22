@@ -5,6 +5,7 @@
  * they asked for it (`Assignment.takenBackAt`). It is allowed only while
  * nothing downstream has read the submission.
  */
+import { isAcceptedUnseen, isWaitingForReview } from './outcome';
 
 /** How long after handing in a submission it can be taken back. */
 export const TAKE_BACK_MINUTES = 2;
@@ -72,8 +73,8 @@ export function takeBackRefusal(state: TakeBackState, now: Date): TakeBackRefusa
   if (now >= takeBackUntil(state.submittedAt)) return 'too_late';
   if (state.isGold && state.goldFeedback) return 'gold_seen';
   if (state.reviewed) return 'reviewed';
-  if (state.reviewStatus === 'PENDING') return state.held ? 'held' : null;
-  if (state.reviewStatus === 'NOT_REQUIRED') {
+  if (isWaitingForReview(state.reviewStatus)) return state.held ? 'held' : null;
+  if (isAcceptedUnseen(state.reviewStatus)) {
     // accepted answers that were measured for agreement have been read
     if (state.taskStatus !== 'OPEN' || state.agreementChecked || state.paid) return 'complete';
     return null;
