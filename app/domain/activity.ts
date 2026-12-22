@@ -102,6 +102,8 @@ export const ACTIVITY_ACTIONS = {
   'automation.accepted': 'Proposal of an automation accepted',
   'automation.declined': 'Proposal of an automation declined',
   'hold.ended': 'Measure about a person ended',
+  'sign.reviews': 'Reviews asked for after a sign of careless work',
+  'sign.put_aside': 'Sign of careless work put aside',
   'webhook.created': 'Webhook made',
   'webhook.changed': 'Webhook changed',
   'webhook.secret': 'New secret for a webhook',
@@ -264,6 +266,10 @@ const DECISIONS: Record<string, string> = {
 function plural(n: unknown, one: string, many = `${one}s`): string {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
+
+/** One person, or the two something is about. */
+const bothOf = (d: Detail, who: string) =>
+  typeof d.otherName === 'string' ? `${who} and ${d.otherName}` : who;
 
 /**
  * An entry as a sentence that follows the actor's name. An action this does
@@ -545,6 +551,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return d.kind === 'take_off_queue'
         ? `put ${who} back on the queue`
         : `ended the review of all of the work of ${who}`;
+    case 'sign.reviews':
+      return `looked at a sign in the work of ${bothOf(d, who)} and had all of the work reviewed from now on`;
+    case 'sign.put_aside':
+      return `put aside a sign in the work of ${bothOf(d, who)}: ${String(d.reason)}`;
     case 'webhook.created':
       return `made a webhook to ${String(d.host)} for ${eventList(d.events)}`;
     case 'webhook.changed': {

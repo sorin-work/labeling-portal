@@ -13,6 +13,12 @@ import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
 import { WEBHOOK_CLEANUP_JOB, WEBHOOK_JOB, webhookCleanupJob, webhookJob } from './webhooks.server';
+import {
+  WORK_SIGNS_DAY_JOB,
+  WORK_SIGNS_JOB,
+  workSignsDayJob,
+  workSignsJob,
+} from './work-signs.server';
 
 /** Every kind of background job, with the handler that runs it. */
 export const JOB_HANDLERS: JobHandlers = {
@@ -25,6 +31,8 @@ export const JOB_HANDLERS: JobHandlers = {
   [AUTOMATION_TIME_JOB]: automationTimeJob,
   [WEBHOOK_JOB]: webhookJob,
   [WEBHOOK_CLEANUP_JOB]: webhookCleanupJob,
+  [WORK_SIGNS_DAY_JOB]: workSignsDayJob,
+  [WORK_SIGNS_JOB]: workSignsJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */
