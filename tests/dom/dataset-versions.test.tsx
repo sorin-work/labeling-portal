@@ -42,6 +42,7 @@ function exportPage(dataset: Partial<Data<typeof exportLoader>['dataset']>) {
   const loaderData: Data<typeof exportLoader> = {
     projectId: 'p1',
     formats,
+    entities: false,
     alignment: null,
     complete: 1200,
     total: 2000,
@@ -199,7 +200,7 @@ describe('making a version', () => {
         { part: 'validation', value: '10' },
         { part: 'test', value: '10' },
       ],
-      requestKey: 'k1',
+      requestKey: '0b0f0a3e-5d1c-4c1e-9d3a-2f6f1d1c7a10',
       ...more,
     };
     return renderPage({
