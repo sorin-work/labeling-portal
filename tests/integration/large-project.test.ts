@@ -282,6 +282,30 @@ describe('a project with 20,000 tasks', () => {
     });
   });
 
+  it('passes over batches for other people as a whole, not task by task', async () => {
+    const mine = `${fx.project.id}-b10`;
+    await prisma.batch.updateMany({
+      where: { projectId: fx.project.id, id: { not: mine } },
+      data: { audience: 'CHOSEN' },
+    });
+    const secret = await prisma.$transaction((tx) => queueSecretFor(tx, fx.project.id));
+    const userId = fx.users[1];
+    const all = await plan(nextTaskSql({ project: fx.project, userId, now: new Date(), secret }));
+    // 18,000 tasks are in the nine others; only the batch that is left is looked into
+    expect(rowsRead(all, 'Task')).toBeLessThan(2_100);
+    const claim = await claimNextTask(fx.project, userId);
+    expect(claim.ok).toBe(true);
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: claim.ok ? claim.assignment.taskId : '' },
+    });
+    expect(task.batchId).toBe(mine);
+    if (claim.ok) await releaseAssignment(claim.assignment.id, userId);
+    await prisma.batch.updateMany({
+      where: { projectId: fx.project.id },
+      data: { audience: 'EVERYONE' },
+    });
+  });
+
   it('takes apart each different answer once when it counts what the schema uses', async () => {
     const all = await plan(schemaUsageSql(fx.project.id));
     const unnested = all
