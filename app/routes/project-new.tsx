@@ -6,6 +6,7 @@ import { DEFAULT_DISPUTE_WINDOW_DAYS } from '~/domain/disputes';
 import { readOptionalNumber } from '~/domain/form-fields';
 import { parseProjectForm } from '~/domain/project-form';
 import { readSamplePercent } from '~/domain/review-sampling';
+import { isWorkLayout } from '~/domain/work-layout';
 import { requireRole } from '~/lib/auth.server';
 import { createProject } from '~/models/projects.server';
 
@@ -65,6 +66,8 @@ export default function NewProject({ actionData }: Route.ComponentProps) {
         qualificationRequired: values.qualificationRequired === 'on',
         qualificationPassPercent: Number(values.qualificationPassPercent) || 80,
         payMode: values.payMode === 'HOURLY' ? ('HOURLY' as const) : ('PER_TASK' as const),
+        workLayout: isWorkLayout(values.workLayout) ? values.workLayout : ('STANDARD' as const),
+        workLayoutLocked: values.workLayoutLocked === 'on',
       }
     : EMPTY_PROJECT;
 

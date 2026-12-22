@@ -84,6 +84,8 @@ export type ProjectSettings = {
   qualificationPassPercent: number;
   payMode: string;
   rateCents: number;
+  workLayout: string;
+  workLayoutLocked: boolean;
 };
 
 const COMPARED = [
@@ -104,6 +106,8 @@ const COMPARED = [
   'qualificationPassPercent',
   'payMode',
   'rateCents',
+  'workLayout',
+  'workLayoutLocked',
 ] as const satisfies ReadonlyArray<keyof ProjectSettings>;
 
 export type SettingsChanges = Record<string, [unknown, unknown]>;
@@ -144,6 +148,8 @@ const FIELD_NAMES: Record<string, string> = {
   qualificationPassPercent: 'the pass mark',
   payMode: 'the pay mode',
   rateCents: 'the rate',
+  workLayout: 'the labeling layout',
+  workLayoutLocked: 'one layout for everyone',
 };
 
 function formatValue(field: string, value: unknown): string {
@@ -169,6 +175,7 @@ function formatValue(field: string, value: unknown): string {
     case 'payMode':
       return value === 'HOURLY' ? 'hourly' : 'per task';
     case 'queueOrder':
+    case 'workLayout':
       return String(value).toLowerCase();
     default:
       return `“${String(value)}”`;

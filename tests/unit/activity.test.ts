@@ -25,6 +25,8 @@ const settings: ProjectSettings = {
   agreementThreshold: null,
   maxExtraAnnotators: 1,
   dailyTaskLimit: null,
+  workLayout: 'STANDARD',
+  workLayoutLocked: false,
   qualificationRequired: false,
   qualificationPassPercent: 80,
   payMode: 'PER_TASK',

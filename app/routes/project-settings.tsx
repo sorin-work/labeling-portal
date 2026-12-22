@@ -60,6 +60,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       qualificationPassPercent: project.qualificationPassPercent,
       payMode: project.payMode,
       rate: centsToDecimal(project.rateCents),
+      workLayout: project.workLayout,
+      workLayoutLocked: project.workLayoutLocked,
     },
     // lets the form show what a schema edit would break before it is saved
     usage: await schemaUsage(project.id),
