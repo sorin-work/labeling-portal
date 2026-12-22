@@ -26,8 +26,8 @@ services:
       # start and keeps it in the app-data volume. A published sample value
       # is refused in production.
       SESSION_SECRET: ${SESSION_SECRET:-}
-      # Encrypts the two-step secrets; there is no default here, and two-step
-      # sign-in refuses to start without it. Keep it with your backups:
+      # Encrypts the two-step secrets and those of webhooks; there is no
+      # default here, and neither can be set up without it. Keep it with your backups:
       # without it nobody with two-step on can sign in until an admin resets
       # them.
       TOTP_KEY: ${TOTP_KEY:-}
@@ -47,6 +47,10 @@ services:
       # Key of the Claude API for the language model check of submissions.
       # Empty: no project can switch it on and nothing is sent.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # For webhooks: the address of this app in their links, and hosts inside
+      # the network they may reach (none by default).
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      WEBHOOK_INTERNAL_HOSTS: ${WEBHOOK_INTERNAL_HOSTS:-}
     volumes:
       - app-data:/app/data
     depends_on:
@@ -75,6 +79,10 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       # the worker makes the calls, so it needs the same key as the app
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # it sends the webhooks too, and signs them
+      TOTP_KEY: ${TOTP_KEY:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      WEBHOOK_INTERNAL_HOSTS: ${WEBHOOK_INTERNAL_HOSTS:-}
     # the same generated session secret as the app
     volumes:
       - app-data:/app/data

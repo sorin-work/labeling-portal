@@ -53,6 +53,8 @@ export default [
       route('automations', 'routes/project-automations.tsx'),
       route('automations/new', 'routes/project-automation-new.tsx'),
       route('automations/:automationId', 'routes/project-automation.tsx'),
+      route('webhooks', 'routes/project-webhooks.tsx'),
+      route('webhooks/:webhookId', 'routes/project-webhook.tsx'),
       route('work', 'routes/project-work.tsx'),
       route('qualification', 'routes/project-qualification.tsx'),
       route('review', 'routes/project-review.tsx'),

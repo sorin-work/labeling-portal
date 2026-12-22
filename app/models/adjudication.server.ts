@@ -7,6 +7,7 @@ import { prisma } from '~/lib/db.server';
 import { logActivity } from './activity.server';
 import { taskCompleted, taskEscalated } from './automation-events.server';
 import { projectSchema } from './projects.server';
+import { taskChanged } from './task-events.server';
 import { acceptedAnswers } from './tasks.server';
 
 /** What the adjudicator settles a task with. */
@@ -103,7 +104,7 @@ export async function adjudicateTask(
       answer = checked.answer;
     }
 
-    const settled = await tx.task.updateMany({
+    const [settled] = await tx.task.updateManyAndReturn({
       where: { id: taskId, status: 'ADJUDICATION', adjudicatedAt: null },
       data: {
         status: 'COMPLETE',
@@ -115,7 +116,8 @@ export async function adjudicateTask(
         adjudicatedNote: note,
       },
     });
-    if (settled.count === 0) return { ok: false, error: 'not_waiting' };
+    if (!settled) return { ok: false, error: 'not_waiting' };
+    await taskChanged(tx, task, settled, now);
     await logActivity(tx, {
       orgId: project.orgId,
       projectId: project.id,

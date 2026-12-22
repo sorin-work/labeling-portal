@@ -28,4 +28,12 @@ describe('secret box', () => {
     expect(openSecret(sealed)).toBeNull();
     expect(openSecret('nonsense')).toBeNull();
   });
+
+  it('keeps the uses apart: a value made for one cannot be opened as the other', () => {
+    process.env.TOTP_KEY = 'a-key-of-sixteen-or-more';
+    const sealed = sealSecret('whsec_x', 'webhook');
+    expect(openSecret(sealed, 'webhook')).toBe('whsec_x');
+    expect(openSecret(sealed)).toBeNull();
+    expect(openSecret(sealSecret('GEZDGNBVGY3TQOJQ'), 'webhook')).toBeNull();
+  });
 });

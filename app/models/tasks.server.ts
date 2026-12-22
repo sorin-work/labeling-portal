@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type Task } from '@prisma/client';
 
 import type { Answer } from '~/domain/answers';
 import { decideCompletion } from '~/domain/adjudication';
@@ -7,6 +7,7 @@ import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
 import { parseTaskSchema } from '~/domain/task-schema';
 
 import { taskCompleted, taskEscalated } from './automation-events.server';
+import { taskChanged } from './task-events.server';
 
 /**
  * A task is complete once `overlap` submissions (plus any extra slots) have
@@ -31,14 +32,29 @@ export async function refreshTaskStatus(
   now = new Date(),
 ) {
   await db.$queryRaw`SELECT id FROM "Task" WHERE id = ${taskId} FOR NO KEY UPDATE`;
-  const task = await db.task.findUniqueOrThrow({
-    where: { id: taskId },
-    include: {
-      project: {
-        select: { overlap: true, schema: true, agreementThreshold: true, maxExtraAnnotators: true },
-      },
-    },
-  });
+  const task = await db.task.findUniqueOrThrow({ where: { id: taskId }, include: WITH_RULE });
+  const after = await applyRule(task, db, now);
+  await taskChanged(db, task, after, now);
+  // the webhooks first, everywhere, so the locks per batch are taken in one order
+  if (task.status !== after.status) {
+    if (after.status === 'COMPLETE') await taskCompleted(db, after, now);
+    if (after.status === 'ADJUDICATION') await taskEscalated(db, after, now);
+  }
+  return after;
+}
+
+const WITH_RULE = {
+  project: {
+    select: { overlap: true, schema: true, agreementThreshold: true, maxExtraAnnotators: true },
+  },
+} satisfies Prisma.TaskInclude;
+
+async function applyRule(
+  task: Prisma.TaskGetPayload<{ include: typeof WITH_RULE }>,
+  db: Prisma.TransactionClient,
+  now: Date,
+): Promise<Task> {
+  const taskId = task.id;
   // settled by a person: their answer is the result, later reviews or not
   if (task.adjudicatedAt) return task;
 
@@ -79,8 +95,8 @@ export async function refreshTaskStatus(
         where: { id: taskId },
         data: { extraSlots: { increment: 1 }, agreement: merged.agreement },
       });
-    case 'adjudicate': {
-      const escalated = await db.task.update({
+    case 'adjudicate':
+      return db.task.update({
         where: { id: taskId },
         data: {
           status: 'ADJUDICATION',
@@ -90,17 +106,11 @@ export async function refreshTaskStatus(
           consensus: Prisma.DbNull,
         },
       });
-      await taskEscalated(db, escalated, now);
-      return escalated;
-    }
-    default: {
-      const done = await db.task.update({
+    default:
+      return db.task.update({
         where: { id: taskId },
         data: { status: 'COMPLETE', completedAt: task.completedAt ?? now, ...merged },
       });
-      await taskCompleted(db, done, now);
-      return done;
-    }
   }
 }
 

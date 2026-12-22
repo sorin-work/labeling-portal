@@ -27,6 +27,7 @@ export const NOTIFICATION_KINDS = {
   'automation.message': 'Message from an automation',
   'automation.proposal': 'Proposal from an automation',
   'automation.turned_off': 'Automation turned itself off',
+  'webhook.off': 'Webhook turned off',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -103,6 +104,8 @@ export function describeNotification(kind: string, detail: unknown): string {
       }. It needs a decision.`;
     case 'automation.turned_off':
       return `The automation “${String(d.name)}” in ${project} failed several times in a row and turned itself off.`;
+    case 'webhook.off':
+      return `The webhook to ${String(d.host)} in ${project} was turned off: nothing reached it for a day.`;
     default:
       return kind;
   }

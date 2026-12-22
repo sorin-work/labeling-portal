@@ -81,6 +81,10 @@ export const ACTIVITY_ACTIONS = {
   'automation.accepted': 'Proposal of an automation accepted',
   'automation.declined': 'Proposal of an automation declined',
   'hold.ended': 'Measure about a person ended',
+  'webhook.created': 'Webhook made',
+  'webhook.changed': 'Webhook changed',
+  'webhook.secret': 'New secret for a webhook',
+  'webhook.deleted': 'Webhook deleted',
 } as const;
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTIONS;
@@ -450,6 +454,22 @@ export function describeActivity(action: string, detail: unknown): string {
       return d.kind === 'take_off_queue'
         ? `put ${who} back on the queue`
         : `ended the review of all of the work of ${who}`;
+    case 'webhook.created':
+      return `made a webhook to ${String(d.host)} for ${eventList(d.events)}`;
+    case 'webhook.changed': {
+      if (typeof d.on === 'boolean') {
+        return `turned the webhook to ${String(d.host)} ${d.on ? 'on' : 'off'}`;
+      }
+      const parts = [
+        d.address === true ? 'its address' : '',
+        Array.isArray(d.events) ? `its events to ${eventList(d.events)}` : '',
+      ].filter(Boolean);
+      return `changed the webhook to ${String(d.host)}: ${parts.join(' and ')}`;
+    }
+    case 'webhook.secret':
+      return `made a new secret for the webhook to ${String(d.host)}`;
+    case 'webhook.deleted':
+      return `deleted the webhook to ${String(d.host)}`;
     default:
       return action;
   }
@@ -457,4 +477,8 @@ export function describeActivity(action: string, detail: unknown): string {
 
 function aboutPerson(kind: unknown, who: string): string {
   return isPersonAction(kind) ? describeProposal(kind, who) : `do something about ${who}`;
+}
+
+function eventList(events: unknown): string {
+  return Array.isArray(events) ? events.map(String).join(', ') : 'no events';
 }
