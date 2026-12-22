@@ -25,9 +25,9 @@ export class TestSmtp {
   private server: Server | null = null;
   private sockets = new Set<Socket>();
 
-  async start(): Promise<number> {
+  async start(port = 0): Promise<number> {
     this.server = createServer((socket) => this.talk(socket));
-    await new Promise<void>((resolve) => this.server!.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) => this.server!.listen(port, '127.0.0.1', resolve));
     return (this.server.address() as AddressInfo).port;
   }
 

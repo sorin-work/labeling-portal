@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 import { browserTestDatabase } from './tests/browser/database';
+import { MAIL_PORT } from './tests/browser/mail-port';
 
 const port = Number(process.env.E2E_PORT ?? 4424);
 const baseURL = `http://localhost:${port}`;
@@ -66,7 +67,14 @@ export default defineConfig({
       SHOW_DEMO_LOGINS: 'false',
       // nothing of these leaves the machine, whatever is in .env
       ANTHROPIC_API_KEY: '',
-      PUBLIC_URL: '',
+      PUBLIC_URL: baseURL,
+      // mail.spec.ts listens here; before that a mail waits for its next try
+      SMTP_URL: `smtp://127.0.0.1:${MAIL_PORT}`,
+      MAIL_FROM: 'portal@example.com',
+      SMTP_ALLOW_PLAIN: 'true',
+      FILES_DIR: '',
+      S3_ENDPOINT: '',
+      S3_BUCKET: '',
       WEBHOOK_INTERNAL_HOSTS: '',
       INTERNAL_IMAGE_HOSTS: '',
       TRUST_PROXY: 'false',
