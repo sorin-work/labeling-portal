@@ -1,10 +1,12 @@
 import { Link } from 'react-router';
 
+import { VersionsPanel } from '~/components/dataset-versions';
 import { Button, Card } from '~/components/ui';
 import { conllBlock, exportFormatsFor } from '~/domain/export';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { prisma } from '~/lib/db.server';
+import { versionsPanel } from '~/models/dataset-versions.server';
 import { exportTasks } from '~/models/export.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -51,10 +53,25 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     complete,
     total,
     batches,
+    dataset: await versionsPanel(current, project.id, new URL(request.url)),
   };
 }
 
 export default function ProjectExport({ loaderData }: Route.ComponentProps) {
+  return (
+    <div className="grid items-start gap-8 lg:grid-cols-2">
+      <section aria-labelledby="download-labels" className="min-w-0 space-y-4">
+        <h2 id="download-labels" className="text-lg font-semibold">
+          The labels as they are now
+        </h2>
+        <DownloadLabels loaderData={loaderData} />
+      </section>
+      <VersionsPanel projectId={loaderData.projectId} {...loaderData.dataset} />
+    </div>
+  );
+}
+
+function DownloadLabels({ loaderData }: Pick<Route.ComponentProps, 'loaderData'>) {
   const { projectId, formats, entities, alignment, complete, total, batches } = loaderData;
   return (
     <Card className="max-w-2xl">
