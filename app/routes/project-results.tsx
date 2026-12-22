@@ -138,12 +138,12 @@ export default function ProjectResults({ loaderData }: Route.ComponentProps) {
                   autoComplete="off"
                   defaultValue={filter?.value ?? ''}
                 />
-                <datalist id="field-values">
-                  {values.map((value) => (
-                    <option key={value} value={value} />
-                  ))}
-                </datalist>
               </Field>
+              <datalist id="field-values">
+                {values.map((value) => (
+                  <option key={value} value={value} />
+                ))}
+              </datalist>
               <div className="flex items-center gap-3">
                 <Button type="submit" variant="secondary">
                   Show

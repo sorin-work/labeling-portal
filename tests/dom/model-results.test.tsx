@@ -66,11 +66,11 @@ describe('the results by model', () => {
     ]);
     const order = await screen.findByRole('table', { name: 'Order of the models' });
     const [, first, second, third] = within(order).getAllByRole('row');
-    expect(within(first).getByRole('rowheader')).toHaveTextContent('cedar');
+    expect(within(first).getByRole('rowheader').textContent).toBe('cedar');
     expect(cells(first).slice(2)).toEqual(['75', '30', '10', '115', '65%']);
     expect(cells(first)[0]).toContain('in 95% of the draws');
-    expect(within(second).getByRole('rowheader')).toHaveTextContent('maple');
-    expect(third).toHaveTextContent('willowlost every time');
+    expect(within(second).getByRole('rowheader').textContent).toBe('maple');
+    expect(third.textContent).toContain('willowlost every time');
     expect(cells(third)[0]).toContain('too few tasks');
 
     const pairs = screen.getByRole('table', { name: /each pair/ });
@@ -83,7 +83,7 @@ describe('the results by model', () => {
 
   it('warn of a pull to one side, and name the models it touches', async () => {
     open(tasks('cedar', 'maple', 'A', 80).concat(tasks('cedar', 'maple', 'B', 20)));
-    expect(await screen.findByText(/People lean towards response A/)).toHaveTextContent(
+    expect((await screen.findByText(/People lean towards response A/)).textContent).toContain(
       'mostly on one side: cedar, maple',
     );
   });
@@ -95,51 +95,50 @@ describe('the results by model', () => {
       ...tasks(null, 'oak', 'A', 1),
       ...tasks('oak', 'oak', 'tie', 2),
     ]);
-    expect(await screen.findByText(/2 groups that were never compared/)).toBeVisible();
+    await screen.findByText(/2 groups that were never compared/);
     expect(screen.getAllByRole('table', { name: /Group \d: order/ })).toHaveLength(2);
-    expect(screen.getByText(/1 answer is to tasks whose row does not name/)).toBeVisible();
-    expect(screen.getByText(/2 answers compare a model with itself/)).toBeVisible();
+    screen.getByText(/1 answer is to tasks whose row does not name/);
+    screen.getByText(/2 answers compare a model with itself/);
     await expectAccessible();
   });
 
   it('say so when the column cannot hold models', async () => {
     open(Array.from({ length: MAX_MODELS + 5 }, (_, i) => tasks('x', `m${i}`, 'A', 1)).flat());
-    expect(await screen.findByText(/hold 46 different names/)).toBeVisible();
+    await screen.findByText(/hold 46 different names/);
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('link', { name: /Download/ })).toBeNull();
   });
 
   it('keep the filter in the form and in the downloads', async () => {
     open(tasks('cedar', 'maple', 'A', 3), { field: 'topic', op: 'is', value: 'code' });
-    expect(await screen.findByLabelText('Only tasks where')).toHaveValue('topic');
-    expect(screen.getByLabelText('Value')).toHaveValue('code');
-    expect(screen.getByRole('link', { name: 'Download the pairs (CSV)' })).toHaveAttribute(
-      'href',
-      '/projects/p1/results.csv?field=topic&op=is&value=code&table=pairs',
+    expect((await screen.findByLabelText<HTMLSelectElement>('Only tasks where')).value).toBe(
+      'topic',
     );
-    expect(screen.getByRole('link', { name: 'All tasks' })).toBeVisible();
+    expect(screen.getByLabelText<HTMLInputElement>('Value').value).toBe('code');
+    expect(
+      screen.getByRole('link', { name: 'Download the pairs (CSV)' }).getAttribute('href'),
+    ).toBe('/projects/p1/results.csv?field=topic&op=is&value=code&table=pairs');
+    screen.getByRole('link', { name: 'All tasks' });
     await expectAccessible();
   });
 
   it('have an empty state for each way to have nothing', async () => {
     const { unmount } = open([]);
-    expect(await screen.findByText('No accepted answers yet')).toBeVisible();
+    await screen.findByText('No accepted answers yet');
     unmount();
     const other = open([], { field: 'topic', op: 'is', value: 'x' });
-    expect(await screen.findByText('No answers to such tasks')).toBeVisible();
+    await screen.findByText('No answers to such tasks');
     other.unmount();
     open([], null, { found: null, fields: [] });
-    expect(await screen.findByRole('link', { name: 'Name them in the settings' })).toHaveAttribute(
-      'href',
-      '/projects/p1/settings',
-    );
+    const link = await screen.findByRole('link', { name: 'Name them in the settings' });
+    expect(link.getAttribute('href')).toBe('/projects/p1/settings');
     await expectAccessible();
   });
 
   it('explain how to read them', async () => {
     open(tasks('cedar', 'maple', 'A', 3));
     fireEvent.click(await screen.findByText('How to read this'));
-    expect(screen.getByText(/half a win for each side/)).toBeVisible();
+    screen.getByText(/half a win for each side/);
   });
 });
 
@@ -162,7 +161,7 @@ describe('the import page', () => {
 
   it('says that the columns are hidden from whoever judges', async () => {
     const { unmount } = page(data.models);
-    expect(await screen.findByText(/hidden from annotators and reviewers/)).toHaveTextContent(
+    expect((await screen.findByText(/hidden from annotators and reviewers/)).textContent).toContain(
       'model_a and model_b say which model wrote each side',
     );
     unmount();

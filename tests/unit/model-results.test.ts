@@ -100,6 +100,9 @@ describe('fitStrengths', () => {
     const near = fitStrengths(wins);
     const far = fitStrengths(wins, { start: [-20, 15, 3] });
     near.forEach((value, i) => expect(far[i]).toBeCloseTo(value, 5));
+    // and stays there: every draw of the ranges starts from a maximum
+    const again = fitStrengths(wins, { start: near });
+    near.forEach((value, i) => expect(again[i]).toBeCloseTo(value, 9));
   });
 });
 

@@ -48,7 +48,7 @@ const LONGEST_STEP = 2;
 const RESAMPLES = 1000;
 const FEWEST_RESAMPLES = 200;
 /** Draws of a task in all, so that a very large project does not hold up the server. */
-const MOST_DRAWS = 20_000_000;
+const MOST_DRAWS = 10_000_000;
 
 // ---------- the fit ----------
 
@@ -101,6 +101,13 @@ export function fitStrengths(
     // without the imagined tie only differences count; this fixes the rest
     if (prior === 0) for (const row of curve) for (let j = 0; j < n; j++) row[j] += 1;
     const step = solve(curve, slope);
+    // The error of a full step is about its square, so a small one is the last
+    // that matters. So close to the maximum the likelihood itself cannot tell
+    // better from worse any more.
+    if (step.every((d) => Math.abs(d) < 1e-5)) {
+      strengths = strengths.map((s, i) => s + step[i]);
+      break;
+    }
     // far from the maximum the curve is flat and a full step goes much too far
     let share = Math.min(1, LONGEST_STEP / Math.max(...step.map(Math.abs)));
     let next = strengths;
@@ -113,7 +120,6 @@ export function fitStrengths(
     if (reached < best) break;
     strengths = next;
     best = reached;
-    if (step.every((d) => Math.abs(d * share) < 1e-9)) break;
   }
   const mean = strengths.reduce((sum, s) => sum + s, 0) / Math.max(1, n);
   return Array.from(strengths, (s) => s - mean);

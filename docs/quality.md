@@ -380,12 +380,12 @@ strengths. The strengths are the ones that make the answers most likely.
   without an order across them.
 
 **The ranges** come from drawing as many tasks as there are, with replacement,
-up to 1,000 times (fewer above 20,000 tasks, at least 200), and fitting each
-draw. The middle 95% of the draws is the range. Tasks are drawn and not
-answers, because several answers to one task are not independent. The draws
-start from a fixed number, so the same answers always give the same page. A
-model with fewer than 20 tasks gets no range. A range says what chance could
-do; it says nothing about tasks that do not look like the ones you care about.
+1,000 times (fewer above 10,000 tasks, never under 200), and fitting each draw.
+The middle 95% of the draws is the range. Tasks are drawn and not answers,
+because several answers to one task are not independent. The draws start from a
+fixed number, so the same answers always give the same page. A model with fewer
+than 20 tasks gets no range. A range says what chance could do; it says nothing
+about tasks that do not look like the ones you care about.
 
 **Side A or side B.** How often response A was preferred, ties apart, with a
 95% range by task. The page warns when the range leaves out one half and the
