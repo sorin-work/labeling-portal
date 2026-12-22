@@ -9,7 +9,7 @@ between groups or be dropped.
 What the app does today is in the [README](README.md) and the notes under
 [docs/](docs/).
 
-- **Next**: small or well understood. I would start with these.
+- **Next**: the most useful ones. I would start with these, large or not.
 - **Later**: worth doing, but bigger or waiting on a decision.
 - **Maybe**: not sure yet that they are worth the extra complexity.
 - **Shipped**: built. The notes at the end say what was built, how it differs
@@ -27,9 +27,11 @@ brings its own migration under `prisma/migrations`. File names below are
 relative to `app/` unless they start with `prisma/`, `tests/`, `docs/` or
 `docker/`.
 
-Items 1 to 18 have shipped. Items from 19 on were written after that, and an
-item that improves a shipped one starts by naming it and the open point it
-takes up.
+Items 19 to 32 were written after the first 18 had shipped, and an item that
+improves a shipped one starts by naming it and the open point it takes up.
+Items 33 to 52 came after a look at what SuperAnnotate (form editor, automated
+checks, roles) and AITable (views over one table, forms, automations) offer
+and this portal does not.
 
 "Depends on" lists real prerequisites only. Items that merely touch the same
 file are not listed there; the bigger overlaps are mentioned in the items.
@@ -70,10 +72,264 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 | 30  | Webhooks                                     | Later   | api           | L    | 26         |
 | 31  | Rate limits shared between processes         | Shipped | security      | S    | -          |
 | 32  | Keeping the audit trail for a set time       | Maybe   | ops           | M    | 26         |
+| 33 | Custom form tasks | Next | labeling | L | - |
+| 34 | Visual task builder | Next | projects | L | 33 |
+| 35 | Rule checks before a submission | Next | quality | M | - |
+| 36 | LLM checks on submissions | Next | quality | L | - |
+| 37 | A review view of its own | Next | review | L | - |
+| 38 | Audits and an audit view | Next | quality | L | - |
+| 39 | Layouts for the labeling view | Next | labeling | M | - |
+| 40 | A table of all tasks | Next | projects | L | - |
+| 41 | Board and gallery views of tasks | Later | projects | M | 40 |
+| 42 | Comments on tasks | Next | labeling | M | - |
+| 43 | Categories for what was wrong | Later | review | S | - |
+| 44 | Automations | Later | ops | L | 30 |
+| 45 | Stages a project can define | Later | review | L | 37, 38 |
+| 46 | Giving work to people and teams | Later | queue | M | - |
+| 47 | Versions of the instructions, with a confirmation | Later | projects | M | - |
+| 48 | Suggestions from a language model | Later | labeling | M | 36 |
+| 49 | Project templates | Later | projects | S | - |
+| 50 | Rating conversations | Later | labeling | L | - |
+| 51 | Polygons and outlines | Maybe | labeling | L | - |
+| 52 | Progress, forecast and cost | Next | projects | M | - |
 
 ## Next
 
-Everything that was here has shipped.
+### 33. Custom form tasks
+
+A new labeling kind, `form`, whose page a manager composes from parts. The
+five kinds each have one fixed page. Rating a chat answer on four questions
+with a comment, or checking a product against its picture, fits none of them,
+and today that means a new kind in code. SuperAnnotate's form editor and
+AITable's forms are the models for this.
+
+- Schema (`domain/form-schema.ts`): an ordered list of components, each with
+  an id. Display: heading, note (Markdown), text, Markdown, image, code or JSON
+  from a row field. Input: single choice, multiple choice, rating, yes/no,
+  short text, long text, number. Every input has a label, a hint and
+  "required". Sections group components in one or two columns.
+- Conditions: a component can be shown only when another input has a given
+  value. One condition per component, on an input that comes earlier, so there
+  are no loops. A hidden input is not required and its value is not stored.
+- The answer is `{ values: { [id]: value } }`. It goes through every step of
+  "Adding a labeling kind" in `docs/architecture.md`: validation, drafts,
+  consensus (majority per choice, median per number and rating, none for free
+  text), gold scoring (the share of scored inputs that match; free text is
+  never scored), export (one column per input), schema edits and keys.
+- Tricky: agreement. Kappa needs one category per task, so a form names at
+  most one choice input as its main question and kappa reads that one.
+- Tricky: `schema-diff.ts`. Removing an input or a choice that answers use
+  breaks them; adding an optional input or changing a label does not.
+- No code from managers runs anywhere, unlike the products above: a schema is
+  data, and Markdown goes through the sanitiser the instructions use.
+- Tests: unit tests for validation, conditions, consensus, gold and schema
+  edits; integration tests from import to export; a DOM test with axe.
+
+### 34. Visual task builder
+
+The schema is a JSON text box in `components/project-form.tsx`. A manager who
+does not write JSON cannot set up a project. The builder edits the same schema
+with controls, for the five kinds and for custom forms (item 33).
+
+- For a custom form: a palette, a canvas and the properties of the picked
+  component. Components are added, moved, duplicated and removed. For the
+  other kinds: lists of labels, entity types with colours, rubric dimensions
+  and the options of each.
+- A live preview beside it draws the page with `LabelingInterface` on an
+  example row, or on a real task of the project, and can be tried out. Nothing
+  tried in the preview is stored.
+- The JSON stays as a second tab. Both edit one state, so nothing is lost when
+  switching. JSON that does not parse keeps the builder shut and says why.
+- The builder writes the same `schema` field as today. The server checks it
+  the same way, and the rules for safe schema edits (item 2) apply as they are
+  and are shown next to the component they are about.
+- Tricky: drag and drop alone fails item 8. Every move has a button and a key,
+  and the live region says the new place.
+- Undo and redo through `domain/history.ts`.
+- The logic (add, move, remove, rename, fresh ids) is pure code in
+  `domain/task-builder.ts`.
+- Tests: unit tests for every edit; DOM tests that build a form by keyboard,
+  with axe; an integration test that a built schema creates a project.
+
+### 35. Rule checks before a submission
+
+Validation says whether an answer is well formed, not whether it is any good.
+A rationale of "good good good good" passes, and so does an answer given in two
+seconds. Managers write down simple rules, and they run before the work is
+handed in.
+
+- Data: `checks Json` on `Project`, a list of rules from a fixed set in
+  `domain/checks.ts`: too fast (under N seconds of working time), text too
+  short or too long, words that must not be used, repeated text, a label that
+  needs another field, too many or too few spans or boxes, the same text as
+  the annotator's last answers. Each is either a **warning** or a **block**.
+- A block refuses the submission and says why. A warning asks once, and the
+  annotator can hand the work in anyway. What was ignored is stored with the
+  submission and shown to the reviewer.
+- The server decides. The page asks the same pure code first, so the answer
+  comes without a round trip where the rule needs nothing from the database.
+- Tricky: managers write word lists, never regular expressions, for the
+  reason given in `domain/prelabel.ts`.
+- Tricky: a rule must not give gold away, so rules treat gold tasks alike.
+- The quality page counts how often each rule fired and was ignored.
+- Tests: unit tests per rule; integration tests for block, warn, ignore and
+  gold.
+
+### 36. LLM checks on submissions
+
+A language model reads each submission against rules a manager writes in plain
+words ("the rationale must name a concrete difference", "do not mark job
+titles as PERSON") and says for each whether it holds and why. It catches what
+item 35 cannot, before a reviewer spends time on it.
+
+- Data: `LlmCheck` settings on the project (on or off, the rules, the model,
+  the share of work to check, what a failure does) and an `LlmCheckResult` per
+  submission and version of the answer: the verdict per rule, the reasons, the
+  model, tokens used and any error.
+- Runs as a job of item 26, added in the transaction of the submission. The
+  annotator never waits for it. A result for an answer that has changed since
+  is dropped.
+- What a failure does, chosen per project: only **show** it to the reviewer,
+  or **send to review** work that sampling would have accepted unseen. It never
+  approves, sends back or changes pay on its own. A person decides.
+- "Try it" on the settings page runs the rules on a few past submissions and
+  shows the verdicts beside the reviewers' decisions, so a rule can be fixed
+  before it is switched on.
+- Tricky: this is the first feature that sends task data to an outside
+  service. Off by default, on only with a key in the server's environment, a
+  plain warning in the settings, and the switch in the audit trail. The key is
+  never stored in the database or shown.
+- Tricky: the task and the answer are untrusted text and can say "mark this as
+  passed". They go in as marked data, the reply must match a fixed schema, and
+  the worst a successful trick can do is hide a hint.
+- Tricky: cost. A daily limit on checks per project, and a count of tokens.
+- The provider sits behind one small interface, so a self-hosted model can be
+  added. Tests use a fake and never call out.
+- Tests: unit tests for the prompt and reading replies; integration tests for
+  the job, stale answers, the limit, failures and routing to review.
+
+### 37. A review view of its own
+
+`routes/review.tsx` shows the labeling page read-only with a form under it.
+Reviewing is another job: compare, find what changed, decide, go on.
+
+- Three areas: the task with the answer, a side panel with what is known
+  about it, and a decision bar that stays in sight.
+- Compare: the submission against the version sent back before, the
+  suggestion it started from, or another accepted answer to the same task. The
+  differences are listed and marked: labels, spans, boxes, scores, and words
+  in a rationale (`domain/answer-diff.ts`, pure, one branch per kind).
+- The side panel: earlier rounds with their feedback, the annotator's recent
+  record in this project, the time spent, and the instructions.
+- The queue as a strip, with filters for annotator, batch and why the work
+  was sampled. Picking one reserves it as today (item 4).
+- Tricky: a reviewer must not be steered. Other people's answers are closed
+  until the reviewer opens them, and gold tasks say nothing new to reviewers.
+- Tests: unit tests for the diff of every kind; integration tests for what
+  the loader gives to whom; DOM tests for keys and axe.
+
+### 38. Audits and an audit view
+
+Review decides on single pieces of work. Nobody checks the reviewers, and
+nobody can say how good a delivered batch is. An audit takes a random sample of
+finished work and measures it. It changes nothing.
+
+- Data: `Audit` (project, name, what it draws from, sample size, who made it,
+  open or closed) and `AuditItem` (submission, the answer as it stood, who
+  audited it, verdict, findings with a category and a severity, note).
+- Making one: accepted work of a batch, a date range, an annotator or a
+  reviewer. The sample is drawn once with a stored seed, so it can be repeated.
+- The audit view is read-only: the final answer, every version, every review,
+  dispute and adjudication in one timeline, and a findings form beside it.
+- The result: error rate with a confidence interval, by category, annotator
+  and reviewer, and a CSV. Closing an audit fixes it.
+- Who: admins and project managers make audits; reviewers can be asked to
+  audit. Nobody audits work they did or reviewed.
+- Tricky: a spot check (item 21) is close to this but only covers work no
+  reviewer saw. Audits also cover reviewed work, and are kept apart from it.
+- Tests: unit tests for the draw and the interval; integration tests for
+  permissions, own work, closing and that nothing about the work changes.
+
+### 39. Layouts for the labeling view
+
+`routes/work.tsx` has one layout: the task left, instructions in a narrow
+column right. Long texts, wide images and side by side comparisons each want
+another one.
+
+- Layouts: **standard** (as today), **focus** (only the task, instructions
+  behind a key), **split** (source left, answer right, each with its own
+  scrolling) and **wide** (instructions under the task).
+- A project has a default, and a person can choose their own per kind, with
+  text size and density. The choice is kept on the server, so it follows them.
+- A project can lock its layout where the page must be the same for everyone.
+- The revise page uses the same layouts.
+- Tricky: switching must not remount the interface, or undo history, zoom and
+  an unsaved answer are lost. The layouts are CSS around one tree.
+- Tricky: tab order must follow what is seen in every layout.
+- Tests: unit tests for which layout wins; DOM tests that an answer survives a
+  switch, with axe on every layout.
+
+### 40. A table of all tasks
+
+A manager who wants "every open task of batch 3 about refunds that two people
+disagreed on" has no page for it. The batch page lists one batch with one
+search box. AITable's grid is the model.
+
+- `/projects/:id/tasks`: a row per task over all batches. Columns can be
+  chosen from the row's own fields and the task's state: batch, status,
+  answers, agreement, reviewers, last change.
+- Filters that combine: batch, status, review status, annotator, label in the
+  result, agreement range, dates, gold, text. They are in the address, so a
+  view can be sent as a link.
+- Saved views (`TaskView`), private or shared with the project's managers.
+- Actions on the picked rows or on everything the filter finds: move to
+  another batch, export, use as gold. Each asks first and says how many rows
+  it changes, and goes into the audit trail.
+- Tricky: size. Pages by key and not by offset, a count that stops at a limit,
+  and indexes measured on the 40,000 task fixture of item 17.
+- Tricky: filters on fields of the row go into SQL. Field names come from the
+  schema or are bound as parameters, never put together as text.
+- Tests: unit tests for reading filters from the address; integration tests
+  per filter, for other organisations' data and for the bulk actions.
+
+### 42. Comments on tasks
+
+An annotator who does not understand a task can only skip it, and a reviewer's
+feedback goes one way. A thread on the task lets them ask and answer.
+
+- Data: `CommentThread` (task, the submission if it is about one, what it
+  points at: the whole task, a field, a span or a box; open or resolved) and
+  `Comment` (author, text, time, edited).
+- Annotators see the threads they are part of, never other people's: a thread
+  on someone else's answer would give that answer away. Reviewers and managers
+  see all of them.
+- `@name` notifies a member of the project (item 24), and so does a reply. A
+  project page lists the open threads.
+- An annotator can ask a question and keep the claim or let it go.
+- Tricky: gold. A question about a gold task looks like any other to the
+  annotator, and the manager sees that it is gold.
+- Tricky: comments are plain text with links and never HTML.
+- Tests: integration tests for who sees which thread, mentions, resolving, and
+  that nothing about gold gets out.
+
+### 52. Progress, forecast and cost
+
+The overview shows how much is done. A manager is asked when it will be done
+and what it will cost.
+
+- `/projects/:id/progress`: submissions per day, the backlog by stage, median
+  time per task by annotator, how long work waits for review, and cost so far
+  against what is left.
+- A forecast from the last two weeks: a range and not one date, and none when
+  there is too little to go on (`domain/forecast.ts`).
+- An optional due date and budget per project, with a notice (item 24) when
+  the forecast passes either.
+- Charts are SVG like `components/bar-chart.tsx`, each with a table of the
+  same numbers.
+- Tricky: days are UTC, as on every other page, and extra annotators (item 11)
+  add work that was not there at the start.
+- Tests: unit tests for the forecast; integration tests against a project with
+  known numbers.
 
 ## Later
 
@@ -142,6 +398,142 @@ task is complete or a batch is done.
   retry, turned off after failures, refused addresses, no delivery from a
   rolled-back transaction.
 
+### 41. Board and gallery views of tasks
+
+Two more ways to look at the rows of item 40: a board with a column per stage
+(open, in progress, in review, sent back, adjudication, complete), and cards
+with the picture for image projects.
+
+- They read the same filters and saved views as the table.
+- The board shows where work piles up: a count and the age of the oldest task
+  per column. It is read-only, since a task moves by being worked on.
+- Tricky: a task with three annotators can be in two stages. It is shown at
+  the stage that holds it up, with a mark for the rest.
+- Tests: unit tests for the stage of a task; integration tests for counts.
+
+### 43. Categories for what was wrong
+
+Feedback on a send-back is free text, so nobody can count what goes wrong. The
+project gets a list of categories ("missed entity", "wrong label", "weak
+rationale") that reviewers pick from.
+
+- `errorCategories Json` on `Project`, and the picked ones on `Review`. The
+  audits of item 38 use the same list once it is there.
+- The quality page shows categories by annotator and by week, and the
+  annotator sees their own on `/my-work`.
+- Tricky: a renamed category keeps its key, so old counts stay right.
+- Undecided: required or optional on a send-back. I lean towards a setting.
+- Tests: unit tests for the list; integration tests for storing and counting.
+
+### 44. Automations
+
+"When a batch is done, tell the client manager." "When someone's gold accuracy
+drops under 70%, review all their work and stop giving them tasks." Today a
+person has to notice. SuperAnnotate's Orchestrate and AITable's automations do
+this with a trigger, conditions and actions.
+
+- Data: `Automation` (project, trigger, conditions, actions, on or off) and an
+  `AutomationRun` per firing, with what it did or why it failed.
+- Triggers: batch complete, task sent to adjudication, submission sent back,
+  gold accuracy under a value, queue nearly empty, a time of day. Actions:
+  notify, call a webhook (item 30), change a batch's priority, pause a batch,
+  review all of a person's work, take a person off the queue.
+- Runs as jobs written in the transaction of the event.
+- Tricky: loops. An action never fires another automation.
+- Undecided: whether an automation may act on people without a person
+  confirming. I lean towards a proposal that a manager accepts.
+- Tests: integration tests per trigger and action, and for a rolled-back event.
+
+### 45. Stages a project can define
+
+The path of a task is fixed: label, review, adjudicate. Some work needs two
+reviews, an expert after the first pass, or no review for one label.
+
+- `stages Json` on `Project`: an ordered list with who works on each (role or
+  team), the view it uses (items 37 to 39) and where approve and send back lead.
+- Today's behaviour becomes the default list, so existing projects do not
+  change.
+- Tricky: `reviewStatus` and `payableAt` are read almost everywhere. Work is
+  payable when it leaves the last stage, and everything that asks "is this
+  accepted" has to go through one function first. That is its own change.
+- Undecided: branching on the answer. I lean towards leaving it out at first.
+- Tests: the existing review and pay tests must pass unchanged on the default.
+
+### 46. Giving work to people and teams
+
+Every annotator on a project can get every task. A medical batch for the two
+nurses, or French for French speakers, needs a project of its own today.
+
+- Data: `Team` with members, tags on `ProjectMember` ("french", "medical"),
+  and on a batch who it is for: everyone, teams, tags or named people.
+- `eligibleFor` in `models/queue.server.ts` gets one more condition, so the
+  claim, the dashboard count and the tests all follow it.
+- A manager sees which batches nobody can work on, and why.
+- Tricky: the claim is the busiest statement. Measure it again on the large
+  fixture of item 17.
+- Tests: integration tests for claims by team, tag and person, and for changes
+  while a claim is held.
+
+### 47. Versions of the instructions, with a confirmation
+
+`instructionsUpdatedAt` shows a note when the text changed. Nobody can see
+what changed, who has read it, or which rules an answer was made under.
+
+- Data: `InstructionVersion` (number, text, a line on what changed, who, when),
+  the version on each `Assignment`, and `InstructionRead` (person, version).
+- Saving asks whether annotators must confirm. If so, the next claim waits
+  until they have read the change and pressed "I have read this". A claim they
+  hold is not touched.
+- The project overview shows the versions with a comparison by line, and the
+  members page shows who has confirmed.
+- The export can carry the version, and the quality page can be read by it.
+- Tricky: fixing a typo must not stop fifty people, so a confirmation is off
+  unless the manager asks for it.
+- Tests: unit tests for the comparison; integration tests for the wait, held
+  claims and old versions.
+
+### 48. Suggestions from a language model
+
+Item 18 suggests answers from word lists or an import column. With the provider
+of item 36, a model can suggest them, and a person takes them or not.
+
+- One more rule in `domain/prelabel.ts`, with a prompt, that runs over a batch
+  as the job there does. The answer must pass `validateAnswer`.
+- The quality page already counts suggestions that were handed in unchanged.
+- Tricky: people agree with a suggestion too easily. A share of tasks gets
+  none, and the two groups are compared.
+- Tricky: pre-filling a batch of 10,000 costs money. Show an estimate, ask,
+  and stop at a limit.
+- Tests: with the fake provider of item 36.
+
+### 49. Project templates
+
+"Duplicate" in the settings copies one project. A team that starts the same
+kind of project every month wants a list to pick from.
+
+- `ProjectTemplate` per organisation: name, description, the project's
+  settings and schema without people or tasks. "Save as template", and a
+  gallery on `/projects/new` with a few that come with the app (chat rating,
+  model comparison, content moderation, invoice fields, image quality).
+- Export and import as a JSON file, checked like any other schema.
+- Tests: integration tests that a template makes the same project, that rates
+  are left out on export, and that a bad file is refused.
+
+### 50. Rating conversations
+
+A new labeling kind for chats of several turns. Teams that label model output
+rate each answer in a conversation, mark the turn where it went wrong and
+sometimes write a better one.
+
+- Schema: the field with the turns (role and text), ratings per assistant
+  turn, ratings for the whole, tags per turn, and an optional rewrite.
+- It goes through every step of "Adding a labeling kind".
+- Tricky: imports. JSON Lines hold an array of turns; a CSV cell holds it as
+  JSON text.
+- Tricky: agreement per turn. The conversations must have the same turns, so
+  it is measured per turn and averaged.
+- Tests: as for item 29.
+
 ## Maybe
 
 ### 32. Keeping the audit trail for a set time
@@ -167,6 +559,20 @@ for a set time and then removed.
 - Tests: integration tests that the job removes only older entries of its own
   organisation, leaves its own entry, and that a plain DELETE is still
   refused.
+
+### 51. Polygons and outlines
+
+Boxes are too rough for some image work. A `polygon` kind marks an outline by
+its corners.
+
+- Geometry in `domain/geometry.ts`: area, overlap, crossing sides, fewer
+  points. Zoom, pan and undo come from the box editor.
+- Consensus and gold score by overlap, like boxes. COCO export has a place for
+  outlines.
+- Tricky: overlap of two polygons with hollows is real work. Drawing both on
+  a grid and counting is simple and close enough.
+- Tricky: keyboard use, as for boxes in item 13.
+- Tests: unit tests for the geometry; DOM tests for keys.
 
 ## Shipped
 
