@@ -18,9 +18,9 @@ lists who can open each page.
 | `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
 | `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
 | `/work/:assignmentId`               | Label, skip, release; take the last back | the annotator who claimed it                 |
-| `/projects/:id/review`              | Review queue, who holds each submission  | reviewers, managers                          |
+| `/projects/:id/review`              | Review queue, filters, who holds what    | reviewers, managers                          |
 | `/projects/:id/review` (POST)       | Reserve the next one; release a hold     | reviewers; releasing: admin, project manager |
-| `/review/:assignmentId`             | Reserve, decide, let go, or spot check   | reviewers, managers (not on their own work)  |
+| `/review/:assignmentId`             | Compare, reserve, decide, or spot check  | reviewers, managers (not on their own work)  |
 | `/projects/:id/disputes`            | Disputes on review decisions             | reviewers, managers                          |
 | `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision   | reviewers, managers (not who decided it)     |
 | `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |

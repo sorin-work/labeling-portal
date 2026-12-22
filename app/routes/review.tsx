@@ -1,35 +1,48 @@
 import type { Prisma } from '@prisma/client';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { data, Form, Link, redirect, useFetcher, useNavigation } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { data, Link, redirect, useLocation, useNavigation } from 'react-router';
 
 import { LabelingInterface } from '~/components/labeling';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
-import { Alert, Button, Card, cx } from '~/components/ui';
-import { formatDuration, useLastInput } from '~/components/use-active-time';
-import { noImplicitSubmit } from '~/components/no-implicit-submit';
+import { ComparePanel } from '~/components/review/compare-panel';
+import {
+  DecideForm,
+  DecisionBar,
+  NothingToDecide,
+  ReserveForm,
+  SpotCheckForm,
+} from '~/components/review/decision-bar';
+import { QueueStrip } from '~/components/review/queue-strip';
+import {
+  AboutSubmission,
+  AnnotatorRecordSection,
+  EarlierRounds,
+  InstructionsSection,
+  SidePanel,
+} from '~/components/review/side-panel';
+import { useHoldRenewal } from '~/components/review/use-hold-renewal';
+import { Alert, Card } from '~/components/ui';
 import { useRestoreFocus } from '~/components/use-dialog-focus';
 import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
 import { decisionsOpen, pageShortcut } from '~/domain/hotkeys';
+import { renderMarkdown } from '~/domain/markdown';
 import { parseReviewForm } from '~/domain/review-form';
-import {
-  activeHold,
-  HOLD_RENEW_MINUTES,
-  REVIEW_HOLD_MINUTES,
-  shouldRenewHold,
-} from '~/domain/review-hold';
+import { activeHold, REVIEW_HOLD_MINUTES } from '~/domain/review-hold';
+import { readReviewFilter, withFilter } from '~/domain/review-queue';
 import { SAMPLE_LABELS } from '~/domain/review-sampling';
-import {
-  parseSpotCheckForm,
-  SPOT_CHECK_VERDICTS,
-  spotCheckRefusal,
-  type SpotCheckRefusal,
-} from '~/domain/spot-check';
+import { parseSpotCheckForm, spotCheckRefusal, type SpotCheckRefusal } from '~/domain/spot-check';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
-import { formatDateTime, formatRelative } from '~/lib/format';
+import { formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
 import { projectSchema, requireProject } from '~/models/projects.server';
+import {
+  annotatorRecord,
+  compareWith,
+  queueFacets,
+  reviewStrip,
+} from '~/models/review-view.server';
 import {
   holdReview,
   letGoOfReviewHold,
@@ -64,7 +77,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const assignment = await prisma.assignment.findUnique({
     where: { id: params.assignmentId },
     include: {
-      task: true,
+      task: { include: { batch: { select: { name: true } } } },
       user: { select: { name: true } },
       _count: { select: { reviews: true } },
       reviewHeldBy: { select: { name: true } },
@@ -76,7 +89,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   });
   if (!assignment || assignment.status !== 'SUBMITTED') throw notFound('Submission not found');
   const project = await requireProject(current, assignment.projectId, 'review');
-  const hold = activeHold(assignment, current.user.id, new Date());
+  const now = new Date();
+  const hold = activeHold(assignment, current.user.id, now);
   // accepted work that no reviewer has seen opens in spot-check mode
   const spotCheck =
     spotCheckRefusal({
@@ -88,9 +102,35 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       ownWork: assignment.userId === current.user.id,
     }) === null;
 
+  const schema = projectSchema(project);
+  const taskData = assignment.task.data as Record<string, unknown>;
+  const search = new URL(request.url).searchParams;
+  const filter = readReviewFilter(search);
+  const [compare, record, strip, facets] = await Promise.all([
+    compareWith(
+      assignment,
+      { data: taskData, suggestion: assignment.task.suggestion },
+      schema,
+      current.user.id,
+      search.get('compare'),
+    ),
+    annotatorRecord(project.id, assignment.userId, assignment.id),
+    reviewStrip(project.id, current.user.id, filter, now),
+    queueFacets(project.id, filter),
+  ]);
+  // the versions that can be compared, and the ones replaced before they were kept
+  const comparable = new Set(compare.options.map((o) => o.value));
+  const decisions = assignment.reviews.filter((r) => !r.spotCheck);
+  const latestStands = assignment.reviewStatus !== 'PENDING' ? decisions.at(0)?.id : undefined;
+
   return {
     project: { id: project.id, name: project.name },
-    schema: projectSchema(project),
+    schema,
+    instructionsHtml: renderMarkdown(project.instructions),
+    filter,
+    compare,
+    record,
+    queue: { ...strip, facets },
     ownWork: assignment.userId === current.user.id,
     spotCheck,
     hold: hold && { reviewer: hold.reviewer, mine: hold.mine, until: hold.until },
@@ -98,6 +138,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     assignment: {
       id: assignment.id,
       annotator: assignment.user.name,
+      annotatorId: assignment.userId,
       submittedAt: assignment.submittedAt,
       activeSeconds: assignment.activeSeconds,
       reviewStatus: assignment.reviewStatus,
@@ -107,15 +148,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         assignment.suggestionUnchanged === null
           ? null
           : assignment.suggestionUnchanged
-            ? 'unchanged'
+            ? ('unchanged' as const)
             : assignment.fromSuggestion
-              ? 'changed'
-              : 'ignored',
+              ? ('changed' as const)
+              : ('ignored' as const),
     },
     task: {
       id: assignment.task.id,
       externalId: assignment.task.externalId,
-      data: assignment.task.data as Record<string, unknown>,
+      position: assignment.task.position,
+      batch: assignment.task.batch.name,
+      data: taskData,
     },
     history: assignment.reviews.map((r) => ({
       id: r.id,
@@ -126,6 +169,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       createdAt: r.createdAt,
       overturned: r.overturnedAt !== null,
       spotCheck: r.spotCheck,
+      compare: comparable.has(`round:${r.id}`) ? `round:${r.id}` : null,
+      versionLost: r.decision === 'SEND_BACK' && r.answer === null && r.id !== latestStands,
     })),
   };
 }
@@ -140,6 +185,9 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
   const form = await request.formData();
   const intent = String(form.get('intent') ?? '');
+  // the filters of the queue stay on from one submission to the next
+  const filter = readReviewFilter(new URL(request.url).searchParams);
+  const here = withFilter(`/review/${assignment.id}`, filter);
 
   // a spot check records a verdict on accepted work and changes nothing else
   if (intent === 'spot_fine' || intent === 'spot_send_back') {
@@ -147,7 +195,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!parsed.ok) return data({ error: parsed.error }, { status: 400 });
     const checked = await recordSpotCheck(assignment.id, current.user.id, parsed.value);
     if (!checked.ok) return data({ error: SPOT_REFUSED[checked.error] }, { status: 409 });
-    return redirect(`/review/${assignment.id}`);
+    return redirect(here);
   }
 
   if (assignment.reviewStatus !== 'PENDING') {
@@ -159,13 +207,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     if (!freed) {
       return data({ error: 'This submission is not reserved for you.' }, { status: 409 });
     }
-    return redirect(`/projects/${assignment.projectId}/review`);
+    return redirect(withFilter(`/projects/${assignment.projectId}/review`, filter));
   }
 
   if (intent === 'hold') {
     const held = await holdReview(assignment.id, current.user.id);
     if (!held.ok) return data({ error: REFUSED[held.error] }, { status: 409 });
-    return redirect(`/review/${assignment.id}`);
+    return redirect(here);
   }
   // The page posts this while the reviewer is working. When the hold is no
   // longer theirs the page reloads its data and shows who has it now.
@@ -198,44 +246,18 @@ export async function action({ request, params }: Route.ActionArgs) {
     correctedAnswer,
   });
   if (!recorded.ok) return data({ error: REFUSED[recorded.error] }, { status: 409 });
-  const next = await reserveNextReview(assignment.projectId, current.user.id);
-  return redirect(next ? `/review/${next.id}` : `/projects/${assignment.projectId}/review?done=1`);
-}
-
-const DECISION_STYLE: Record<string, string> = {
-  APPROVE: 'text-emerald-700',
-  SEND_BACK: 'text-amber-700',
-  FIX: 'text-sky-700',
-};
-
-/**
- * Keeps the reviewer's hold alive while they work on the page, and returns a
- * function that renews it at once (starting a fix is the long case).
- */
-function useHoldRenewal(holding: boolean) {
-  const fetcher = useFetcher();
-  const lastInput = useLastInput();
-  // the timer below must not start over on every render, so it goes through a
-  // ref to whatever the fetcher's submit currently is
-  const submit = useRef(fetcher.submit);
-  useEffect(() => {
-    submit.current = fetcher.submit;
-  });
-  const renew = useCallback(() => submit.current({ intent: 'renew' }, { method: 'post' }), []);
-
-  useEffect(() => {
-    if (!holding) return;
-    const timer = window.setInterval(() => {
-      const page = {
-        visible: document.visibilityState === 'visible',
-        lastInputAt: lastInput.current,
-      };
-      if (shouldRenewHold(page, Date.now())) renew();
-    }, HOLD_RENEW_MINUTES * 60_000);
-    return () => window.clearInterval(timer);
-  }, [holding, lastInput, renew]);
-
-  return renew;
+  const next = await reserveNextReview(
+    assignment.projectId,
+    current.user.id,
+    new Date(),
+    prisma,
+    filter,
+  );
+  return redirect(
+    next
+      ? withFilter(`/review/${next.id}`, filter)
+      : withFilter(`/projects/${assignment.projectId}/review`, filter, { done: '1' }),
+  );
 }
 
 /**
@@ -248,13 +270,14 @@ export default function Review(props: Route.ComponentProps) {
 }
 
 function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, schema, assignment, task, history, ownWork, hold, sampleNote, spotCheck } =
-    loaderData;
+  const { project, schema, assignment, task, history, ownWork, hold, spotCheck } = loaderData;
+  const { compare, record, queue, filter } = loaderData;
   const [score, setScore] = useState<number | null>(null);
   const [fixing, setFixing] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [corrected, setCorrected] = useState<Answer>(assignment.answer);
   const navigation = useNavigation();
+  const busy = navigation.state !== 'idle';
   const approveRef = useRef<HTMLButtonElement>(null);
   const feedbackRef = useRef<HTMLTextAreaElement>(null);
   const pending = assignment.reviewStatus === 'PENDING';
@@ -289,6 +312,23 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
     renewHold();
   };
 
+  // The links in the side panel are away from the comparison they open, and the
+  // one that closes it is gone after that: they put focus on its heading.
+  const compareHeading = useRef<HTMLHeadingElement>(null);
+  const goToCompare = useRef(false);
+  const focusCompare = () => {
+    goToCompare.current = true;
+  };
+  const location = useLocation();
+  useEffect(() => {
+    if (!goToCompare.current) return;
+    goToCompare.current = false;
+    compareHeading.current?.focus();
+  }, [location.key]);
+  const requested = new URLSearchParams(location.search).get('compare');
+  const compareHref = (value: string) =>
+    withFilter(`/review/${assignment.id}`, filter, { compare: value });
+
   // The keys of this page are rows of the key map (domain/hotkeys.ts). While
   // looking, "a" approves and the digits score; while fixing they belong to
   // the labeling interface.
@@ -311,15 +351,64 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
     } else if (action === 'feedback') feedbackRef.current?.focus();
     else if (action === 'fix') startFix();
     else if (action === 'cancelFix') setFixing(false);
-    else return false;
+    else if (action === 'compare') {
+      if (!compareHeading.current) return false;
+      compareHeading.current.focus();
+    } else return false;
     return true;
   });
 
+  const error = actionData?.error && <Alert>{actionData.error}</Alert>;
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <Link to={`/projects/${project.id}/review`} className="text-indigo-700 hover:underline">
+    <div className="space-y-4">
+      <h1 className="sr-only">Review a submission</h1>
+      <DecisionBar
+        bar={
+          <>
+            {error}
+            {ownWork ? (
+              <NothingToDecide>
+                This is your own submission, so someone else has to review it.
+              </NothingToDecide>
+            ) : spotCheck ? (
+              <SpotCheckForm busy={busy} />
+            ) : !pending ? (
+              <NothingToDecide>Already reviewed.</NothingToDecide>
+            ) : hold && !hold.mine ? (
+              <NothingToDecide>
+                {hold.reviewer} is reviewing this submission. It frees up at{' '}
+                {formatDateTime(hold.until)} if they do not decide.
+              </NothingToDecide>
+            ) : !hold ? (
+              <ReserveForm busy={busy} />
+            ) : (
+              <DecideForm
+                holdUntil={hold.until}
+                score={score}
+                onScore={setScore}
+                feedback={feedback}
+                onFeedback={setFeedback}
+                corrected={fixing ? JSON.stringify(corrected) : ''}
+                fixing={fixing}
+                onFix={startFix}
+                onCancelFix={() => setFixing(false)}
+                armed={armed}
+                imageFailed={imageFailed}
+                busy={busy}
+                approveRef={approveRef}
+                feedbackRef={feedbackRef}
+                armedHintRef={armedHint}
+              />
+            )}
+          </>
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+          <Link
+            to={withFilter(`/projects/${project.id}/review`, filter)}
+            className="text-indigo-700 hover:underline"
+          >
             ← {project.name} review queue
           </Link>
           <Link
@@ -328,297 +417,86 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
           >
             All submissions for this task
           </Link>
-          <span className="text-slate-500">
-            {assignment.annotator} · {formatDuration(assignment.activeSeconds)} ·{' '}
-            {assignment.submittedAt ? formatDateTime(assignment.submittedAt) : ''}
-            {task.externalId && <span className="ml-2 font-mono">{task.externalId}</span>}
-          </span>
           <KeyboardHelp page="review" schema={schema} />
         </div>
-        {actionData?.error && <Alert>{actionData.error}</Alert>}
-        {sampleNote && <p className="text-sm text-slate-500">{sampleNote}.</p>}
-        {assignment.suggestionUse && (
-          <p className="text-sm text-slate-600">
-            {assignment.suggestionUse === 'unchanged'
-              ? 'The task had a suggested answer, and this is it, handed in unchanged.'
-              : assignment.suggestionUse === 'changed'
-                ? 'The annotator started from the suggested answer and changed it.'
-                : 'The task had a suggested answer, and the annotator answered on their own.'}
-          </p>
-        )}
-        <Card>
-          {fixing && (
-            <p className="mb-3 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-800">
-              You are editing a copy of the annotation. The annotator&apos;s original is kept.
-            </p>
-          )}
-          <LabelingInterface
-            key={fixing ? 'fix' : 'view'}
-            schema={schema}
-            data={task.data}
-            value={fixing ? corrected : assignment.answer}
-            onChange={setCorrected}
-            readOnly={!fixing}
-            onImageFailed={setImageFailed}
-            viewKey={assignment.id}
-          />
-        </Card>
-      </div>
-      <aside className="space-y-4">
-        {ownWork ? (
-          <Alert tone="info">This is your own submission, so someone else has to review it.</Alert>
-        ) : spotCheck ? (
-          <SpotCheckForm busy={navigation.state !== 'idle'} />
-        ) : !pending ? (
-          <Alert tone="info">Already reviewed.</Alert>
-        ) : hold && !hold.mine ? (
-          <Alert tone="info">
-            {hold.reviewer} is reviewing this submission. It frees up at{' '}
-            {formatDateTime(hold.until)} if they do not decide.
-          </Alert>
-        ) : !hold ? (
-          <Form
-            method="post"
-            className="space-y-3 rounded-lg bg-white p-4 text-sm shadow-sm ring-1 ring-slate-200"
-          >
-            <p className="text-slate-600">
-              Nobody is reviewing this submission. Reserve it so no other reviewer picks it up while
-              you look at it.
-            </p>
-            <Button name="intent" value="hold" disabled={navigation.state !== 'idle'}>
-              Review this submission
-            </Button>
-          </Form>
-        ) : (
-          <Form
-            method="post"
-            onKeyDown={noImplicitSubmit}
-            className="space-y-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200"
-          >
-            <p className="text-xs text-slate-500">
-              Reserved for you until {formatDateTime(hold.until)}, and for longer while you keep
-              working on it.
-            </p>
-            <fieldset>
-              <legend className="mb-1 text-sm font-medium">
-                Quality score{' '}
-                <span className="font-normal text-slate-500">
-                  (keys {pageShortcut('review', 'score')})
-                </span>
-              </legend>
-              {/* a real radio group: one tab stop, the arrow keys choose */}
-              <div className="flex gap-1">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <label key={n} className="relative">
-                    <input
-                      type="radio"
-                      name="qaScore"
-                      value={n}
-                      checked={score === n}
-                      onChange={() => setScore(n)}
-                      className="peer sr-only"
-                    />
-                    <span
-                      className={cx(
-                        'grid h-8 w-8 cursor-pointer place-items-center rounded text-sm ring-1',
-                        'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-600',
-                        score === n
-                          ? 'bg-indigo-600 text-white ring-indigo-600'
-                          : 'ring-slate-300 hover:bg-slate-50',
-                      )}
-                    >
-                      {n}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <input
-                type="hidden"
-                name="corrected"
-                value={fixing ? JSON.stringify(corrected) : ''}
-              />
-            </fieldset>
-            <label className="block text-sm font-medium">
-              Feedback for the annotator
-              <textarea
-                ref={feedbackRef}
-                name="feedback"
-                rows={4}
-                maxLength={2000}
-                value={feedback}
-                onChange={(event) => setFeedback(event.target.value)}
-                className="mt-1 block w-full rounded-md px-3 py-2 text-sm font-normal ring-1 ring-slate-300"
-                placeholder="Required when sending work back"
-              />
-              <span className="mt-0.5 block text-right text-xs font-normal text-slate-500">
-                {feedback.length} / 2000
+        <QueueStrip
+          projectId={project.id}
+          currentId={assignment.id}
+          strip={queue}
+          facets={queue.facets}
+          filter={filter}
+          keep={requested === null ? {} : { compare: requested }}
+          busy={busy}
+          unsaved={deciding && (fixing || feedback.trim() !== '')}
+        />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="min-w-0 space-y-4">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 className="text-lg font-semibold">Answer by {assignment.annotator}</h2>
+              <span className="text-sm text-slate-500">
+                Task #{task.position}
+                {task.externalId && <span className="ml-2 font-mono">{task.externalId}</span>}
               </span>
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {fixing ? (
-                <>
-                  <Button
-                    name="intent"
-                    value="fix"
-                    disabled={navigation.state !== 'idle' || imageFailed}
-                  >
-                    Save fix
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    title={`Shortcut: ${pageShortcut('review', 'cancelFix')}`}
-                    onClick={() => setFixing(false)}
-                  >
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    ref={approveRef}
-                    name="intent"
-                    value="approve"
-                    title={`Shortcut: ${pageShortcut('review', 'armApprove')}, then ${pageShortcut('review', 'approve')}`}
-                    disabled={navigation.state !== 'idle' || imageFailed}
-                    className={cx(armed && 'ring-2 ring-indigo-600 ring-offset-2')}
-                  >
-                    Approve
-                  </Button>
-                  <Button
-                    name="intent"
-                    value="send_back"
-                    variant="secondary"
-                    title={`${pageShortcut('review', 'feedback')} goes to the feedback box`}
-                    disabled={navigation.state !== 'idle'}
-                  >
-                    Send back
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    title={`Shortcut: ${pageShortcut('review', 'fix')}`}
-                    disabled={imageFailed}
-                    onClick={startFix}
-                  >
-                    Fix it myself
-                  </Button>
-                </>
+              {compare.open?.kind === 'round' && (
+                <button
+                  type="button"
+                  className="text-sm text-indigo-700 hover:underline"
+                  title={`Shortcut: ${pageShortcut('review', 'compare')}`}
+                  onClick={() => compareHeading.current?.focus()}
+                >
+                  {compare.open.headline} since it was sent back
+                </button>
               )}
             </div>
-            {armed && !fixing && (
-              <p
-                ref={armedHint}
-                tabIndex={-1}
-                role="status"
-                className="rounded-md bg-indigo-50 px-3 py-2 text-sm text-indigo-800 outline-none"
-              >
-                Press {pageShortcut('review', 'approve')} to approve this submission. Any other key
-                calls it off.
-              </p>
-            )}
-          </Form>
-        )}
-        {deciding && (
-          <Form method="post" className="text-sm">
-            <Button
-              name="intent"
-              value="let-go"
-              variant="ghost"
-              disabled={navigation.state !== 'idle'}
-              title="Hands the submission back so another reviewer can take it now"
-            >
-              Let go of it
-            </Button>
-          </Form>
-        )}
-        {history.length > 0 && (
-          <Card>
-            <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-              History
-            </h2>
-            <ul className="space-y-3 text-sm">
-              {history.map((h) => (
-                <li key={h.id}>
-                  <div>
-                    <span className={cx('font-medium', DECISION_STYLE[h.decision])}>
-                      {h.spotCheck
-                        ? `spot check: ${SPOT_CHECK_VERDICTS[h.decision as keyof typeof SPOT_CHECK_VERDICTS]?.toLowerCase() ?? h.decision.toLowerCase()}`
-                        : h.decision.replace('_', ' ').toLowerCase()}
-                    </span>{' '}
-                    by {h.reviewer}
-                    {h.overturned && (
-                      <span className="text-slate-500"> · overturned after a dispute</span>
-                    )}
-                    {h.qaScore !== null && (
-                      <span className="text-slate-500"> · score {h.qaScore}</span>
-                    )}
-                  </div>
-                  {h.feedback && (
-                    <p className="mt-0.5 whitespace-pre-wrap text-slate-600">{h.feedback}</p>
-                  )}
-                  <div
-                    className="text-xs text-slate-500"
-                    title={formatDateTime(h.createdAt)}
-                    suppressHydrationWarning
-                  >
-                    {formatRelative(h.createdAt)}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-      </aside>
-    </div>
-  );
-}
-
-/**
- * Spot-check mode: accepted work that no reviewer had seen. A score, a
- * verdict and feedback the annotator sees on "My work"; nothing about the
- * work changes.
- */
-function SpotCheckForm({ busy }: { busy: boolean }) {
-  return (
-    <Form
-      method="post"
-      onKeyDown={noImplicitSubmit}
-      className="space-y-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200"
-    >
-      <p className="text-sm text-slate-600">
-        Spot check. This work was accepted without a review. What you record here is shown to the
-        annotator and on the quality page; it does not change the work, its pay or the task.
-      </p>
-      <fieldset>
-        <legend className="mb-1 text-sm font-medium">Quality score</legend>
-        <div className="flex gap-3 text-sm">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <label key={n} className="flex items-center gap-1">
-              <input type="radio" name="qaScore" value={n} required />
-              {n}
-            </label>
-          ))}
+            {/* a rubric is wider than a phone: it scrolls in here, not the page */}
+            <Card className="overflow-x-auto">
+              {fixing && (
+                <p className="mb-3 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-800">
+                  You are editing a copy of the annotation. The annotator&apos;s original is kept.
+                </p>
+              )}
+              <LabelingInterface
+                key={fixing ? 'fix' : 'view'}
+                schema={schema}
+                data={task.data}
+                value={fixing ? corrected : assignment.answer}
+                onChange={setCorrected}
+                readOnly={!fixing}
+                onImageFailed={setImageFailed}
+                viewKey={assignment.id}
+              />
+            </Card>
+            <ComparePanel
+              schema={schema}
+              data={task.data}
+              options={compare.options}
+              open={compare.open}
+              hrefFor={compareHref}
+              headingRef={compareHeading}
+              onClose={focusCompare}
+            />
+          </div>
+          {/* One section under the other. What a feature knows about the
+            submission goes here as a `PanelSection` of its own. */}
+          <SidePanel>
+            <AboutSubmission
+              submittedAt={assignment.submittedAt}
+              activeSeconds={assignment.activeSeconds}
+              usualSeconds={record.usualSeconds}
+              batch={task.batch}
+              sampleNote={loaderData.sampleNote}
+              suggestionUse={assignment.suggestionUse}
+            />
+            <EarlierRounds rounds={history} hrefFor={compareHref} onCompare={focusCompare} />
+            <AnnotatorRecordSection
+              name={assignment.annotator}
+              href={`/projects/${project.id}/annotators/${assignment.annotatorId}`}
+              record={record}
+            />
+            <InstructionsSection html={loaderData.instructionsHtml} />
+          </SidePanel>
         </div>
-      </fieldset>
-      <label className="block text-sm font-medium">
-        Feedback for the annotator
-        <textarea
-          name="feedback"
-          rows={4}
-          maxLength={2000}
-          className="mt-1 block w-full rounded-md px-3 py-2 text-sm font-normal ring-1 ring-slate-300"
-          placeholder="Required when you would have sent it back"
-        />
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <Button name="intent" value="spot_fine" disabled={busy}>
-          {SPOT_CHECK_VERDICTS.APPROVE}
-        </Button>
-        <Button name="intent" value="spot_send_back" variant="secondary" disabled={busy}>
-          {SPOT_CHECK_VERDICTS.SEND_BACK}
-        </Button>
-      </div>
-    </Form>
+      </DecisionBar>
+    </div>
   );
 }

@@ -168,6 +168,7 @@ export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
         when: 'viewing',
       },
       { action: 'fix', keys: ['e'], label: 'Fix it myself', when: 'viewing' },
+      { action: 'compare', keys: ['c'], label: 'Go to the comparison', when: 'viewing' },
       { action: 'cancelFix', keys: ['Escape'], label: 'Cancel the fix', when: 'fixing' },
     ],
   },

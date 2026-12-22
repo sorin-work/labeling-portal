@@ -29,7 +29,7 @@ function at(daysAgo: number, hour: number): Date {
 
 const SENTIMENT = ['positive', 'neutral', 'negative'];
 
-async function submit(
+export async function submit(
   prisma: PrismaClient,
   input: {
     projectId: string;
@@ -77,11 +77,16 @@ async function submit(
  * A reviewer's decision. As in the app, the submission gets the date of the
  * review, and from that date it is payable when the review accepted it.
  */
-async function review(
+export async function review(
   prisma: PrismaClient,
   data: Prisma.ReviewUncheckedCreateInput & { createdAt: Date },
 ) {
-  await prisma.review.create({ data });
+  const { answer } = await prisma.assignment.findUniqueOrThrow({
+    where: { id: data.assignmentId },
+    select: { answer: true },
+  });
+  // the review keeps the answer it was about, as `recordReview` does
+  await prisma.review.create({ data: { answer: answer ?? undefined, ...data } });
   await prisma.assignment.update({
     where: { id: data.assignmentId },
     data: {

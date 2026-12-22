@@ -9,66 +9,17 @@ import ProjectQualification, {
 } from '~/routes/project-qualification';
 import ProjectQuality, { type loader as qualityLoader } from '~/routes/project-quality';
 import ProjectSettings, { type loader as settingsLoader } from '~/routes/project-settings';
-import Review, { type loader as reviewLoader } from '~/routes/review';
+import Review from '~/routes/review';
 import TaskDetail, { type loader as taskLoader } from '~/routes/task-detail';
 
 import { expectAccessible } from './axe';
 import { KIND_NAMES, KINDS, type Kind } from './fixtures';
 import { renderPage } from './render';
+import { answers, review } from './review-fixture';
 
 type Data<L extends (...args: never[]) => unknown> = Awaited<ReturnType<L>>;
 
-const answers = {
-  text_classification: { labels: ['positive'] },
-  image_classification: { labels: ['person', 'car'] },
-  ner: { spans: [{ start: 0, end: 12, label: 'PERSON' }] },
-  pairwise: {
-    preference: 'A',
-    scores: { a: { helpful: 4, correct: 5 }, b: { helpful: 2, correct: 1 } },
-    rationale: 'A names a prime, B does not.',
-  },
-  bbox: {
-    boxes: [{ x: 10, y: 20, w: 30, h: 40, label: 'car' }],
-    imageWidth: 640,
-    imageHeight: 480,
-  },
-  form: { values: { fits: false, wrong: ['colour'], items: 2, clear: 4 } },
-} as const;
-
 const at = new Date('2026-11-20T10:00:00Z');
-
-function review(kind: Kind): Data<typeof reviewLoader> {
-  return {
-    project: { id: 'p1', name: 'Reviews' },
-    schema: KINDS[kind].schema,
-    ownWork: false,
-    spotCheck: false,
-    hold: { reviewer: 'Rita Reviewer', mine: true, until: new Date(at.getTime() + 15 * 60_000) },
-    sampleNote: null,
-    assignment: {
-      id: 'a1',
-      annotator: 'Ann Annotator',
-      submittedAt: at,
-      activeSeconds: 95,
-      reviewStatus: 'PENDING',
-      answer: answers[kind] as never,
-      suggestionUse: 'unchanged',
-    },
-    task: { id: 't1', externalId: 'row-7', data: KINDS[kind].data },
-    history: [
-      {
-        id: 'r1',
-        reviewer: 'Rita Reviewer',
-        decision: 'SEND_BACK',
-        qaScore: 2,
-        feedback: 'Missed one.',
-        createdAt: at,
-        overturned: false,
-        spotCheck: false,
-      },
-    ],
-  };
-}
 
 describe('pages have no axe violations', () => {
   for (const kind of KIND_NAMES) {
