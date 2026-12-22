@@ -457,7 +457,7 @@ function Choices({
             />
             <UsedNote
               count={stored.picks(component.id, choice.value)}
-              can="the words can change, the stored value cannot"
+              can="its stored value has to stay"
             />
             {wrong && <p className="text-xs text-rose-700">{wrong}</p>}
           </>

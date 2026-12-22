@@ -121,7 +121,7 @@ export function RowList({
   });
 
   return (
-    <fieldset aria-describedby={problem || hint ? about : undefined}>
+    <fieldset className="min-w-0" aria-describedby={problem || hint ? about : undefined}>
       <legend className="text-sm font-medium text-slate-700">
         {legend}{' '}
         <span className="font-normal text-slate-500">

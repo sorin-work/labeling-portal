@@ -342,8 +342,10 @@ describe('putting back', () => {
     const saved = form();
     const { draft } = removeComponent(saved, 2);
     const edit = putBack(draft, saved, 'tone');
-    expect(ids(edit.draft)).toEqual(ids(saved));
+    expect(edit.draft).toEqual(saved);
     expect(edit).toMatchObject({ picked: 2, said: 'Put back “Tone” at place 3 of 5.' });
+    // with the condition and the main question it took along
+    expect(putBack(removeComponent(saved, 1).draft, saved, 'correct').draft).toEqual(saved);
     expect(putBack(EMPTY, saved, 'quote').picked).toBe(0);
     expect(putBack(draft, saved, 'nobody').draft).toBe(draft);
   });

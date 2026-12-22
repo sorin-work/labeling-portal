@@ -251,7 +251,7 @@ export function Canvas({
                   )}
                 </div>
               )}
-              <div className="px-2.5 empty:hidden">
+              <div className="px-2.5 pb-1.5 empty:hidden">
                 <ChangeNotes changes={changesOf(component)} />
               </div>
             </li>

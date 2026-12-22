@@ -561,17 +561,32 @@ export function removeComponent(draft: FormDraft, index: number): FormEdit {
 
 /**
  * Puts a component of the saved schema back where it was, for an edit that was
- * refused because answers use it. What it waited for may be gone by now; that
- * is said like any other problem.
+ * refused because answers use it. What waited for it waits for it again, and
+ * it is the main question again, unless the manager has set something else
+ * since. What it waited for itself may be gone; that is said like any other
+ * problem.
  */
 export function putBack(draft: FormDraft, saved: FormDraft, id: string): FormEdit {
   const index = saved.components.findIndex((c) => c.id === id);
   if (index === -1) return { draft, picked: null, said: '' };
   if (!hasRoom(draft)) return { draft, picked: null, said: FULL };
   const at = Math.min(index, draft.components.length);
-  const components = insertAt(draft.components, at, structuredClone(saved.components[index]));
+  const waiting = (component: DraftComponent): DraftComponent => {
+    const before = saved.components.find((c) => c.id === component.id)?.showWhen;
+    return before?.input === id && !component.showWhen
+      ? { ...component, showWhen: { ...before } }
+      : component;
+  };
+  const components = insertAt(
+    draft.components.map(waiting),
+    at,
+    structuredClone(saved.components[index]),
+  );
   return {
-    draft: withComponents(draft, components),
+    draft: {
+      ...withComponents(draft, components),
+      ...(saved.mainInput === id && !draft.mainInput ? { mainInput: id } : {}),
+    },
     picked: at,
     said: `Put back ${quoted(componentName(components[at]))} at ${placeOf(components, at)}.`,
   };

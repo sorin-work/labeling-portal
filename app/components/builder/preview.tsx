@@ -60,7 +60,8 @@ export function Preview({
   const schema =
     current ?? (good && late?.kind === good.kind && late.kind !== 'form' ? good : null);
 
-  const [source, setSource] = useState('');
+  // real work says more than an example, where there is some
+  const [source, setSource] = useState(tasks[0]?.id ?? '');
   const task = tasks.find((t) => t.id === source) ?? null;
   const [own, setOwn] = useState<Record<string, string>>({});
   const [value, setValue] = useState<Answer | null>(null);

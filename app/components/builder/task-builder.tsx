@@ -280,6 +280,8 @@ export function TaskBuilder({
 function Standing({ builder, onPick }: { builder: TaskBuilderState; onPick: () => void }) {
   const { checked, read, problems } = builder;
   if (checked.ok) {
+    // the list of changes below says that it cannot be saved, and why
+    if (builder.changes.some((change) => change.impact === 'breaking')) return null;
     return (
       <p className="text-xs text-emerald-700">
         ✓ {KIND_LABELS[checked.schema.kind]} schema looks good.
