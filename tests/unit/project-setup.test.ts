@@ -17,7 +17,7 @@ import { SCHEMA_TEMPLATES } from '~/domain/task-schema';
 
 const schema = SCHEMA_TEMPLATES.text_classification;
 
-/** A setup in which nothing has its usual value. */
+/** A setup in which nothing has its usual value that this kind of task can have. */
 const changed: ProjectSetup = {
   schema,
   instructions: '# Read first',
@@ -25,6 +25,8 @@ const changed: ProjectSetup = {
   checks: [{ id: 'fast', rule: 'too_fast', severity: 'warning', settings: { seconds: 5 } }],
   errorCategories: [{ key: 'tone', label: 'Wrong tone', needsNote: true }],
   errorCategoryRequired: true,
+  // only a comparison has them: see `compared`
+  modelColumns: null,
   overlap: 3,
   timeLimitMinutes: 12,
   reviewRequired: false,
@@ -57,6 +59,14 @@ const changed: ProjectSetup = {
     holdoutPercent: 20,
     dailyLimit: 40,
   },
+};
+
+/** The same for a comparison: no rule suggests answers for it, and it can name its models. */
+const compared: ProjectSetup = {
+  ...changed,
+  schema: SCHEMA_TEMPLATES.pairwise,
+  prelabel: null,
+  modelColumns: { a: 'model_a', b: 'model_b' },
 };
 
 describe('the list of what a copy of a project gets', () => {
@@ -94,13 +104,14 @@ const stage = changed.reviewStages![0];
 describe('readSetup', () => {
   it('reads back every setting as it was', () => {
     expect(Object.keys(changed).sort()).toEqual([...SETUP_PARTS].sort());
-    for (const [part, usual] of Object.entries(USUAL_SETUP)) {
-      expect(changed[part as keyof ProjectSetup], part).not.toEqual(usual);
+    for (const [name, usual] of Object.entries(USUAL_SETUP)) {
+      const part = name as keyof ProjectSetup;
+      const setup = part === 'modelColumns' ? compared : changed;
+      expect(setup[part], part).not.toEqual(usual);
     }
-    expect(readSetup(JSON.parse(JSON.stringify(changed)))).toEqual({
-      setup: changed,
-      problems: [],
-    });
+    for (const setup of [changed, compared]) {
+      expect(readSetup(JSON.parse(JSON.stringify(setup)))).toEqual({ setup, problems: [] });
+    }
   });
 
   it('gives what is missing its usual value', () => {
@@ -273,6 +284,23 @@ describe('what goes along with the form of a new project', () => {
       ...carriedValues(USUAL_SETUP),
       checks: changed.checks,
     });
+  });
+
+  it('takes the columns that name the models along, to a comparison only', () => {
+    expect(carriedLines(compared).find((line) => line.part === 'modelColumns')?.text).toBe(
+      'The columns that say which model wrote each side, hidden from whoever judges the work: model_a and model_b',
+    );
+    const posted = JSON.stringify(carriedValues(compared));
+    const pairs = SCHEMA_TEMPLATES.pairwise;
+    const read = (schema: ProjectSetup['schema']) =>
+      readCarried(posted, ['modelColumns'], { schema, timeLimitMinutes: 12 });
+    expect(read(pairs).carried.modelColumns).toEqual(compared.modelColumns);
+    expect(read(schema)).toMatchObject({
+      carried: { modelColumns: null },
+      left: ['the columns that name the models'],
+    });
+    // the task page would show one of them
+    expect(read({ ...pairs, promptField: 'Model_A' }).carried.modelColumns).toBeNull();
   });
 
   it('drops what no longer fits the schema or the time limit in the form', () => {

@@ -28,6 +28,7 @@ import {
   type ThreadPlace,
   type Viewer,
 } from '~/domain/comments';
+import { isModelColumn, savedColumns, withoutModels } from '~/domain/model-columns';
 import type { NotificationKind } from '~/domain/notifications';
 import { finalAnswer, isWaitingForReview } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
@@ -43,7 +44,7 @@ import { notify } from './notifications.server';
 import { projectSchema, visibleProjectsWhere } from './projects.server';
 
 type Db = typeof prisma | Prisma.TransactionClient;
-type ThreadProject = Pick<Project, 'id' | 'orgId' | 'name' | 'status' | 'schema'>;
+type ThreadProject = Pick<Project, 'id' | 'orgId' | 'name' | 'status' | 'schema' | 'modelColumns'>;
 
 /** Comments and edits per person, over all their projects. */
 export const commentLimiter = new RateLimiter(
@@ -216,6 +217,17 @@ function answerNow(assignment: ThreadRow['assignment'], own: boolean): Answer | 
 }
 
 /**
+ * What a thread points at. One that was opened on a column before the project
+ * named it as the one with the models quotes a model: it is on the whole task.
+ */
+function shownAnchor(project: Pick<Project, 'modelColumns'>, stored: unknown): Anchor {
+  const anchor = readAnchor(stored);
+  return anchor.on === 'field' && isModelColumn(savedColumns(project), anchor.field)
+    ? { on: 'task' }
+    : anchor;
+}
+
+/**
  * A thread as the viewer's page gets it. There are no ids of tasks in it, and
  * nothing in it, or missing from it, differs between a gold task and any
  * other.
@@ -229,7 +241,7 @@ function threadView(
 ) {
   const place = ownerOf(thread);
   const own = place.ownerId === viewer.userId;
-  const anchor = readAnchor(thread.anchor);
+  const anchor = shownAnchor(project, thread.anchor);
   return {
     id: thread.id,
     status: thread.status,
@@ -294,7 +306,9 @@ const placeTask = {
   id: true,
   goldSourceId: true,
   isGold: true,
-  project: { select: { id: true, orgId: true, name: true, status: true, schema: true } },
+  project: {
+    select: { id: true, orgId: true, name: true, status: true, schema: true, modelColumns: true },
+  },
   assignments: {
     where: { status: 'SUBMITTED' },
     orderBy: { claimedAt: 'asc' },
@@ -603,7 +617,8 @@ export async function openThread(
   if (!body.ok) return refuse('invalid', body.error);
   const anchor = parseAnchor(
     projectSchema(project),
-    task.data as Record<string, unknown>,
+    // or the quote of a thread would tell the model behind an answer
+    withoutModels(project, task.data),
     input.anchor,
   );
   if (!anchor.ok) return refuse('invalid', anchor.error);
@@ -910,7 +925,7 @@ function listed(row: ListRow, viewer: { userId: string }) {
     id: row.id,
     status: row.status,
     preview: taskPreview(projectSchema(row.project), row.task.data, 90),
-    anchorText: describeAnchor(readAnchor(row.anchor)),
+    anchorText: describeAnchor(shownAnchor(row.project, row.anchor)),
     comments: row._count.comments,
     lastAt: row.lastCommentAt,
     resolvedBy: row.resolvedBy?.name ?? null,

@@ -6,6 +6,7 @@ import { AutomationsLink } from '~/components/automation-form';
 import { ErrorCategoryEditor } from '~/components/error-category-editor';
 import { LlmCheckLink } from '~/components/llm-check-form';
 import { LlmSuggestLink } from '~/components/llm-suggest-form';
+import { ModelColumnsForm } from '~/components/model-columns-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
 import { ReviewStagesForm } from '~/components/review-stages-form';
@@ -14,6 +15,7 @@ import { Alert, Button, Card } from '~/components/ui';
 import { WebhooksLink } from '~/components/webhooks';
 import { readChecks } from '~/domain/checks';
 import { parseInstructionChange } from '~/domain/instructions';
+import { comparedSides, savedColumns } from '~/domain/model-columns';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
@@ -28,6 +30,7 @@ import { badRequest } from '~/lib/http';
 import { setProjectChecks } from '~/models/checks.server';
 import { projectCategories, setErrorCategories } from '~/models/error-categories.server';
 import { setProjectLimits } from '~/models/forecast.server';
+import { otherFields, setModelColumns } from '~/models/model-results.server';
 import { previewTasks } from '~/models/preview-tasks.server';
 import {
   duplicateProject,
@@ -102,6 +105,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       idle: Object.fromEntries(idle.map(({ check, reason }) => [check.id, reason])),
     },
     errorCategories: { list: projectCategories(project), required: project.errorCategoryRequired },
+    modelColumns: comparedSides(schema)
+      ? { saved: savedColumns(project), fields: await otherFields(project) }
+      : null,
     // rows for the preview of the task builder
     previewTasks: await previewTasks(project.id),
     prelabel: {
@@ -261,6 +267,30 @@ export async function action({ request, params }: Route.ActionArgs) {
       changed ? 'Due date and budget saved.' : 'The due date and budget are as they were.',
     );
   }
+  if (intent === 'model-columns') {
+    const result = await setModelColumns(project.id, form, current.user.id);
+    if (!result.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          columnErrors: result.errors,
+        },
+        { status: 400 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      !result.changed
+        ? 'The columns are as they were.'
+        : result.columns
+          ? 'Columns saved. Annotators and reviewers do not see them from now on.'
+          : 'Columns saved. None is hidden now.',
+    );
+  }
   if (intent === 'stages') {
     const result = await saveStages(project, form, current.user.id);
     if (!result.ok) {
@@ -316,7 +346,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (!result.ok) {
     return data(
       {
-        errors: { schema: refusalMessage(result.breaking) },
+        errors: { schema: result.reason ?? refusalMessage(result.breaking) },
         saved: false,
         warnings: [],
         prelabelErrors: undefined,
@@ -331,6 +361,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
   const { project, usage, previewTasks, prelabel, checks, limits, errorCategories, stages } =
     loaderData;
+  const { modelColumns } = loaderData;
   const navigation = useNavigation();
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -370,6 +401,16 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           result={actionData && 'stages' in actionData ? actionData.stages : undefined}
           busy={navigation.state !== 'idle'}
         />
+        {modelColumns && (
+          <ModelColumnsForm
+            key={`${modelColumns.saved?.a} ${modelColumns.saved?.b}`}
+            {...modelColumns}
+            projectId={project.id}
+            errors={
+              actionData && 'columnErrors' in actionData ? actionData.columnErrors : undefined
+            }
+          />
+        )}
       </div>
       <Card className="h-fit space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Status</h2>

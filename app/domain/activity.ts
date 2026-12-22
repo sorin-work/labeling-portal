@@ -36,6 +36,7 @@ export const ACTIVITY_ACTIONS = {
   'template.removed': 'Project template removed',
   'project.error_categories': 'Categories for what was wrong changed',
   'project.stages': 'Review stages changed',
+  'project.model_columns': 'Columns that name the models changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.llm_suggest': 'Language model run over a batch',
   'batch.imported': 'Batch imported',
@@ -86,6 +87,7 @@ export const ACTIVITY_ACTIONS = {
   'auth.two_step_locked': 'Second step locked',
   'export.labels': 'Labels downloaded',
   'export.quality': 'Quality table downloaded',
+  'export.model_results': 'Results by model downloaded',
   'export.payouts': 'Pay report downloaded',
   'export.template': 'Project template downloaded',
   'payrun.closed': 'Pay period closed as paid',
@@ -348,6 +350,12 @@ export function describeActivity(action: string, detail: unknown): string {
           : '';
       return `changed the review stages from ${list(d.from)} to ${list(d.to)}${moved}`;
     }
+    case 'project.model_columns': {
+      const { a, b } = (d.to ?? {}) as { a?: unknown; b?: unknown };
+      return d.to
+        ? `named ${String(a)} and ${String(b)} as the columns that say which model wrote each side`
+        : 'stopped naming columns that say which model wrote each side, so they are shown with the tasks again';
+    }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
@@ -504,6 +512,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
+    case 'export.model_results':
+      return `downloaded the results by model${d.table === 'pairs' ? ', pair by pair,' : ''}${project}${
+        typeof d.field === 'string' ? ` for a part of the tasks, chosen by ${d.field}` : ''
+      }`;
     case 'export.template':
       return `downloaded the project template “${String(d.name)}”`;
     case 'export.payouts':

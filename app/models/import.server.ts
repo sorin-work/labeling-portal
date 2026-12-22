@@ -4,6 +4,7 @@ import type { Batch } from '@prisma/client';
 
 import type { AudienceChoice } from '~/domain/audience';
 import { readImportFile, type ImportError } from '~/domain/import';
+import { countUnnamed, savedColumns, type ModelColumns } from '~/domain/model-columns';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { internalImageHosts } from '~/lib/env.server';
@@ -16,7 +17,14 @@ export const SCHEMA_CHANGED =
   'The project’s schema was changed while the file was being read. Nothing was imported. Upload the file again.';
 
 export type ImportFileResult =
-  | { ok: true; batch: Batch; tasks: number; repeated: boolean }
+  | {
+      ok: true;
+      batch: Batch;
+      tasks: number;
+      repeated: boolean;
+      /** the columns that name the models, and the rows that name none on one side or both */
+      models?: { columns: ModelColumns; unnamed: number };
+    }
   | {
       ok: false;
       status: 400 | 409 | 422;
@@ -92,7 +100,11 @@ export async function importFile(
   // the project's rule runs after this request has been answered, as a job
   // that createBatch added with the batch
   if (created.ok && !created.repeated && created.batch.prelabelState === 'PENDING') wakeJobs();
-  return settled(created);
+  const columns = savedColumns(project);
+  const result = settled(created);
+  return result.ok && columns && !qualification
+    ? { ...result, models: { columns, unnamed: countUnnamed(columns, outcome.rows) } }
+    : result;
 }
 
 function settled(result: CreateBatchResult): ImportFileResult {

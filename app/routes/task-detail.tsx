@@ -13,6 +13,7 @@ import { parseAnswerJson, type Answer } from '~/domain/answers';
 import { pickedLabels } from '~/domain/error-categories';
 import { formatGoldScore, parseGoldReason } from '~/domain/gold';
 import { finalAnswer, isAccepted, isWaitingForReview, standingFix } from '~/domain/outcome';
+import { withoutModels } from '~/domain/model-columns';
 import { assignmentRef } from '~/domain/reference';
 import { releaseConfirmation, spokenDuration } from '~/domain/release-claim';
 import { SPOT_CHECK_VERDICTS, spotCheckRefusal } from '~/domain/spot-check';
@@ -134,7 +135,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       status: task.status,
       isGold: task.isGold,
       goldRetired: task.goldRetiredAt !== null,
-      data: task.data as Record<string, unknown>,
+      // a manager reads the whole row, but not while the task waits for somebody to settle it
+      data:
+        canManage && task.status !== 'ADJUDICATION'
+          ? (task.data as Record<string, unknown>)
+          : withoutModels(project, task.data),
       consensus: task.consensus as Answer | null,
       // while it waits for adjudication: what the majority says, not a result
       majority: task.majority as Answer | null,

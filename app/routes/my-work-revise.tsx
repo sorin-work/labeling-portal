@@ -32,6 +32,7 @@ import { shownCategories } from '~/domain/error-categories';
 import { describeGoldAnswer, formatGoldScore, goldFeedback } from '~/domain/gold';
 import { withoutImportId } from '~/domain/import';
 import { renderMarkdown } from '~/domain/markdown';
+import { withoutModels } from '~/domain/model-columns';
 import { decidingReview } from '~/domain/outcome';
 import { requireUser } from '~/lib/auth.server';
 import { userTag } from '~/lib/user-tag.server';
@@ -123,7 +124,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       : {}),
     schema,
     checks: checksForPage(assignment),
-    data: withoutImportId(assignment.task.data as Record<string, unknown>),
+    data: withoutImportId(withoutModels(assignment.project, assignment.task.data)),
     answer: assignment.answer as Answer,
     draft: draft.answer,
     draftNote: droppedNote(schema, draft.dropped),

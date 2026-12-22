@@ -9,6 +9,7 @@ import { Alert, Button, Card, cx, EmptyState, PageHeader } from '~/components/ui
 import { emptyAnswer, type Answer, type ImageSize } from '~/domain/answers';
 import { packTestAnswers, restoreTestAnswers, testAnswersKey } from '~/domain/drafts';
 import { renderMarkdown } from '~/domain/markdown';
+import { withoutModels } from '~/domain/model-columns';
 import { requireUser } from '~/lib/auth.server';
 import { forbidden } from '~/lib/http';
 import { can } from '~/lib/permissions';
@@ -41,7 +42,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     justFailed: result === 'failed',
     instructionsHtml: renderMarkdown(project.instructions),
     // never send gold answers to the browser
-    tasks: tasks.map((t) => ({ id: t.id, data: t.data as Record<string, unknown> })),
+    tasks: tasks.map((t) => ({ id: t.id, data: withoutModels(project, t.data) })),
   };
 }
 

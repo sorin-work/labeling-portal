@@ -352,6 +352,53 @@ those with the tasks the model was asked about:
 - The groups differ in nothing but the draw as long as one share was used. When
   the share changed between batches, the batches differ too.
 
+## Results by model
+
+For a project that compares two answers, when its settings name the columns
+that say which model wrote each side. Admins and project managers open the page
+from the quality page.
+
+**What counts.** Every accepted answer once, as it stands after review
+(`finalAnswer`). Gold tasks and test questions are left out. How a task was
+settled in adjudication is no further answer. An answer to a row that does not
+name both models counts for the sides only; one that compares a model with
+itself counts for the sides and the mean scores.
+
+**The order** comes from a Bradley-Terry model: each model has a strength, and
+the chance that one is preferred over another is its share of the two
+strengths. The strengths are the ones that make the answers most likely.
+
+- A tie is half a win for each side.
+- Every model also gets one tie against an imagined average model. Without it
+  a model that won every time would be infinitely strong. It weighs as much as
+  one answer: with a hundred it is not seen, with three it keeps a model near
+  the middle.
+- "Would be preferred" is the mean chance against each of the other models in
+  the table, so 50% is average. It differs from the plain share of wins when
+  models were compared with stronger or weaker ones.
+- Models that never met, not even through others, are shown in separate groups
+  without an order across them.
+
+**The ranges** come from drawing as many tasks as there are, with replacement,
+1,000 times (fewer above 10,000 tasks, never under 200), and fitting each draw.
+The middle 95% of the draws is the range. Tasks are drawn and not answers,
+because several answers to one task are not independent. The draws start from a
+fixed number, so the same answers always give the same page. A model with fewer
+than 20 tasks gets no range. A range says what chance could do; it says nothing
+about tasks that do not look like the ones you care about.
+
+**Side A or side B.** How often response A was preferred, ties apart, with a
+95% range by task. The page warns when the range leaves out one half and the
+share is at least five points off. The order does not correct for such a pull.
+It harms the models that were mostly on one side (65% or more), and the warning
+names them. Put each pair on both sides equally often in the file.
+
+**Mean scores** are plain means over the answers that scored the dimension.
+They do not allow for how hard a model's tasks were.
+
+With more than 40 different names the page shows no order: such a column most
+likely holds something else.
+
 ## Checks before a submission
 
 A manager can set rules under Settings that look at an answer when it is

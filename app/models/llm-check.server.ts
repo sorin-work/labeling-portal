@@ -23,6 +23,7 @@ import {
   type RuleVerdict,
 } from '~/domain/llm-check';
 import { describeGoldAnswer } from '~/domain/gold';
+import { withoutModels } from '~/domain/model-columns';
 import { countedDecisions, isAcceptedUnseen } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
 import type { ReviewChoice } from '~/domain/review-form';
@@ -276,7 +277,9 @@ export const llmCheckJob: JobHandler = {
       include: {
         trial: true,
         assignment: { select: { ...ANSWER_STATE, answer: true, task: { select: { data: true } } } },
-        project: { select: { schema: true, instructions: true, llmCheck: true } },
+        project: {
+          select: { schema: true, instructions: true, llmCheck: true, modelColumns: true },
+        },
       },
     });
     if (row?.state !== 'WAITING') return;
@@ -297,7 +300,8 @@ export const llmCheckJob: JobHandler = {
     if (!schema.ok) throw new Error('The stored project schema is invalid.');
     const content = checkContent(
       schema.schema,
-      row.assignment.task.data as Record<string, unknown>,
+      // a verdict that knew the models would favour one, and could name it
+      withoutModels(row.project, row.assignment.task.data),
       row.assignment.answer as Answer,
       row.project.instructions,
     );

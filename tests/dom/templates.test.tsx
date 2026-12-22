@@ -35,6 +35,7 @@ const OWN: Template = {
     checks: [{ id: 'fast', rule: 'too_fast', severity: 'warning', settings: { seconds: 5 } }],
     errorCategories: [{ key: 'tone', label: 'Wrong tone' }],
     errorCategoryRequired: true,
+    modelColumns: null,
     overlap: 3,
     timeLimitMinutes: 12,
     reviewRequired: false,

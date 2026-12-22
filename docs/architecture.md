@@ -1718,6 +1718,41 @@ table's own code (`useRowPicks`), and so are the actions.
 - **Qualification**: a project can require a passed test before claiming work.
 - **Quality audits** measure what came out of all that: see the next section.
 
+## Results by model
+
+`Project.modelColumns` (`{ a, b }`, or null) names the columns of a row that
+say which model wrote each side of a comparison. Everything about the names is
+in `domain/model-columns.ts`, the statistics are in `domain/model-results.ts`
+([quality](quality.md#results-by-model) explains them), and
+`model-results.server.ts` reads the answers in two statements.
+
+- **Nobody who judges sees the columns.** Someone who knows which model wrote an
+  answer judges the model. `withoutModels(project, data)` takes them out of a
+  row before it leaves a loader: on the work page, the revise page, the
+  qualification test, the review page, a dispute, a quality audit and the task
+  page of a task in adjudication. That holds for managers too: on those pages
+  they judge or label.
+- **Reviewers see them nowhere.** On the task page they get the row without
+  them, and in the task table `viewWithoutModels` drops them as columns and as
+  conditions, also from the views a manager shared: a condition says what a row
+  holds by which rows it finds.
+- **Managers** see them on the task page, in the task table, in exports and on
+  the results page, which needs `exportLabels`.
+- **Comments.** A thread can point at a field and quotes its value, so
+  `openThread` reads the row without the columns. A thread that was opened on
+  one before the project named it is shown as one on the whole task.
+- **Language models** are not sent the columns either: a suggestion is shown to
+  annotators and could name the model.
+- **The task page never shows one.** `setModelColumns` refuses a column the
+  schema shows and `updateProject` refuses a schema that shows one of the
+  columns, both under the lock of the project row.
+- **A new page that shows a row** has to call `withoutModels`. The test "who
+  learns which model wrote what" runs the loader of every route as an
+  annotator and as a reviewer and looks for the names, so a page that forgets
+  it fails there.
+- **Speed.** The fit works on counts per pair, and the draws on tasks grouped
+  by outcome. The page is worked out on every request and nothing is stored.
+
 ## Quality audits
 
 An audit draws a random sample of accepted work and has people who had no
@@ -2159,7 +2194,8 @@ turns an entry into the sentence both pages show, and covers every action.
   sign-ins and lockouts; edits of the categories for what was wrong; quality
   audits made and closed, and reviewers asked
   to work on one or taken off it; and the downloads of labels, the quality
-  table, the pay report and the results of a quality audit; project templates
+  table, the pay report, the results by model and the results of a quality audit;
+  the columns that name the models; project templates
   saved, imported, renamed, removed and downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and

@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card } from '~/components/ui';
 import type { Answer } from '~/domain/answers';
 import { MAX_DISPUTE_TEXT, parseResolution, RESOLVER_REFUSALS } from '~/domain/disputes';
 import { pickedLabels } from '~/domain/error-categories';
+import { withoutModels } from '~/domain/model-columns';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { DECISION_WORDS, DISPUTE_BADGES, formatDateTime } from '~/lib/format';
@@ -57,7 +58,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     task: {
       id: assignment.task.id,
       externalId: assignment.task.externalId,
-      data: assignment.task.data as Record<string, unknown>,
+      data: withoutModels(project, assignment.task.data),
     },
   };
 }

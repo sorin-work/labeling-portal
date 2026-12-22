@@ -148,7 +148,8 @@ export async function tasksWithText(
   return rows.map((row) => row.id);
 }
 
-function fieldCondition({ field, op, value }: FieldFilter): Prisma.Sql {
+/** A condition on a field of the row of task `t`. */
+export function fieldCondition({ field, op, value }: FieldFilter): Prisma.Sql {
   const stored = Prisma.sql`(t.data ->> ${field}::text)`;
   switch (op) {
     case 'contains':

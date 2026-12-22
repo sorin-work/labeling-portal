@@ -25,6 +25,7 @@ import {
 import { sameAnswer } from '~/domain/gold';
 import { pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
+import { withoutModels } from '~/domain/model-columns';
 import {
   HAND_REFUSALS,
   MAX_FINDINGS,
@@ -116,7 +117,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       position: task.position,
       externalId: task.externalId,
       batch: task.batch.name,
-      data: task.data as Record<string, unknown>,
+      data: withoutModels(project, task.data),
     },
     timeline: view.timeline,
     answers: view.answers,

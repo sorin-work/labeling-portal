@@ -118,6 +118,13 @@ Every row of a file becomes one task.
 - `id` or `_id` is kept as the task's external id and must be unique per file.
 - `_gold` marks a gold task and holds its answer (see below).
 - Any other columns are stored with the task and shown to annotators as context.
+- In a project that compares two answers, two of those columns can say which
+  model wrote each side (Settings, "Results by model"). They are stored and
+  exported like the others and hidden from annotators and reviewers. The
+  import page names them, and the message after an import says how many rows
+  name no model. The names in the file have to match the settings to the
+  letter for the results; hiding ignores capitals and spaces around them. A
+  model's name in any other column, or in a response, is not hidden.
 - Fields starting with `_` are importer instructions and are not stored.
 - Tick "qualification test" to import the rows as test questions instead of
   work. Every row then needs a `_gold` answer.
