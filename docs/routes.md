@@ -40,6 +40,9 @@ lists who can open each page.
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
 | `/projects/:id/members`             | Add people, tags, reset qualification    | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
+| `.../export/versions/new`           | Make a version of the dataset            | admin, project manager                       |
+| `.../export/versions/:number`       | A version: download, rename, delete      | the same (delete: admins, whoever made it)   |
+| `.../export/compare?from=&to=`      | What changed between two versions        | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
@@ -98,6 +101,15 @@ start: switched off, no key, a kind with pictures, a run that is going, more
 tasks than `tasks`, or gold tasks that were handed out without a suggestion.
 `?again=yes` plans a run that also asks again about what an earlier one
 suggested and nobody was handed.
+
+`/projects/:id/export/versions/new` takes the filter of the task table in its
+address and in the form, with `name`, `note`, `requestKey` and, for the first
+version of a project, `train`, `validation` and `test`. It answers 400 when no
+finished task matches and 409 when somebody else made the first version
+meanwhile with other shares. `/projects/:id/export/versions/:number` takes
+`intent=rename`, `delete` and `retry` (409 unless it failed). A deleted version
+answers 410 with who deleted it, on every address. The comparison takes
+`show=changed`, `added`, `gone` or `details`, and `page`.
 
 The review stages are saved with `intent=stages`: `stages` (how many),
 `base` (the list the form started from, as the loader gave it), and per stage

@@ -183,6 +183,11 @@ or fix the work.
 - **Export** of finished labels as JSON Lines or CSV (both can be imported
   again), COCO, YOLO or Pascal VOC for boxes and CoNLL tags for entities,
   with pseudonyms in place of annotator addresses
+- **Versions of the dataset**: keep the results of the finished tasks as they
+  are at one moment, under a number, and download them in any format later.
+  Nothing done afterwards changes a version. Each task has a fixed part,
+  train, validation or test, in every version of its project, and two versions
+  can be compared task by task with the answers side by side
 - **Notifications** inside the app (no mail): send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
   on, a claim a manager released, changed instructions, a forecast past the
@@ -194,8 +199,8 @@ or fix the work.
   `/audit` for admins with filters, pages and a CSV download. Entries are
   never changed or removed, and hold no passwords or answers
 - **JSON API** under `/api/v1/` with tokens made on the account page:
-  projects, batch upload with an `Idempotency-Key`, label export and task
-  lookup. See [docs/api.md](docs/api.md)
+  projects, batch upload with an `Idempotency-Key`, label export, versions of
+  the dataset and task lookup. See [docs/api.md](docs/api.md)
 - **Webhooks** per project: a signed request to an address of yours when a
   task is complete, is opened again or a batch is done, tried again for a day
   when it does not arrive, with every attempt on a page. Public addresses only
@@ -293,8 +298,8 @@ npm run dev              # http://localhost:4421
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule or the language
-model over a batch, the language model check of a submission, the webhooks and
-the automations, is a row in
+model over a batch, the language model check of a submission, the webhooks, the
+automations and making a version of a dataset, is a row in
 the `Job` table, so a restart does not lose it and several processes can share
 it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:

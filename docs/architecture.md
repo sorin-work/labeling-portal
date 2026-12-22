@@ -55,6 +55,10 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `AutomationProposal`   | What an automation wants to do about a person; a manager decides     |
 | `AnnotatorHold`        | A manager's decision: review all of their work, give them no tasks   |
 | `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
+| `DatasetVersion`       | The results of the finished tasks at one moment, under a number      |
+| `DatasetItem`          | A task in a version, pointing at its result; a gap once it is gone   |
+| `DatasetResult`        | What a version holds of a task, once per distinct result             |
+| `DatasetAnswer`        | An answer versions point at, once per project however often it is so |
 
 ## Task lifecycle
 
@@ -1299,8 +1303,8 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`llm-suggest`, `webhook`, `automation`, `automation-time`, and `forecast`,
-`webhook-cleanup` and `automation-day`, which run once a day.
+`llm-suggest`, `webhook`, `automation`, `automation-time`, `dataset-version`, and `forecast`,
+`webhook-cleanup`, `automation-day` and `dataset-sweep`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -1321,7 +1325,7 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
 - **Beside.** Jobs of one take run one after the other. A kind marked
-  `beside` (`llm-check`, `llm-suggest`) spends its time waiting for another service, so its
+  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`) spends its time waiting for another service, so its
   jobs of one take run at the same time and next to the others. Otherwise ten
   slow calls would hold up an import, and the leases of the last ones would
   run out before their turn. The loop still waits for the whole take: at most
@@ -2073,7 +2077,8 @@ turns an entry into the sentence both pages show, and covers every action.
   audits made and closed, and reviewers asked
   to work on one or taken off it; and the downloads of labels, the quality
   table, the pay report and the results of a quality audit; project templates
-  saved, imported, renamed, removed and downloaded. Tasks settled in adjudication or sent there by hand are
+  saved, imported, renamed, removed and downloaded; versions of the dataset
+  made, renamed, deleted and downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and
   what managers decided about their proposals. An automation has no account:
@@ -2111,6 +2116,62 @@ turns an entry into the sentence both pages show, and covers every action.
   project tab for the managers of the project. Every read names the
   organisation, so no entry of another one comes back.
 - **How long**: for ever, until size is a problem.
+
+## Versions of a dataset
+
+A version keeps the results of a project's finished tasks as they are at one
+moment (`models/dataset-versions.server.ts`; the rules of the split and of
+comparing are in `domain/dataset-versions.ts`).
+
+- **One moment.** The job `dataset-version` reads everything in one
+  transaction with one snapshot (repeatable read), the schema included, through
+  `exportTasks`, so what an export takes and how an answer is decided is said
+  once. Work that is committed meanwhile is not seen. The writes are
+  transactions of their own beside it, 500 tasks each, which gives the
+  progress. A version is `READY` with its last write; every attempt before that
+  starts over with a new snapshot. `takenAt` is the moment of the snapshot, not
+  of the button.
+- **What is kept.** `DatasetItem` is a small row per task and version.
+  `DatasetResult` holds the rest (consensus, agreement, annotations, batch name,
+  suggestion), with an id that is a hash of the task and the content, so
+  versions between which nothing happened to a task share one row.
+  `DatasetAnswer` holds each distinct answer of the project once, keyed by its
+  hash. Annotators are kept by id; pseudonyms and addresses are made at the
+  download.
+- **Never changed.** Triggers refuse every update of the three, and of a ready
+  version all but its name, note and deletion. An import never changes the data
+  of a task, so the data and the external id are read from the task.
+- **Gaps.** A deleted task takes its results along (`ON DELETE CASCADE`) and
+  leaves its items with an empty `resultId` (`SET NULL`, the one change the
+  trigger lets through): number, id and part, nothing it said. The answers only
+  it had go with the next sweep.
+- **The sweep** (`dataset-sweep`, after a deletion and once a day) removes the
+  contents of deleted versions, results without a version and answers without a
+  result. It and the writing of a page exclude each other with an advisory lock
+  per project, or an answer could go just when a page points at it.
+- **Locks**: the job's row, the advisory lock, the version's row, then answers
+  and results in key order. Tasks are locked `FOR KEY SHARE`, which neither a
+  claim nor a submission waits for; only deleting a task does.
+- **Files** go through `versionTasks` into the writers of `domain/export.ts`,
+  with the version's schema, project name and date. The rows are counted before
+  the first byte; if the version is deleted while it is read, the download
+  breaks off and does not end like a whole one.
+- **The split** is `splitPoint`, a hash of the external id or else the task id.
+  The shares belong to the project: the first version sets them and later ones
+  copy them, under the lock that also gives the number. With other shares tasks
+  would move between parts, so they are only free again once no version is left.
+- **Comparing** joins the items of two versions by task in the database and
+  leaves out those that point at the same result. "Changed" is about the label
+  as the label formats take it (`finalLabel`); other differences are listed
+  apart.
+- **Deleting** keeps the row with its number, name and who did it, so a number
+  never means two things. The maker and admins may (`mayDeleteVersion`);
+  making and renaming is for `manageProjects`, reading for `exportLabels`.
+- **Measured** with 40,180 finished tasks with two answers each, on a machine
+  that was busy with much else: making a version took about 40 s in the
+  background, a download as JSON Lines 7 s (28 MB, against 14 s for the live
+  export), the counts of a comparison 0.2 s, and any page of it 0.15 s. Four
+  versions, one of them after half of the labels changed, took 85 MB.
 
 ## JSON API
 

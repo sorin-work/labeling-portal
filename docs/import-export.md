@@ -309,6 +309,55 @@ tasks are left out as always. When the selection holds another number of tasks
 than `expect` by the time the file is asked for, nothing is sent and the table
 says so. The audit entry has the number of tasks.
 
+### Versions of the dataset
+
+The export page also keeps versions: the results of the finished tasks as they
+are at one moment, under a number and a name. Nothing done later changes one:
+no review, dispute or adjudication, no change of a gold task, a batch or the
+schema. `/projects/:id/export/versions/new` makes one, from every finished task
+or from what a filter of the task table finds. Gold and qualification tasks are
+left out as always.
+
+`GET /projects/:id/export/versions/:number/download?format=&part=&annotators=&versions=&split=`
+
+| Parameter    | Values                              | Default     |
+| ------------ | ----------------------------------- | ----------- |
+| `format`     | as for the export                   | `jsonl`     |
+| `part`       | `train`, `validation`, `test`       | all of it   |
+| `annotators` | `pseudonym`, `email`                | `pseudonym` |
+| `versions`   | `yes`: versions of the instructions | left out    |
+| `split`      | `yes`, in `jsonl` and `csv`         | left out    |
+
+The file is the one the project's export would have given at that moment, with
+the schema of that day. Asking again gives the same bytes, dates inside
+`coco` and the zip files included.
+
+- `split=yes` adds the part of each task: the field `split` at the end of a
+  JSON line, the column `split` at the end of a CSV row.
+- The data of the tasks is not copied into a version. A task that is deleted
+  leaves the version with its answers, so nothing about it stays behind. It is
+  missing from the files, the header `X-Missing-Tasks` says how many are, and
+  the version's page lists their task numbers.
+- `annotators=email` gives the address a person has now. Someone whose account
+  is gone has the pseudonym.
+
+**The split.** Every task has a point from 0 to 99. The points under the share
+of train are train, the next ones validation, the rest test. The point is the
+first eight hex digits of the SHA-256 of the external id (UTF-8), read as a
+number, modulo 100. A task without an external id takes its `task_id`:
+
+```python
+int(hashlib.sha256((external_id or task_id).encode()).hexdigest()[:8], 16) % 100
+```
+
+`row-1` has the point 19. A task that is imported again with its external id is
+therefore in the same part as before, and so are two tasks with the same one.
+The shares are chosen with the first version of a project, 80, 10 and 10 unless
+said otherwise, and are the same for all later ones: with other shares a task
+could move from train to test. They can be chosen again only when every version
+of the project has been deleted. The shares are met approximately, better the
+more tasks there are.
+
 ### JSON Lines
 
 One object per task:
