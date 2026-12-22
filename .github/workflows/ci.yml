@@ -42,6 +42,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run site:build
 
       # The tests truncate every table as they go, so the demo data is put in
       # first. Then the backup loop runs against made-up clocks, the database

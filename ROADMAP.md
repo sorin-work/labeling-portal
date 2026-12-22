@@ -31,8 +31,11 @@ Items 19 to 32 were written after the first 18 had shipped, and an item that
 improves a shipped one starts by naming it and the open point it takes up.
 Items 33 to 52 came after a look at what SuperAnnotate (form editor, automated
 checks, roles) and AITable (views over one table, forms, automations) offered
-and this portal did not. Items 53 to 72 take up open points of what
-has shipped since, and what teams that label for others would ask for next.
+and this portal did not. Items 53 to 72 take up open points of what has
+shipped since, and what teams that label for others would ask for next. Items
+73 to 92 are about people who meet the portal for the first time (setting it
+up, trying it, moving over), more kinds of data, and what is done with the
+labels afterwards.
 
 "Depends on" lists real prerequisites only. Items that merely touch the same
 file are not listed there; the bigger overlaps are mentioned in the items.
@@ -113,6 +116,26 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 | 70  | The interface in other languages                      | Maybe   | ui            | L    | -          |
 | 71  | Browser tests for the main path                       | Next    | ops           | M    | -          |
 | 72  | An API that can write                                 | Next    | api           | L    | -          |
+| 73  | A first start without the demo                        | Next    | ops           | M    | -          |
+| 74  | A demo anyone can try                                 | Next    | ops           | L    | 73         |
+| 75  | Labeling video                                        | Later   | labeling      | L    | 61, 71     |
+| 76  | Documents with pages                                  | Later   | labeling      | L    | 61         |
+| 77  | Labels in a tree                                      | Next    | labeling      | M    | -          |
+| 78  | Attributes on boxes and entities                      | Next    | labeling      | L    | -          |
+| 79  | Comparing a model with the labels                     | Next    | quality       | L    | 60         |
+| 80  | Talking to a model while rating it                    | Later   | labeling      | L    | -          |
+| 81  | Finding what the instructions leave open              | Later   | quality       | M    | -          |
+| 82  | Who watches the reviewers                             | Later   | quality       | M    | -          |
+| 83  | Planning who works when                               | Later   | projects      | M    | -          |
+| 84  | Projects people can ask to join                       | Maybe   | projects      | M    | -          |
+| 85  | One page over all projects                            | Later   | projects      | M    | -          |
+| 86  | Exports on a schedule                                 | Next    | import/export | M    | 61         |
+| 87  | Personal data in what is imported                     | Later   | import/export | M    | -          |
+| 88  | A person's own data                                   | Later   | security      | M    | -          |
+| 89  | A Python client and a command                         | Next    | api           | M    | 72         |
+| 90  | Numbers for whoever runs it                           | Next    | ops           | M    | -          |
+| 91  | Work that survives a bad connection                   | Maybe   | labeling      | L    | 71         |
+| 92  | Moving over from another tool                         | Later   | import/export | L    | -          |
 
 ## Next
 
@@ -293,6 +316,150 @@ is done by hand on the pages.
   paid.
 - Tests: every call with every scope and with a token of another organisation;
   that the description matches what the routes answer.
+
+### 73. A first start without the demo
+
+The demo data is the only way to get an account today. Whoever wants to run
+the portal for real has to make the organisation and the first admin in the
+database by hand.
+
+- With no organisation in the database, every page leads to `/setup`: name of
+  the organisation, name, address and password of the first admin. The page is
+  gone as soon as one exists.
+- A one-time code, printed in the log of the server at the start, has to be
+  typed there, so that a stranger who finds the address first gets nothing.
+- After it a short list: add people, start a project from a template, import a
+  file. Each line is ticked by what is in the database, and the list can be
+  put away.
+- Images for x86 and ARM, published for each version, so that nobody has to
+  build one. A page in `docs/` for a server with a proxy and a certificate.
+- Tricky: two people who send the form at once. The first organisation is made
+  under an advisory lock.
+- Tests: integration tests for a wrong code, for both at once and for the page
+  once there is an organisation; the CI starts the image on an empty database.
+
+### 74. A demo anyone can try
+
+The product page can show pictures. Trying it takes Docker and ten minutes.
+
+- "Try it" makes an organisation of the visitor's own with the demo data and
+  signs them in as a manager, without an address or a password. A bar on top
+  changes to annotator or reviewer and says when it all goes away.
+- It is on only with `PUBLIC_DEMO=true`, on an installation that holds nothing
+  else. A job removes each organisation after a day.
+- Tricky: what is typed there is public in effect. No webhooks, mail, tokens,
+  language model or addresses of pictures from outside, and imports stay
+  small.
+- Tricky: the demo data takes seconds to make. A few organisations are kept
+  ready.
+- Tests: integration tests that everything on that list is refused, that two
+  visitors see nothing of each other and that removing one leaves no row.
+
+### 77. Labels in a tree
+
+A list of labels stops working at about thirty. Product categories, medical
+codes and topics have hundreds, in levels.
+
+- Labels of a classification schema can have children. The page shows one
+  level at a time and a search field over all of them; the keys 1 to 9 pick
+  what is on the screen.
+- The schema says whether an answer may stop at a branch.
+- The task builder takes the tree as indented lines or from a CSV.
+- Agreement and gold: right branch and wrong leaf is a half-right answer. The
+  share both have in common counts, and the exact match is shown next to it.
+- Export writes the whole path and the leaf.
+- Tricky: the answers are stored by an id and not by the name, since two
+  branches can both have "other". Flat lists stay as they are.
+- Tests: unit tests for the search, consensus and scores; DOM tests for the
+  keys; an export that can be imported again.
+
+### 78. Attributes on boxes and entities
+
+A box says "car". Many projects also need "half hidden", "facing left" or the
+number on the plate, for that one box.
+
+- A list of attributes per label in the `bbox` and `ner` schemas: yes/no, one
+  of several, or a short text, required or not.
+- They are asked right after drawing, beside the object, and can be reached
+  from the list of objects with the keyboard.
+- Consensus takes the most frequent value among the objects that were merged.
+  Gold and agreement report attributes apart from the place, or one mistake
+  would count twice.
+- Export: COCO has a place for them, YOLO has none and says so.
+- Tricky: changing the label of an object. Values the new label also has are
+  kept, others go, and undo brings them back.
+- Tests: unit tests for merging, scoring and `schema-diff.ts`; DOM tests for
+  the keys and undo.
+
+### 79. Comparing a model with the labels
+
+Once a set is labeled, the next question is how good a model is on it. That is
+a notebook today, and the wrong answers are looked at in a spreadsheet.
+
+- Upload a model's answers for a batch or a version (item 60) under a name.
+  They must pass the schema, as `_prediction` does.
+- A page with the share that is right, precision and recall per label, and a
+  table of what was taken for what. For boxes and entities by overlap.
+- Each number leads to its tasks: "12 bugs the model called praise". From
+  there tasks go to a new batch or into a review.
+- Several runs next to each other, with the tasks one got right and the other
+  did not.
+- Tricky: the labels are not always right. Tasks where several people agreed
+  and the model did not are a list of their own, since both can be wrong.
+- Tests: unit tests against worked examples per kind; integration tests that a
+  model's answers never show up on the work page or as suggestions.
+
+### 86. Exports on a schedule
+
+Someone downloads the same file every Monday and puts it in the same place.
+
+- Per project: format, filter, everything or what is new since the last time,
+  and when. It goes to the storage of item 61, under a name with the date.
+- A list of what was written, with size, number of tasks and errors. After two
+  failures in a row the managers get a notice.
+- Can also start with an automation ("When a batch is done").
+- Tricky: "what is new" has to include answers that changed, and name tasks
+  that were opened again. It goes by the time a result changed and not by the
+  time it was made.
+- Tricky: the clock. Times are UTC like everything else, and the form shows
+  the next three.
+- Tests: integration tests with the folder for a restart in the middle, for
+  what is new, and for a storage that refuses.
+
+### 89. A Python client and a command
+
+People who train models live in Python. The API is there, but everyone writes
+the same loop around it.
+
+- A small package: list projects, upload rows or a data frame, wait for a
+  batch, read results as rows or a data frame, page by page.
+- The same from a shell: `labeling import`, `status`, `export`.
+- Made on top of the OpenAPI description of item 72, with the parts people use
+  most written by hand.
+- Tricky: a broken upload. The package makes the `Idempotency-Key` itself, so
+  that trying again never imports twice.
+- Tricky: it lives in this repository, in a folder and with a version of its
+  own, or the two drift apart.
+- Undecided: the name on PyPI.
+- Tests: the package runs in CI against the app itself, not a stand-in.
+
+### 90. Numbers for whoever runs it
+
+`/healthz` says that the database answers. It does not say that jobs have been
+stuck since yesterday or that pages take four seconds.
+
+- `/metrics` in the format of Prometheus: requests by route with their time,
+  jobs waiting and failed and the age of the oldest, calls to the language
+  model, webhooks that did not arrive, age of the newest backup.
+- Logs as one JSON line per request, with an id that is also on the error page,
+  so that "it broke, it says 7f3a" leads to the line.
+- A page for admins with the same in words, and what to do about it.
+- Tricky: nothing about people or tasks in either. Routes are logged by their
+  pattern, never with ids or search texts.
+- Tricky: `/metrics` is not for everyone. It needs a token of its own from the
+  environment and is off without one.
+- Tests: integration tests that a log line and the metrics hold no address,
+  token or task text.
 
 ## Later
 
@@ -508,6 +675,191 @@ People label for hours, often in the evening. The app has one bright theme.
 - Tests: the unit test for contrast over both themes; axe on the main pages in
   dark.
 
+### 75. Labeling video
+
+A new labeling kind: follow objects through a clip, or mark where something
+happens.
+
+- Schema: the field with the address, labels for objects, labels for stretches
+  of time, and the number of frames per second that counts.
+- A box is set on some frames and moves in a straight line between them. The
+  timeline shows a row per object, with the frames that were set by hand.
+- Keys for a frame back and forth, play, and set or remove a frame.
+- Consensus and gold: overlap frame by frame, with the objects of two people
+  paired first over the whole clip.
+- Export as JSON Lines and as COCO with one picture per frame.
+- Tricky: a browser does not stop exactly on a frame. The answer is kept in
+  time and rounded to the frames of the schema.
+- Tricky: size. Clips come from item 61 and are asked for in parts.
+- Tests: unit tests for the line between frames, pairing and overlap; browser
+  tests (item 71) for stopping on a frame.
+
+### 76. Documents with pages
+
+Invoices, contracts and papers come as PDF. Turning them into text loses where
+things were.
+
+- A viewer with pages, zoom and search, made with PDF.js from the app itself
+  and never from another address.
+- Two ways to answer: mark text like an entity, or draw a box on a page and
+  type what it says. Both can fill a field with a name ("total", "due date").
+- An answer keeps the page and the place, so it can be drawn again anywhere.
+- Consensus by field: the value counts, and the place is reported apart.
+- Tricky: scans have no text. Boxes work, marking does not, and the page says
+  why. Recognising text stays outside.
+- Tricky: a PDF is a program of sorts. Scripts, forms and links in it are off.
+- Tests: unit tests for matching values and places; DOM tests for the keys.
+
+### 80. Talking to a model while rating it
+
+Pairwise compares two answers written before. Rating a model in a real
+conversation means the annotator writes, two models answer, and the better
+answer goes on.
+
+- A project names an endpoint per side, asked by the server. The key is
+  encrypted like the secrets of item 28.
+- The page shows both answers side by side, asks for a preference with the
+  rubric, and goes on from the better one, for as many turns as the schema
+  asks for.
+- Everything is kept with the answer: the texts, the model behind each side,
+  the settings and the time.
+- Tricky: which side is which. It is drawn anew each turn and never shown, and
+  an answer that names its own model is marked for the reviewer.
+- Tricky: waiting is work. The time until an answer comes counts, up to a
+  limit.
+- Tricky: no consensus, since every conversation is another. Review is the only
+  check, and settings that need several answers are refused.
+- Tricky: cost, with a limit per day as for item 36.
+- Tests: integration tests with a stand-in for slow, broken and refused
+  answers, and that a reload loses no turn.
+
+### 81. Finding what the instructions leave open
+
+People rarely disagree at random. They disagree about the same sentence of the
+instructions, or about one that is missing.
+
+- A page that gathers the tasks with the least agreement, the comments, the
+  disputes that were overturned and the gold tasks most people get wrong,
+  grouped by the pair of labels in question.
+- On request Claude reads one group with the instructions and suggests what to
+  add, with the tasks it goes by. The manager edits it, and it becomes a new
+  version (item 47).
+- Later the same page says whether agreement on that pair rose after the
+  change.
+- Tricky: before and after are different tasks. The page shows a range and says
+  "not enough to tell" when that is so.
+- Tricky: gold tasks must not be described so that people recognise them.
+- Tests: integration tests for the groups and for what is sent; unit tests for
+  the comparison.
+
+### 82. Who watches the reviewers
+
+Annotators have gold tasks, scores and audits. Reviewers have a number of
+reviews.
+
+- Per reviewer: the share sent back and corrected against that of others on
+  the same batches, decisions overturned in a dispute, time per review, and
+  what audits found in work they let pass.
+- Now and then a second reviewer gets the same work without being told, and
+  the two decisions are compared.
+- Tricky: reviewers get different work. Numbers are compared within a batch,
+  and a small one gets no number.
+- Tricky: with review stages (item 45) the later stage already is a second look
+  and is counted as one, not asked for twice.
+- Tricky: the second look must not hold up pay or change the first decision by
+  itself. A difference goes to a manager.
+- Tests: integration tests that pay and status stay as they are; unit tests
+  for the comparison.
+
+### 83. Planning who works when
+
+The forecast (item 52) goes by the pace of the last two weeks. It cannot know
+that three people are away from Monday.
+
+- People say on their account how many hours they have per week, for which
+  weekdays, and when they are away. Managers can enter it for them.
+- The Progress tab uses it: hours needed by kind of work against the hours
+  there are, week by week, and which projects fall short.
+- A manager can share out hours between projects. The queue suggests the
+  project with the most left of its share, and never forces it.
+- Tricky: this is personal. Others see "away", never why, and no reason is
+  asked for.
+- Tricky: people are paid by the task or the hour worked, not by the hours
+  they said. Nothing here touches pay.
+- Tests: unit tests for the forecast with people away and around New Year;
+  integration tests for who sees what.
+
+### 85. One page over all projects
+
+A manager with twelve projects opens twelve Progress tabs on Monday.
+
+- One table: progress, pace, end by the forecast, agreement, gold accuracy,
+  waiting for review, cost against the budget, and a mark for what needs
+  attention.
+- By month for the organisation: tasks done, cost, people active. With a CSV.
+- Projects can get a client or a label of one's own, and the table groups by
+  it.
+- Tricky: twelve times the queries of the Progress tab would be slow. The
+  numbers of a day that is over are kept in a table by a nightly job.
+- Tricky: a number here and on the project's own page must be the same. Both
+  come from one function, and a test compares them.
+- Tests: integration tests for that, for projects a manager is not on, and the
+  measurement of item 17.
+
+### 87. Personal data in what is imported
+
+Support tickets and chats are full of names, numbers and addresses. After an
+import every annotator can read them.
+
+- After choosing a file the page says what it seems to hold: "mail addresses in
+  312 rows", with a few examples. The manager takes it in, masks it or stops.
+- Masked text says what was there (`[mail 1]`), and the same address gets the
+  same number within a task, so that a conversation can still be followed.
+- Rules for mail addresses, phone numbers, card numbers (with their check
+  digit), IBANs and IP addresses, and a list of the manager's own.
+- Tricky: names have no pattern. The page says that it does not look for them,
+  since "nothing found" must not read like "nothing there".
+- Tricky: the original is not kept anywhere, and the page says that before.
+- Tests: unit tests for each rule, with numbers that only look like one; that
+  no log, job or error holds the original.
+
+### 88. A person's own data
+
+People who label can ask what is stored about them and want it gone when they
+leave. Today an admin can only take their access away.
+
+- "Download my data" on the account page: account, work with its times,
+  scores, earnings, comments and sign-ins, as a file made by a job.
+- "Remove this person" for admins: name and address go everywhere, and
+  "Former annotator 7" stays with the work, so that consensus and pay runs
+  still add up.
+- Tricky: some of it has to be kept, for example what was paid. The page lists
+  what stays and why. How long is a setting, since it depends on the country.
+- Tricky: names are also in texts: comments that mention someone, the audit
+  trail, webhooks already sent, backups. The first two are handled, the others
+  are named on the page.
+- Tests: an integration test that looks for the name and address in every text
+  column of the database afterwards.
+
+### 92. Moving over from another tool
+
+A team that uses something else has thousands of labels there. Without them it
+starts from zero.
+
+- Import of finished work from Label Studio (JSON), COCO, YOLO, CoNLL and a
+  data set from Hugging Face as a file. The page makes the project's schema
+  from the file and shows it before anything is created.
+- The labels come in as answers that were given elsewhere: they count for the
+  export, but not for pay, speed or anybody's scores. They can also come in as
+  suggestions or as gold.
+- What could not be taken over is listed per line, with the reason.
+- Tricky: Label Studio has many kinds of question. Those with a match are
+  taken over, a form (item 33) takes many of the others, and the rest is
+  refused by name.
+- Tricky: every number that counts submissions has to know this new source.
+- Tests: files from each tool as fixtures; that pay and scores stay untouched;
+  export and import again give the same labels.
+
 ## Maybe
 
 ### 32. Keeping the audit trail for a set time
@@ -564,6 +916,42 @@ Annotators often work in their own language and read the buttons in English.
   languages.
 - Tests: a unit test that every catalogue has every sentence and the same
   places; DOM tests for spans in Arabic.
+
+### 84. Projects people can ask to join
+
+A manager adds each annotator to each project by hand. People do not know what
+else there is.
+
+- A project can be listed for the organisation, with a short text, the kind of
+  work, the rate and what is asked for (a tag, a passed test).
+- Annotators see the list, take the qualification test and are in, or ask and
+  wait for a manager.
+- A number of places, after which the project leaves the list.
+- Tricky: the rate becomes visible to people who are not on the project. That
+  is a setting, and the page says who sees it.
+- Undecided: whether anyone here needs it. Teams of ten do not.
+- Tests: integration tests for the last place taken twice at once and for what
+  a person outside the project sees.
+
+### 91. Work that survives a bad connection
+
+Drafts are saved to the server while people work. On a train they are not, and
+"Submit and next" waits for the network.
+
+- The next task is fetched while the current one is open, so it is there at
+  once.
+- Without a connection the answer stays in the browser and is sent when it is
+  back. The page always says which of the two is the case.
+- Tricky: a task fetched early is claimed early. Its time starts when it is
+  shown, and it goes back when the tab is closed.
+- Tricky: an answer that arrives after the claim ran out. It is taken if nobody
+  else has the task, and otherwise the person is told and keeps the text.
+- Tricky: data of a customer on somebody's laptop. It is removed after sending
+  and at sign-out, and a project can forbid it.
+- Undecided: whether fetching ahead alone is enough. I would build that first
+  and look again.
+- Tests: browser tests (item 71) with the network switched off between two
+  clicks.
 
 ## Shipped
 
