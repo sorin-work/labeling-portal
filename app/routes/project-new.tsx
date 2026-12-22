@@ -69,10 +69,10 @@ export default function NewProject({ actionData }: Route.ComponentProps) {
     : EMPTY_PROJECT;
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <PageHeader
         title="New project"
-        subtitle="Pick a labeling kind, adjust the schema and write instructions for annotators."
+        subtitle="Pick a kind of task, build the page annotators work on and write instructions for them."
       />
       <ProjectForm
         defaults={defaults}

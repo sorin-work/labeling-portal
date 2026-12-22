@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Form } from 'react-router';
 
 import { agreementExplained, MAX_EXTRA_ANNOTATORS } from '~/domain/adjudication';
@@ -7,22 +7,15 @@ import { DEFAULT_DISPUTE_WINDOW_DAYS } from '~/domain/disputes';
 import { renderMarkdown } from '~/domain/markdown';
 import { MAX_GOLD_EVERY, MIN_GOLD_EVERY, QUEUE_ORDERS } from '~/domain/queue-order';
 import { ALWAYS_REVIEW_FIRST } from '~/domain/review-sampling';
-import {
-  diffSchema,
-  REDESIGN_HINT,
-  type SchemaChange,
-  type SchemaUsage,
-} from '~/domain/schema-diff';
-import {
-  KIND_LABELS,
-  parseTaskSchema,
-  SCHEMA_TEMPLATES,
-  type SchemaKind,
-} from '~/domain/task-schema';
+import type { SchemaUsage } from '~/domain/schema-diff';
+import { SCHEMA_TEMPLATES } from '~/domain/task-schema';
 
+import type { PreviewTask } from './builder/preview';
+import { TaskBuilder } from './builder/task-builder';
+import { useTaskBuilder, type TaskBuilderState } from './builder/use-task-builder';
 import { MarkdownBody } from './markdown';
 
-import { Alert, Button, cx, Field, Input } from './ui';
+import { Alert, Button, Field, Input } from './ui';
 
 export type ProjectFormDefaults = {
   name: string;
@@ -72,113 +65,64 @@ export const EMPTY_PROJECT: ProjectFormDefaults = {
 const textareaClass =
   'block w-full rounded-md border-0 px-3 py-2 font-mono text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600';
 
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
-const CHANGE_STYLE: Record<SchemaChange['impact'], string> = {
-  safe: 'text-slate-600',
-  warning: 'text-amber-700',
-  breaking: 'text-rose-700',
-};
-
-/** What the typed schema changes compared with the saved one, before the save. */
-function SchemaChanges({ changes }: { changes: SchemaChange[] }) {
-  if (changes.length === 0) return null;
-  const blocked = changes.some((change) => change.impact === 'breaking');
-  return (
-    <div className="rounded-md p-3 text-xs ring-1 ring-slate-200" aria-live="polite">
-      <p className={cx('font-medium', blocked ? 'text-rose-700' : 'text-slate-700')}>
-        {blocked
-          ? 'This edit cannot be saved because it would break work that already exists:'
-          : 'Compared with the saved schema:'}
-      </p>
-      <ul className="mt-1 list-disc space-y-0.5 pl-5">
-        {changes.map((change) => (
-          <li key={change.summary} className={CHANGE_STYLE[change.impact]}>
-            {capitalize(change.reason || change.summary)}.
-          </li>
-        ))}
-      </ul>
-      {blocked && <p className="mt-1 text-slate-600">{REDESIGN_HINT}</p>}
-    </div>
-  );
-}
-
-export function ProjectForm({
-  defaults,
-  usage,
-  errors,
-  submitLabel,
-  allowTemplates,
-}: {
+type ProjectFormProps = {
   defaults: ProjectFormDefaults;
   /** What stored work uses from the saved schema. Only an existing project has it. */
   usage?: SchemaUsage;
   errors?: Record<string, string>;
   submitLabel: string;
   allowTemplates: boolean;
-}) {
-  const [schema, setSchema] = useState(defaults.schema);
-  const [instructions, setInstructions] = useState(defaults.instructions);
-  const checked = parseTaskSchema(schema);
-  const saved = usage ? parseTaskSchema(defaults.schema) : null;
-  const changes =
-    usage && saved?.ok && checked.ok ? diffSchema(saved.schema, checked.schema, usage) : [];
+  /** Tasks of the project that the builder's preview can be tried on. */
+  tasks?: PreviewTask[];
+};
 
+/**
+ * The project's name, the task builder and the settings. The builder stands
+ * outside the `<form>` (see `TaskBuilder`), so the name and the description
+ * above it say with `form` which form they belong to.
+ */
+export function ProjectForm({ allowTemplates, tasks, usage, ...props }: ProjectFormProps) {
+  const { defaults, errors } = props;
+  const formId = useId();
+  const builder = useTaskBuilder(defaults.schema, usage);
   return (
-    <Form method="post" className="space-y-6">
+    <div className="space-y-6">
       {errors?._form && <Alert>{errors._form}</Alert>}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
         <Field label="Name" htmlFor="name" error={errors?.name}>
-          <Input id="name" name="name" defaultValue={defaults.name} required />
+          <Input id="name" name="name" form={formId} defaultValue={defaults.name} required />
         </Field>
         <Field label="Short description" htmlFor="description" error={errors?.description}>
-          <Input id="description" name="description" defaultValue={defaults.description} />
+          <Input
+            id="description"
+            name="description"
+            form={formId}
+            defaultValue={defaults.description}
+          />
         </Field>
       </div>
+      <TaskBuilder builder={builder} errors={errors} pickKind={allowTemplates} tasks={tasks} />
+      <ProjectSettingsFields {...props} formId={formId} builder={builder} />
+    </div>
+  );
+}
 
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <label htmlFor="schema" className="text-sm font-medium text-slate-700">
-            Task schema (JSON)
-          </label>
-          {allowTemplates && (
-            <div className="flex flex-wrap gap-1">
-              {(Object.keys(SCHEMA_TEMPLATES) as SchemaKind[]).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => setSchema(JSON.stringify(SCHEMA_TEMPLATES[kind], null, 2))}
-                  className="rounded-md px-2 py-1 text-xs text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
-                >
-                  {KIND_LABELS[kind]}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-        <textarea
-          id="schema"
-          name="schema"
-          rows={14}
-          className={textareaClass}
-          value={schema}
-          onChange={(event) => setSchema(event.target.value)}
-          spellCheck={false}
-        />
-        {errors?.schema ? (
-          <p className="text-xs text-rose-700" role="alert">
-            {errors.schema}
-          </p>
-        ) : checked.ok ? (
-          <p className="text-xs text-emerald-700">
-            ✓ {KIND_LABELS[checked.schema.kind]} schema looks good.
-          </p>
-        ) : (
-          <p className="text-xs text-amber-700">{checked.errors[0]}</p>
-        )}
-        <SchemaChanges changes={changes} />
-      </div>
+function ProjectSettingsFields({
+  defaults,
+  errors,
+  submitLabel,
+  formId,
+  builder,
+}: Pick<ProjectFormProps, 'defaults' | 'errors' | 'submitLabel'> & {
+  formId: string;
+  builder: TaskBuilderState;
+}) {
+  const [instructions, setInstructions] = useState(defaults.instructions);
+  const { checked, text } = builder;
 
+  return (
+    <Form method="post" id={formId} className="max-w-3xl space-y-6">
+      <input type="hidden" name="schema" value={text} />
       <Field
         label="Instructions for annotators"
         htmlFor="instructions"

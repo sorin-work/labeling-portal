@@ -11,6 +11,7 @@ import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { badRequest } from '~/lib/http';
+import { previewTasks } from '~/models/preview-tasks.server';
 import {
   duplicateProject,
   projectSchema,
@@ -63,6 +64,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
     // lets the form show what a schema edit would break before it is saved
     usage: await schemaUsage(project.id),
+    // rows for the preview of the task builder
+    previewTasks: await previewTasks(project.id),
     prelabel: {
       text: project.prelabel === null ? '' : JSON.stringify(project.prelabel, null, 2),
       rules: rulesFor(projectSchema(project).kind).map((r) => ({
@@ -156,7 +159,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, prelabel } = loaderData;
+  const { project, usage, previewTasks, prelabel } = loaderData;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
@@ -170,6 +173,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           key={project.schema}
           defaults={project}
           usage={usage}
+          tasks={previewTasks}
           errors={actionData?.errors}
           submitLabel="Save changes"
           allowTemplates={false}
