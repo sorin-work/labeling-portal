@@ -34,6 +34,8 @@ export type ExportAnnotation = {
   fromSuggestion?: boolean;
   /** with a suggestion: handed in exactly as suggested */
   suggestionUnchanged?: boolean | null;
+  /** the version of the instructions at the claim and at the last hand-in, when asked for */
+  versions?: { claimed: number | null; handedIn: number | null };
 };
 
 export type ExportTask = {
@@ -51,7 +53,13 @@ export type ExportTask = {
   suggestion?: { answer: Answer; source: string } | null;
 };
 
-export type ExportContext = { schema: TaskSchema; projectName: string; now: Date };
+export type ExportContext = {
+  schema: TaskSchema;
+  projectName: string;
+  now: Date;
+  /** with the version of the instructions each annotation was made under */
+  versions?: boolean;
+};
 
 type Chunk = string | Uint8Array;
 type Writer = (context: ExportContext, tasks: AsyncIterable<ExportTask>) => AsyncIterable<Chunk>;
@@ -114,6 +122,12 @@ export function jsonlLine(schema: TaskSchema, task: ExportTask): string {
       submitted_at: a.submittedAt,
       from_suggestion: a.fromSuggestion ?? false,
       suggestion_unchanged: a.suggestionUnchanged ?? null,
+      ...(a.versions
+        ? {
+            claimed_under_version: a.versions.claimed,
+            handed_in_under_version: a.versions.handedIn,
+          }
+        : {}),
     })),
     consensus_source: task.consensusSource ?? null,
     // so the effect of suggestions can be measured later
@@ -203,7 +217,7 @@ function answerCells(
  * for reading. `answer` and `data` at the end hold the whole answer and the
  * whole task as JSON, which is what makes the file importable again.
  */
-export function csvHeader(schema: TaskSchema): string[] {
+export function csvHeader(schema: TaskSchema, versions = false): string[] {
   return [
     'task_id',
     'external_id',
@@ -217,11 +231,12 @@ export function csvHeader(schema: TaskSchema): string[] {
     'answer',
     'data',
     'task_status',
+    ...(versions ? ['claimed_under_version', 'handed_in_under_version'] : []),
   ];
 }
 
 /** The rows of one task: one per accepted annotation, then the consensus if there is one. */
-export function csvRows(schema: TaskSchema, task: ExportTask): CsvCell[][] {
+export function csvRows(schema: TaskSchema, task: ExportTask, versions = false): CsvCell[][] {
   const data = JSON.stringify(task.data);
   const rows: CsvCell[][] = task.annotations.map((a) => [
     task.id,
@@ -236,6 +251,7 @@ export function csvRows(schema: TaskSchema, task: ExportTask): CsvCell[][] {
     JSON.stringify(a.answer),
     data,
     task.status.toLowerCase(),
+    ...(versions ? [a.versions?.claimed ?? null, a.versions?.handedIn ?? null] : []),
   ]);
   if (task.consensus) {
     rows.push([
@@ -251,23 +267,25 @@ export function csvRows(schema: TaskSchema, task: ExportTask): CsvCell[][] {
       JSON.stringify(task.consensus),
       data,
       task.status.toLowerCase(),
+      // a merged answer was made under no version
+      ...(versions ? [null, null] : []),
     ]);
   }
   return rows;
 }
 
 /** One row per accepted annotation; consensus rows use "consensus" as the annotator. */
-export function toCsvExport(schema: TaskSchema, tasks: ExportTask[]): string {
+export function toCsvExport(schema: TaskSchema, tasks: ExportTask[], versions = false): string {
   return (
-    toCsvLine(csvHeader(schema)) +
-    tasks.flatMap((task) => csvRows(schema, task).map((row) => toCsvLine(row))).join('')
+    toCsvLine(csvHeader(schema, versions)) +
+    tasks.flatMap((task) => csvRows(schema, task, versions).map((row) => toCsvLine(row))).join('')
   );
 }
 
-async function* writeCsv({ schema }: ExportContext, tasks: AsyncIterable<ExportTask>) {
-  yield toCsvLine(csvHeader(schema));
+async function* writeCsv({ schema, versions }: ExportContext, tasks: AsyncIterable<ExportTask>) {
+  yield toCsvLine(csvHeader(schema, versions));
   for await (const task of tasks) {
-    yield csvRows(schema, task)
+    yield csvRows(schema, task, versions)
       .map((row) => toCsvLine(row))
       .join('');
   }
