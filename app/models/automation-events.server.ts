@@ -23,7 +23,7 @@ import { goldStandings } from './quality.server';
  * Automations never call these: what one does starts no other one.
  *
  * Lock order: these come after every row the caller locks. First an advisory
- * lock, batches before gold before the queue, then the automation rows
+ * lock, batches (in task-events.server.ts) before gold before the queue, then the automation rows
  * (`FOR KEY SHARE`, which only a removal of one waits for), then the marks.
  * Whoever holds them only has its commit left to do.
  */
@@ -37,7 +37,12 @@ export async function lockSubject(tx: Tx, subject: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`automation:${subject}`}))`;
 }
 
-async function anyListening(tx: Tx, projectId: string, trigger: TriggerKind): Promise<boolean> {
+/** Whether an automation of the project that is on starts with this. */
+export async function isListening(
+  tx: Tx,
+  projectId: string,
+  trigger: TriggerKind,
+): Promise<boolean> {
   return (await tx.automation.count({ where: { projectId, trigger, enabled: true } })) > 0;
 }
 
@@ -104,69 +109,25 @@ async function fireAll(
   }
 }
 
-/** The tasks of a batch that have to get done: neither gold nor test questions. */
+/** The tasks that have to get done: neither gold nor test questions. */
 const ORDINARY = Prisma.sql`NOT t."isGold" AND NOT t."isQualification"`;
 
-/**
- * Fires when nothing in the batch is left to do. Two transactions that finish
- * its last two tasks at the same moment would each see the other's task as
- * open, so they look one after the other, and the second sees both.
- */
-async function batchMayBeDone(
+/** Nothing in the batch is left to do. Noticed in task-events.server.ts, under its lock per batch. */
+export async function batchFinished(
   tx: Tx,
   projectId: string,
-  batchId: string,
+  batch: { id: string; name: string; tasks: number },
   cause: string,
   now: Date,
 ): Promise<void> {
-  await lockSubject(tx, `batch:${batchId}`);
-  const open = await tx.$queryRaw<unknown[]>`
-    SELECT 1 FROM "Task" t
-    WHERE t."batchId" = ${batchId} AND t.status IN ('OPEN', 'ADJUDICATION') AND ${ORDINARY}
-    LIMIT 1`;
-  if (open.length > 0) return;
-  const [batch] = await tx.$queryRaw<Array<{ name: string; tasks: number }>>`
-    SELECT b.name, (
-      SELECT count(*)::int FROM "Task" t WHERE t."batchId" = b.id AND ${ORDINARY}
-    ) AS tasks
-    FROM "Batch" b WHERE b.id = ${batchId}`;
-  // a batch that every task was moved out of is empty, not done
-  if (!batch || batch.tasks === 0) return;
   await fireAll(
     tx,
     projectId,
     'batch.completed',
-    `batch:${batchId}:${cause}`,
-    { batchId, batchName: batch.name, batchTasks: batch.tasks },
+    `batch:${batch.id}:${cause}`,
+    { batchId: batch.id, batchName: batch.name, batchTasks: batch.tasks },
     now,
   );
-}
-
-/** A task got its result. It may have been the last one of its batch. */
-export async function taskCompleted(
-  tx: Tx,
-  task: Pick<Task, 'id' | 'projectId' | 'batchId' | 'completedAt'>,
-  now: Date,
-): Promise<void> {
-  if (!(await anyListening(tx, task.projectId, 'batch.completed'))) return;
-  // a task that was opened again and finished again is another event
-  const cause = `${task.id}:${(task.completedAt ?? now).getTime()}`;
-  await batchMayBeDone(tx, task.projectId, task.batchId, cause, now);
-}
-
-/** Unfinished tasks were moved out of these batches; what stayed may all be done. */
-export async function batchesLeftDone(
-  tx: Tx,
-  projectId: string,
-  batchIds: string[],
-  now: Date,
-): Promise<void> {
-  if (batchIds.length === 0) return;
-  if (!(await anyListening(tx, projectId, 'batch.completed'))) return;
-  const cause = `moved:${randomUUID()}`;
-  for (const batchId of [...new Set(batchIds)].sort()) {
-    await batchMayBeDone(tx, projectId, batchId, cause, now);
-  }
 }
 
 /** A task went to adjudication, by its answers or by hand. */
@@ -175,7 +136,7 @@ export async function taskEscalated(
   task: Pick<Task, 'id' | 'projectId' | 'batchId' | 'position' | 'agreement'>,
   now: Date,
 ): Promise<void> {
-  if (!(await anyListening(tx, task.projectId, 'task.adjudication'))) return;
+  if (!(await isListening(tx, task.projectId, 'task.adjudication'))) return;
   const batch = await tx.batch.findUniqueOrThrow({
     where: { id: task.batchId },
     select: { name: true },
@@ -206,7 +167,7 @@ export async function submissionSentBack(
   review: { id: string; qaScore: number | null },
   now: Date,
 ): Promise<void> {
-  if (!(await anyListening(tx, assignment.projectId, 'submission.sent_back'))) return;
+  if (!(await isListening(tx, assignment.projectId, 'submission.sent_back'))) return;
   const task = await tx.task.findUniqueOrThrow({
     where: { id: assignment.taskId },
     select: { position: true, batchId: true, batch: { select: { name: true } } },
@@ -265,7 +226,7 @@ export async function goldScoresChanged(
   now: Date,
 ): Promise<void> {
   if (userIds.length === 0) return;
-  if (!(await anyListening(tx, projectId, 'gold.accuracy'))) return;
+  if (!(await isListening(tx, projectId, 'gold.accuracy'))) return;
   await lockSubject(tx, `gold:${projectId}`);
   const automations = await listeners(tx, projectId, 'gold.accuracy');
   const standings = await goldStandings(tx, projectId, [...new Set(userIds)]);
@@ -345,7 +306,7 @@ export async function queueMoved(
   now = new Date(),
   { silent = false } = {},
 ): Promise<void> {
-  if (!(await anyListening(tx, projectId, 'queue.low'))) return;
+  if (!(await isListening(tx, projectId, 'queue.low'))) return;
   await lockSubject(tx, `queue:${projectId}`);
   const watching = (await listeners(tx, projectId, 'queue.low')).flatMap((automation) => {
     const rule = triggerOf(automation, 'queue.low');

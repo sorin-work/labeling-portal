@@ -6,7 +6,6 @@ import { consensus } from '~/domain/consensus';
 import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
 import { parseTaskSchema } from '~/domain/task-schema';
 
-import { taskCompleted, taskEscalated } from './automation-events.server';
 import { taskChanged } from './task-events.server';
 
 /**
@@ -35,11 +34,6 @@ export async function refreshTaskStatus(
   const task = await db.task.findUniqueOrThrow({ where: { id: taskId }, include: WITH_RULE });
   const after = await applyRule(task, db, now);
   await taskChanged(db, task, after, now);
-  // the webhooks first, everywhere, so the locks per batch are taken in one order
-  if (task.status !== after.status) {
-    if (after.status === 'COMPLETE') await taskCompleted(db, after, now);
-    if (after.status === 'ADJUDICATION') await taskEscalated(db, after, now);
-  }
   return after;
 }
 

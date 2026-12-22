@@ -7,7 +7,7 @@ import { numberRanges, type TaskSelection } from '~/domain/task-filters';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
-import { batchesLeftDone, queueMoved } from './automation-events.server';
+import { queueMoved } from './automation-events.server';
 import { countExportSelection } from './export.server';
 import { openBatches, promoteToGold, type PromoteOutcome } from './gold.server';
 import { projectSchema } from './projects.server';
@@ -255,12 +255,6 @@ export async function moveTasks(
           return { ok: false, error: 'changed', plan: locked.plan };
         }
         const { plan } = locked;
-        // batches that lose unfinished tasks, which can leave them done
-        const unfinished = await tx.task.findMany({
-          where: { id: { in: plan.ids }, status: { not: 'COMPLETE' }, isGold: false },
-          distinct: ['batchId'],
-          select: { batchId: true },
-        });
         const losing = await batchesLosingOpenTasks(tx, project.id, plan.ids, targetId);
         await tx.$executeRaw`
           UPDATE "Task" SET "batchId" = ${targetId}
@@ -280,13 +274,7 @@ export async function moveTasks(
           createdAt: now,
         });
         // a batch whose last open tasks went elsewhere is done
-        await tasksLeftBatches(tx, losing, now);
-        await batchesLeftDone(
-          tx,
-          project.id,
-          unfinished.map((t) => t.batchId),
-          now,
-        );
+        await tasksLeftBatches(tx, project.id, losing, now);
         await queueMoved(tx, project.id, now);
         return { ok: true, plan };
       },

@@ -5,7 +5,7 @@ import type { Action, Condition, Rule, Trigger } from '~/domain/automations';
 import { enqueueJob } from '~/lib/jobs.server';
 import { adjudicateTask } from '~/models/adjudication.server';
 import { endHold } from '~/models/annotator-holds.server';
-import { queueMoved, taskCompleted } from '~/models/automation-events.server';
+import { queueMoved } from '~/models/automation-events.server';
 import {
   createAutomation,
   decideProposal,
@@ -25,6 +25,8 @@ import { projectQuality } from '~/models/quality.server';
 import { claimNextTask, countAvailable } from '~/models/queue.server';
 import { recordReview } from '~/models/reviews.server';
 import { moveTasks, planMove } from '~/models/task-bulk.server';
+import { taskChanged } from '~/models/task-events.server';
+import { deleteWebhook, setWebhookEnabled } from '~/models/webhooks.server';
 
 import {
   addToProject,
@@ -37,6 +39,8 @@ import {
   submitWork,
 } from './helpers';
 
+/** A task before its last answer, for the tests that complete one by hand. */
+const OPEN = { status: 'OPEN', consensus: null } as const;
 const good = { labels: ['positive'] };
 const bad = { labels: ['negative'] };
 const tell: Action = { kind: 'notify', to: 'managers', message: '' };
@@ -141,7 +145,7 @@ describe('a batch is done', () => {
           });
           // both have written before either looks
           await new Promise((resolve) => setTimeout(resolve, 100));
-          await taskCompleted(tx, done, now);
+          await taskChanged(tx, OPEN, done, now);
         }),
       ),
     );
@@ -181,7 +185,7 @@ describe('a batch is done', () => {
     const id = await automate({ kind: 'batch.completed' });
     const failing = prisma.$transaction(async (tx) => {
       const done = await tx.task.update({ where: { id: task.id }, data: { status: 'COMPLETE' } });
-      await taskCompleted(tx, done, new Date());
+      await taskChanged(tx, OPEN, done, new Date());
       expect(await tx.automationRun.count()).toBe(1);
       throw new Error('no');
     });
@@ -627,12 +631,16 @@ describe('calling a webhook', () => {
     for (const secret of [ann.id, 'Ann', reviewer.id, 'Rita']) expect(body).not.toContain(secret);
   });
 
-  it('fails when the webhook is off or gone', async () => {
-    const { project, ann, automate } = await setup();
+  it('fails, and says why, when the webhook was turned off or deleted since', async () => {
+    const { project, ann, pm, automate } = await setup();
     await createTasks(project.id, [{ text: 'a' }]);
-    const { id } = await webhook(project, { enabled: false });
-    const off = await automate({ kind: 'batch.completed' }, [{ kind: 'webhook', webhook: id }]);
-    const gone = await automate({ kind: 'batch.completed' }, [{ kind: 'webhook', webhook: 'x' }]);
+    const [first, second] = [await webhook(project), await webhook(project)];
+    const call = (id: string) =>
+      automate({ kind: 'batch.completed' }, [{ kind: 'webhook', webhook: id }]);
+    const off = await call(first.id);
+    const gone = await call(second.id);
+    await setWebhookEnabled(project, first.id, false, pm.id);
+    await deleteWebhook(project, second.id, pm.id);
     await submitWork(project, ann.id, good);
     await settleAll();
     expect(await runs(off)).toMatchObject([
@@ -641,7 +649,33 @@ describe('calling a webhook', () => {
     expect(await runs(gone)).toMatchObject([
       { state: 'FAILED', results: [{ text: 'The webhook is not there any more' }] },
     ]);
+    expect((await prisma.automation.findMany()).map((a) => a.failures)).toEqual([1, 1]);
     expect(await prisma.webhookMessage.count()).toBe(0);
+  });
+
+  it('gives no hint of gold: not in the numbers, and no event for a gold task', async () => {
+    const { project, ann, automate } = await setup();
+    const [gold] = await createTasks(project.id, [{ text: 'gold' }, { text: 'a' }]);
+    await prisma.task.update({
+      where: { id: gold.id },
+      data: { isGold: true, goldAnswer: good },
+    });
+    const { id } = await webhook(project);
+    await prisma.webhook.update({ where: { id }, data: { events: ['task.completed'] } });
+    const call: Action[] = [{ kind: 'webhook', webhook: id }];
+    await automate({ kind: 'batch.completed' }, call);
+    await automate({ kind: 'queue.low', under: 1 }, call);
+    await submitWork(project, ann.id, good);
+    await submitWork(project, ann.id, bad);
+    await settleAll();
+    const messages = await prisma.webhookMessage.findMany({ where: { event: 'automation' } });
+    const numbers = messages.map((m) => (m.payload as { numbers: object }).numbers);
+    expect(numbers).toHaveLength(2);
+    expect(numbers).toContainEqual({ batchTasks: 1 });
+    expect(numbers).toContainEqual({ tasksLeft: 0 });
+    const body = JSON.stringify(await prisma.webhookMessage.findMany());
+    expect(body).not.toMatch(/gold/i);
+    expect(body).not.toContain(gold.id);
   });
 });
 
@@ -814,7 +848,7 @@ describe('making and changing', () => {
     const id = await automate({ kind: 'batch.completed' });
     const event = prisma.$transaction(async (tx) => {
       const done = await tx.task.update({ where: { id: task.id }, data: { status: 'COMPLETE' } });
-      await taskCompleted(tx, done, new Date());
+      await taskChanged(tx, OPEN, done, new Date());
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     await new Promise((resolve) => setTimeout(resolve, 50));

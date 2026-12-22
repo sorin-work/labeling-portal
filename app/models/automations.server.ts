@@ -525,9 +525,11 @@ export const automationJob: JobHandler = {
     await retryOnLockConflict(() =>
       prisma.$transaction(async (tx) => {
         if (!(await run.holds(tx))) return;
-        await perform(tx, text(payload, 'runId'), new Date());
+        await perform(tx, text(payload, 'runId'), run.now());
       }),
     );
+    // a webhook it called goes out at once
+    wakeJobs();
   },
   async giveUp(payload, error) {
     const now = new Date();
@@ -613,7 +615,7 @@ export const automationDayJob: JobHandler = {
 
 /** The time has come: writes the event, unless the automation has changed or the project is over. */
 export const automationTimeJob: JobHandler = {
-  async run(payload) {
+  async run(payload, run) {
     const [day, at] = [text(payload, 'day'), text(payload, 'at')];
     await prisma.$transaction(async (tx) => {
       const automation = await lockAutomation(tx, text(payload, 'automationId'));
@@ -625,7 +627,7 @@ export const automationTimeJob: JobHandler = {
         select: { status: true },
       });
       if (project.status !== 'ACTIVE' && project.status !== 'PAUSED') return;
-      await fire(tx, automation, `time:${day}T${at}`, { day, at }, new Date());
+      await fire(tx, automation, `time:${day}T${at}`, { day, at }, run.now());
     });
     wakeJobs();
   },

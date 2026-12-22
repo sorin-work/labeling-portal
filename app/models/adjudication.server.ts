@@ -5,7 +5,6 @@ import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
 import { prisma } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
-import { taskCompleted, taskEscalated } from './automation-events.server';
 import { projectSchema } from './projects.server';
 import { taskChanged } from './task-events.server';
 import { acceptedAnswers } from './tasks.server';
@@ -126,7 +125,6 @@ export async function adjudicateTask(
       detail: { taskId, position: task.position, how: choice.kind },
       createdAt: now,
     });
-    await taskCompleted(tx, { ...task, completedAt: now }, now);
     return { ok: true };
   });
 }
@@ -165,7 +163,8 @@ export async function sendToAdjudication(
       detail: { taskId, position: task.position },
       createdAt: now,
     });
-    await taskEscalated(tx, { ...task, agreement: merged.agreement }, now);
+    const { agreement } = merged;
+    await taskChanged(tx, task, { ...task, status: 'ADJUDICATION', agreement }, now);
     return { ok: true };
   });
 }

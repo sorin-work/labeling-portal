@@ -859,7 +859,8 @@ the signature), `models/webhooks.server.ts` (queue, job, settings) and
   resubmission, review and overturned dispute goes through, and
   `adjudicateTask`. A take-back needs none, since it is refused on a complete
   task. `moveTasks` calls `tasksLeftBatches`, because a batch is also done when
-  its last open tasks move away.
+  its last open tasks move away. Automations hear of finished batches and of
+  adjudication in the same place, and `sendToAdjudication` calls it too.
 - **No longer complete.** That sends `task.reopened`. Saying nothing would
   leave the receiver with an answer that does not hold. A complete task whose
   answer changes sends `task.completed` with `corrected`; the same answer
@@ -926,10 +927,10 @@ A rule of a project: "When ..., if ..., then ...". The code: `domain/automations
   tasks, and only then can it fire again. Making, changing or turning on an
   automation marks who is under the value already, without firing. The accuracy
   is `goldStandings`, the number of the quality page.
-- **Two at once.** An advisory lock per batch, per project's gold scores or per
-  project's queue makes transactions look one after the other, so two people who
-  finish the last two tasks fire once. They are the last locks of a transaction,
-  in that order, after the ones of the webhooks; then the automation rows
+- **Two at once.** An advisory lock per batch (the one of the webhooks), per
+  project's gold scores or per project's queue makes transactions look one after
+  the other, so two people who finish the last two tasks fire once. They are the
+  last locks of a transaction, in that order; then the automation rows
   `FOR KEY SHARE`, so that removing one cannot make a submission fail.
 - **A run** is one transaction: job row, automation row, run row, then what the
   actions write. The actions and the end of the run commit together, so a job
