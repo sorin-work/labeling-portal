@@ -296,6 +296,13 @@ npm run dev              # http://localhost:4421
 | `FILES_DIR`              | (empty)               | Folder for pictures the app keeps itself; empty: off                    |
 | `S3_ENDPOINT`, `S3_...`  | (empty)               | Or a bucket for them, see [docs/files.md](docs/files.md)                |
 
+## Product site
+
+`site/` is the page that introduces the portal to people who do not know it: one
+page of plain files, apart from the app, with the app's own labeling
+interfaces to try. `npm run site:dev` shows it on http://localhost:4422. How
+to change and publish it is in [docs/site.md](docs/site.md).
+
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule or the language

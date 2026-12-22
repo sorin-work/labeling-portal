@@ -1,0 +1,44 @@
+/* the app's own styles, so that its interfaces look on this page as they do in the app */
+@import '../../app/app.css';
+@source '../../app/components';
+@source '../../app/domain';
+
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  src: url('/fonts/schibsted-grotesk.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+@theme {
+  --font-display: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --color-night: #25215f;
+  --color-marker: #ffe04a;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 1.5rem;
+}
+body {
+  background: #fff;
+  overflow-x: clip;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+.band {
+  padding-inline: max(1rem, 5vw, (100vw - 75rem) / 2);
+}
+.on-dark :focus-visible {
+  outline-color: var(--color-marker);
+}
