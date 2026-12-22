@@ -38,6 +38,7 @@ const CHANGES: Wording = {
 
 const WORDING: Record<CompareKind, Wording> = {
   round: CHANGES,
+  original: CHANGES,
   suggestion: CHANGES,
   answer: {
     added: 'Only in this submission',

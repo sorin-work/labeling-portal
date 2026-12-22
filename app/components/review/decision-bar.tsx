@@ -120,6 +120,7 @@ export function DecideForm({
   approveRef,
   feedbackRef,
   armedHintRef,
+  stage,
 }: {
   holdUntil: Date | string;
   score: number | null;
@@ -139,9 +140,28 @@ export function DecideForm({
   approveRef: Ref<HTMLButtonElement>;
   feedbackRef: Ref<HTMLTextAreaElement>;
   armedHintRef: Ref<HTMLParagraphElement>;
+  /** the review stage it is decided in, in a project that has them */
+  stage?: {
+    key: string;
+    sendBack: 'annotator' | 'previous';
+    sendsBackTo: string | null;
+    approving: string;
+  };
 }) {
   return (
     <Form method="post" onKeyDown={noImplicitSubmit} className="space-y-2">
+      {stage && (
+        <>
+          {/* what this page says is posted along, so a change of the stages is noticed */}
+          <input type="hidden" name="stage" value={stage.key} />
+          <input type="hidden" name="sendBack" value={stage.sendBack} />
+          <p className="text-xs text-slate-600">
+            {stage.approving}
+            {stage.sendsBackTo &&
+              ` Sending it back returns it to “${stage.sendsBackTo}”, and the annotator does not see your note.`}
+          </p>
+        </>
+      )}
       <input type="hidden" name="corrected" value={corrected} />
       {armed && !fixing && (
         <p
@@ -162,7 +182,7 @@ export function DecideForm({
         />
         <label className="block font-medium">
           <span className="flex justify-between gap-2">
-            Feedback for the annotator
+            {stage?.sendsBackTo ? 'Note or feedback' : 'Feedback for the annotator'}
             <span className="text-xs font-normal text-slate-500">{feedback.length} / 2000</span>
           </span>
           <textarea
@@ -210,7 +230,7 @@ export function DecideForm({
                 title={`${pageShortcut('review', 'feedback')} goes to the feedback box`}
                 disabled={busy}
               >
-                Send back
+                {stage?.sendsBackTo ? `Send back to ${stage.sendsBackTo}` : 'Send back'}
               </Button>
               <Button
                 type="button"

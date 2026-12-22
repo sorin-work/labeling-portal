@@ -44,7 +44,9 @@ function FilterSelect({
 }
 
 export function hasFilters(facets: QueueFacets, filter: ReviewFilter): boolean {
-  return isFiltered(filter) || Object.values(facets).some((options) => options.length > 1);
+  return (
+    isFiltered(filter) || Object.values(facets).some((options) => options && options.length > 1)
+  );
 }
 
 /** The filters of the queue, for the queue page and the strip. They go into the address. */
@@ -89,6 +91,15 @@ export function QueueFilters({
         options={facets.samples}
         value={filter.sample}
       />
+      {facets.stages && (
+        <FilterSelect
+          name="stage"
+          label="Stage"
+          all="Every stage"
+          options={facets.stages}
+          value={filter.stage}
+        />
+      )}
       <noscript>
         <Button type="submit" variant="secondary">
           Filter
@@ -139,8 +150,14 @@ export function QueueStrip({
     <section aria-label="Review queue" className="space-y-2">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <h2 className="font-semibold">
-          {strip.total} waiting{isFiltered(filter) && ' with these filters'}
+          {strip.total} waiting{facets.stages && ' for you'}
+          {isFiltered(filter) && ' with these filters'}
         </h2>
+        {facets.stages && (
+          <p className="text-slate-600">
+            In all: {facets.stages.map((s) => `${s.label} ${s.count}`).join(' · ')}
+          </p>
+        )}
         {hasFilters(facets, filter) && (
           <details open={isFiltered(filter)} className="min-w-0">
             <summary className="cursor-pointer text-slate-600">Filter</summary>
@@ -166,6 +183,7 @@ export function QueueStrip({
                 <>
                   <span className="block truncate font-medium">{item.label}</span>
                   <span className="block truncate text-xs">{item.annotator}</span>
+                  {item.stage && <span className="block truncate text-xs">{item.stage}</span>}
                   <span className="block truncate text-xs" suppressHydrationWarning>
                     {current
                       ? 'Open now'
@@ -173,8 +191,9 @@ export function QueueStrip({
                         ? `With ${item.heldBy}`
                         : [
                             item.mine && 'Yours',
-                            item.revised && 'revised',
+                            item.returned ? 'returned' : item.revised && 'revised',
                             !item.revised &&
+                              !item.returned &&
                               !item.mine &&
                               item.submittedAt &&
                               formatRelative(item.submittedAt),

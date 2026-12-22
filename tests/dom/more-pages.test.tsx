@@ -202,6 +202,7 @@ const settings: Data<typeof settingsLoader> = {
     workLayoutLocked: false,
   },
   limits: { dueDate: '2027-01-10', budget: '250.00' },
+  stages: { saved: null, base: 'null', people: [{ userId: 'u9', role: 'REVIEWER', name: 'Rita' }] },
   usage: {
     tasks: 10,
     answers: { submission: 4 },

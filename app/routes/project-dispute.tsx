@@ -3,18 +3,13 @@ import { data, Form, Link, useNavigation } from 'react-router';
 import { LabelingInterface } from '~/components/labeling';
 import { Alert, Badge, Button, Card } from '~/components/ui';
 import type { Answer } from '~/domain/answers';
-import {
-  MAX_DISPUTE_TEXT,
-  parseResolution,
-  RESOLVER_REFUSALS,
-  resolverRefusal,
-} from '~/domain/disputes';
+import { MAX_DISPUTE_TEXT, parseResolution, RESOLVER_REFUSALS } from '~/domain/disputes';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { DECISION_WORDS, DISPUTE_BADGES, formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
 import { projectTitle } from '~/lib/meta';
-import { findDispute, resolveDispute } from '~/models/disputes.server';
+import { findDispute, resolveDispute, whyNotSettle } from '~/models/disputes.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
 import type { Route } from './+types/project-dispute';
@@ -29,11 +24,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const dispute = await findDispute(project.id, params.disputeId);
   if (!dispute) throw notFound('Dispute not found');
   const { review, assignment } = dispute;
-  const barred = resolverRefusal({
-    resolverId: current.user.id,
-    reviewerId: review.reviewerId,
-    annotatorId: assignment.userId,
-  });
+  const barred = await whyNotSettle(dispute, current.user.id);
 
   return {
     projectId: project.id,
@@ -88,9 +79,11 @@ export async function action({ request, params }: Route.ActionArgs) {
   return redirectWithFlash(
     request,
     `/projects/${project.id}/disputes`,
-    parsed.outcome === 'OVERTURNED'
-      ? 'Decision overturned. The work now counts as approved.'
-      : 'Decision upheld.',
+    parsed.outcome !== 'OVERTURNED'
+      ? 'Decision upheld.'
+      : result.goesTo
+        ? `Decision overturned. The work goes on to “${result.goesTo}”.`
+        : 'Decision overturned. The work now counts as approved.',
   );
 }
 

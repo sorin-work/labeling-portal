@@ -5,12 +5,14 @@ import { CheckEditor } from '~/components/check-editor';
 import { LlmCheckLink } from '~/components/llm-check-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
+import { ReviewStagesForm } from '~/components/review-stages-form';
 import { Alert, Button, Card } from '~/components/ui';
 import { readChecks } from '~/domain/checks';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
 import { parseProjectLimits } from '~/domain/project-limits';
+import { readStages } from '~/domain/review-stages';
 import { refusalMessage } from '~/domain/schema-diff';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
@@ -29,6 +31,7 @@ import {
   setProjectStatus,
   updateProject,
 } from '~/models/projects.server';
+import { saveStages, stageReviewers, stagesBase } from '~/models/review-stages.server';
 
 import type { Route } from './+types/project-settings';
 
@@ -77,6 +80,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     limits: {
       dueDate: project.dueDate ? toDay(project.dueDate) : '',
       budget: project.budgetCents === null ? '' : centsToDecimal(project.budgetCents),
+    },
+    stages: {
+      saved: readStages(project.reviewStages),
+      base: stagesBase(readStages(project.reviewStages)),
+      people: await stageReviewers(project),
     },
     // lets the form show what a schema edit would break before it is saved
     usage: await schemaUsage(project.id),
@@ -187,6 +195,30 @@ export async function action({ request, params }: Route.ActionArgs) {
       changed ? 'Due date and budget saved.' : 'The due date and budget are as they were.',
     );
   }
+  if (intent === 'stages') {
+    const result = await saveStages(project, form, current.user.id);
+    if (!result.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          stages: result,
+        },
+        { status: 'errors' in result ? 400 : 409 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      !result.changed
+        ? 'The review stages are as they were.'
+        : result.moved > 0
+          ? `Review stages saved. ${result.moved} unfinished submission${result.moved === 1 ? '' : 's'} moved.`
+          : 'Review stages saved.',
+    );
+  }
   if (intent in STATUS_ACTIONS) {
     const change = STATUS_ACTIONS[intent];
     const changed = await setProjectStatus(project, current.user.id, change);
@@ -225,7 +257,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, previewTasks, prelabel, checks, limits } = loaderData;
+  const { project, usage, previewTasks, prelabel, checks, limits, stages } = loaderData;
   const navigation = useNavigation();
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -250,6 +282,13 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           idle={checks.idle}
           schema={checks.schema}
           result={actionData}
+          busy={navigation.state !== 'idle'}
+        />
+        <ReviewStagesForm
+          {...stages}
+          reviewRequired={project.reviewRequired}
+          samplePercent={project.reviewSamplePercent}
+          result={actionData && 'stages' in actionData ? actionData.stages : undefined}
           busy={navigation.state !== 'idle'}
         />
       </div>

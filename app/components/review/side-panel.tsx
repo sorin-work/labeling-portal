@@ -87,6 +87,7 @@ const DECISION_STYLE: Record<ReviewDecision, string> = {
   APPROVE: 'text-emerald-700',
   SEND_BACK: 'text-amber-700',
   FIX: 'text-sky-700',
+  RETURN: 'text-amber-700',
 };
 
 export type Round = {
@@ -98,6 +99,8 @@ export type Round = {
   createdAt: Date | string;
   overturned: boolean;
   spotCheck: boolean;
+  /** the review stage it was decided in, by its name at the time */
+  stage?: string;
   /** `compare` value of the version this round sent back; null when there is none to compare */
   compare: string | null;
   /** it was replaced before earlier versions were kept */
@@ -127,6 +130,7 @@ export function EarlierRounds({
                   : DECISION_WORDS[r.decision]}
               </span>{' '}
               by {r.reviewer}
+              {r.stage && <span className="text-slate-500"> in {r.stage}</span>}
               {r.overturned && (
                 <span className="text-slate-500"> · overturned after a dispute</span>
               )}
