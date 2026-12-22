@@ -5,6 +5,7 @@ import { requireUser } from '~/lib/auth.server';
 import { KIND_NAMES, STATUS_TONES, titleCase } from '~/lib/format';
 import { can } from '~/lib/permissions';
 import { countAdjudication } from '~/models/adjudication.server';
+import { countOpenThreads } from '~/models/comments.server';
 import { countOpenDisputes } from '~/models/disputes.server';
 import { requireProject } from '~/models/projects.server';
 import { countPendingReviews } from '~/models/reviews.server';
@@ -18,9 +19,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const pendingReviews = can(role, 'review') ? await countPendingReviews(project.id) : 0;
   const openDisputes = can(role, 'review') ? await countOpenDisputes(project.id) : 0;
   const adjudication = can(role, 'review') ? await countAdjudication(project.id) : 0;
+  const openThreads = can(role, 'review') ? await countOpenThreads(current, project) : 0;
   return {
     pendingReviews,
     openDisputes,
+    openThreads,
     adjudication,
     // the tab is there while the rule is on, or while tasks still wait for it
     lowAgreement: project.agreementThreshold !== null || adjudication > 0,
@@ -56,6 +59,12 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
       label: 'Adjudication',
       show: can.review && loaderData.lowAgreement,
       count: loaderData.adjudication,
+    },
+    {
+      to: `${base}/comments`,
+      label: 'Comments',
+      show: can.review,
+      count: loaderData.openThreads,
     },
     { to: `${base}/quality`, label: 'Quality', show: can.quality },
     { to: `${base}/batches`, label: 'Batches', show: can.manage },
