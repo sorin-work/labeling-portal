@@ -48,6 +48,8 @@ export type JobHandler = {
   run: (payload: unknown, run: JobRun) => Promise<void>;
   /** after the last attempt failed */
   giveUp?: (payload: unknown, error: string) => Promise<void>;
+  /** runs once per UTC day by itself: the loop adds the job (`addDailyJobs`) */
+  daily?: boolean;
 };
 
 export type JobHandlers = Readonly<Record<string, JobHandler>>;
@@ -69,13 +71,15 @@ export async function enqueueJob(
     key?: string;
     runAt?: Date;
     maxAttempts?: number;
+    /** with a `key`: a finished job with it makes this a no-op too, so the key runs once ever */
+    once?: boolean;
   },
 ): Promise<{ id: string; added: boolean }> {
   const add = async (tx: Prisma.TransactionClient) => {
     if (input.key) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.key}))`;
       const open = await tx.job.findFirst({
-        where: { key: input.key, doneAt: null, failedAt: null },
+        where: { key: input.key, ...(input.once ? {} : { doneAt: null, failedAt: null }) },
         select: { id: true },
       });
       if (open) return { id: open.id, added: false };
@@ -93,6 +97,40 @@ export async function enqueueJob(
     return { id: job.id, added: true };
   };
   return '$transaction' in db ? db.$transaction(add) : add(db);
+}
+
+/** Finished daily jobs older than this are removed when the next one is added. */
+const DAILY_KEPT_MS = 30 * 24 * 3600_000;
+
+/**
+ * Adds today's job (UTC) of every daily kind, unless the day has one already,
+ * whatever became of it. There is no scheduler and no chain of jobs that
+ * could break: every process that runs a loop calls this at its first look of
+ * each day, and the key `<kind>:<day>` with `once` lets one of them win. A day
+ * on which no process ran is skipped, not made up for.
+ */
+export async function addDailyJobs(handlers: JobHandlers, now: Date = new Date()) {
+  const day = now.toISOString().slice(0, 10);
+  for (const kind of Object.keys(handlers).filter((k) => handlers[k].daily)) {
+    const key = `${kind}:${day}`;
+    // the usual answer, without a lock
+    if ((await prisma.job.count({ where: { key } })) > 0) continue;
+    const { added } = await enqueueJob(prisma, {
+      kind,
+      payload: { day },
+      key,
+      once: true,
+      runAt: now,
+    });
+    if (!added) continue;
+    await prisma.job.deleteMany({
+      where: {
+        kind,
+        createdAt: { lt: new Date(now.getTime() - DAILY_KEPT_MS) },
+        OR: [{ doneAt: { not: null } }, { failedAt: { not: null } }],
+      },
+    });
+  }
 }
 
 /** What a job whose last attempt was never heard of again is failed with. */
@@ -265,6 +303,8 @@ export function startJobLoop(handlers: JobHandlers, pollMs = POLL_MS): JobLoop {
   let stopped = false;
   let busy: Promise<void> | null = null;
   let timer: NodeJS.Timeout | undefined;
+  // the UTC day whose daily jobs this loop has seen to
+  let dailyDone = '';
   const schedule = (ms: number) => {
     clearTimeout(timer);
     if (stopped) return;
@@ -276,6 +316,16 @@ export function startJobLoop(handlers: JobHandlers, pollMs = POLL_MS): JobLoop {
     if (stopped || busy) return;
     busy = (async () => {
       let again = false;
+      const now = new Date();
+      const today = now.toISOString().slice(0, 10);
+      if (dailyDone !== today) {
+        try {
+          await addDailyJobs(handlers, now);
+          dailyDone = today;
+        } catch (error) {
+          console.error('the job loop could not add the daily jobs', error);
+        }
+      }
       try {
         again = (await processDueJobs(handlers)).taken > 0;
       } catch (error) {
