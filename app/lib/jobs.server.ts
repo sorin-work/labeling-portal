@@ -210,8 +210,9 @@ async function runJob(
 
 /**
  * Takes the jobs that are due at `now` and runs them one after the other,
- * except for kinds marked `beside`, which run at the same time. The loop calls this, and so do the tests, in place of timers. Returns how
- * many it took and how many of those worked.
+ * except for kinds marked `beside`, which run at the same time. The loop
+ * calls this, and so do the tests, in place of timers. Returns how many it
+ * took and how many of those worked.
  */
 export async function processDueJobs(
   handlers: JobHandlers,
