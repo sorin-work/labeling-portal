@@ -16,6 +16,7 @@ export const SAMPLE_FILTERS = {
   NEW_ANNOTATOR: 'New annotator',
   FLAGGED: 'Annotator flagged for gold accuracy',
   DRAWN: 'Picked by the sample',
+  PERSON: 'All of their work is reviewed',
   ALL: 'Everything is reviewed',
 } as const;
 

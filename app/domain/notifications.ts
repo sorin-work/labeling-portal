@@ -8,6 +8,8 @@
  * gold feedback already tells the annotator that after they submit.
  */
 
+import { describeProposal, isPersonAction } from './automations';
+
 export const NOTIFICATION_KINDS = {
   'review.sent_back': 'Work sent back',
   'review.fixed': 'Work corrected',
@@ -22,6 +24,9 @@ export const NOTIFICATION_KINDS = {
   'comment.opened': 'New comment thread',
   'comment.reply': 'Reply to a comment',
   'comment.mention': 'Mentioned in a comment',
+  'automation.message': 'Message from an automation',
+  'automation.proposal': 'Proposal from an automation',
+  'automation.turned_off': 'Automation turned itself off',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -85,6 +90,19 @@ export function describeNotification(kind: string, detail: unknown): string {
       return typeof d.ref === 'string'
         ? `${who} mentioned you in a comment on your work ${d.ref} in ${project}.`
         : `${who} mentioned you in a comment on ${task} in ${project}.`;
+    case 'automation.message': {
+      const what = typeof d.what === 'string' ? d.what : 'something happened';
+      const message = typeof d.message === 'string' && d.message ? ` ${d.message}` : '';
+      return `In ${project}, ${what}.${message}`;
+    }
+    case 'automation.proposal':
+      return `The automation “${String(d.name)}” in ${project} proposes to ${
+        isPersonAction(d.proposal)
+          ? describeProposal(d.proposal, typeof d.userName === 'string' ? d.userName : 'someone')
+          : 'do something about a person'
+      }. It needs a decision.`;
+    case 'automation.turned_off':
+      return `The automation “${String(d.name)}” in ${project} failed several times in a row and turned itself off.`;
     default:
       return kind;
   }
