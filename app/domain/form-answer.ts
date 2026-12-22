@@ -34,6 +34,11 @@ export function formInputs(schema: FormSchema): FormInput[] {
   return schema.components.filter(isInput);
 }
 
+/** The words of the question that kappa reads, or null when the form names none. */
+export function mainQuestion(schema: FormSchema): string | null {
+  return formInputs(schema).find((input) => input.id === schema.mainInput)?.label ?? null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -244,6 +249,19 @@ export function validateForm(
     }
   }
   return { ok: true, answer: { values } };
+}
+
+/**
+ * True for an answer with nothing gold could score: it is empty, or holds
+ * only free text. The consensus of one annotator's answer can be like that.
+ */
+export function onlyFreeText(schema: FormSchema, answer: unknown): boolean {
+  const inputs = formInputs(schema);
+  return (
+    isRecord(answer) &&
+    isRecord(answer.values) &&
+    Object.keys(answer.values).every((id) => inputs.some((i) => i.id === id && isFreeText(i)))
+  );
 }
 
 /** The shown inputs that are required and not answered yet, in page order. */
