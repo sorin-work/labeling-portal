@@ -7,6 +7,7 @@
  * a gold edit names the task, not what was answered.
  */
 import { checkTitle } from './checks';
+import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
@@ -23,6 +24,7 @@ export const ACTIVITY_ACTIONS = {
   'project.llm_check': 'Language model check changed',
   'project.llm_trial': 'Language model check tried',
   'project.limits': 'Due date or budget changed',
+  'project.error_categories': 'Categories for what was wrong changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -276,6 +278,8 @@ export function describeActivity(action: string, detail: unknown): string {
       }
       return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
     }
+    case 'project.error_categories':
+      return describeCategoryChanges(d);
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':

@@ -305,6 +305,11 @@ model Project {
   workLayout               WorkLayout             @default(STANDARD)
   /// the project's layout holds for everyone; own choices do not count here
   workLayoutLocked         Boolean                @default(false)
+  /// what reviewers and auditors can pick as wrong, removed ones included
+  /// (domain/error-categories.ts); empty: the standard list
+  errorCategories          Json?
+  /// work that is sent back or fixed needs at least one of them
+  errorCategoryRequired    Boolean                @default(false)
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
   org                      Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -597,6 +602,8 @@ model Review {
   createdAt       DateTime       @default(now())
   /// set when a dispute overturned this decision; the row itself is kept as it was
   overturnedAt    DateTime?
+  /// what was wrong: a list of { category }, by key (domain/error-categories.ts)
+  categories      Json           @default("[]")
   /// a reviewer looked at accepted work no reviewer had seen; it records and changes nothing
   spotCheck       Boolean        @default(false)
   dispute         Dispute?
@@ -959,6 +966,9 @@ model QualityAudit {
   scope         Json
   /// the project's schema at the draw, so the stored answers can always be shown
   schema        Json
+  /// the project's error categories at the draw; empty on audits from before a
+  /// project had a list of its own, which read the standard one
+  categories    Json?
   /// the draw is a function of this and the pool in id order (domain/quality-audit.ts)
   seed          String
   /// how many submissions matched the scope when it was drawn

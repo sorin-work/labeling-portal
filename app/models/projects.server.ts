@@ -18,6 +18,7 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { copiedCategories } from './error-categories.server';
 import { copyCheckSettings } from './llm-check.server';
 import { notify } from './notifications.server';
 
@@ -486,6 +487,8 @@ export async function duplicateProject(project: Project, actorId: string) {
         prelabel:
           project.prelabel === null ? Prisma.DbNull : (project.prelabel as Prisma.InputJsonValue),
         checks: project.checks as Prisma.InputJsonValue,
+        errorCategories: copiedCategories(project),
+        errorCategoryRequired: project.errorCategoryRequired,
         overlap: project.overlap,
         timeLimitMinutes: project.timeLimitMinutes,
         reviewRequired: project.reviewRequired,
