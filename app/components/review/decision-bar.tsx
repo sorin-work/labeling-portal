@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { Form } from 'react-router';
 
 import { pageShortcut } from '~/domain/hotkeys';
@@ -7,6 +15,7 @@ import { formatDateTime } from '~/lib/format';
 
 import { noImplicitSubmit } from '../no-implicit-submit';
 import { Alert, Button, cx } from '../ui';
+import { CategoryPicker } from './category-picker';
 
 /**
  * The bar at the bottom of the window with whatever the reviewer can do now,
@@ -110,6 +119,7 @@ export function DecideForm({
   onScore,
   feedback,
   onFeedback,
+  categories,
   corrected,
   fixing,
   onFix,
@@ -120,12 +130,15 @@ export function DecideForm({
   approveRef,
   feedbackRef,
   armedHintRef,
+  stage,
 }: {
   holdUntil: Date | string;
   score: number | null;
   onScore: (score: number) => void;
   feedback: string;
   onFeedback: (feedback: string) => void;
+  /** what was wrong, for a send-back or a fix */
+  categories: ComponentProps<typeof CategoryPicker>;
   /** the correction as JSON while fixing, else empty */
   corrected: string;
   fixing: boolean;
@@ -139,9 +152,28 @@ export function DecideForm({
   approveRef: Ref<HTMLButtonElement>;
   feedbackRef: Ref<HTMLTextAreaElement>;
   armedHintRef: Ref<HTMLParagraphElement>;
+  /** the review stage it is decided in, in a project that has them */
+  stage?: {
+    key: string;
+    sendBack: 'annotator' | 'previous';
+    sendsBackTo: string | null;
+    approving: string;
+  };
 }) {
   return (
     <Form method="post" onKeyDown={noImplicitSubmit} className="space-y-2">
+      {stage && (
+        <>
+          {/* what this page says is posted along, so a change of the stages is noticed */}
+          <input type="hidden" name="stage" value={stage.key} />
+          <input type="hidden" name="sendBack" value={stage.sendBack} />
+          <p className="text-xs text-slate-600">
+            {stage.approving}
+            {stage.sendsBackTo &&
+              ` Sending it back returns it to “${stage.sendsBackTo}”, and the annotator does not see your note.`}
+          </p>
+        </>
+      )}
       <input type="hidden" name="corrected" value={corrected} />
       {armed && !fixing && (
         <p
@@ -151,9 +183,10 @@ export function DecideForm({
           className="rounded-md bg-indigo-50 px-3 py-2 text-sm text-indigo-800 outline-none"
         >
           Press {pageShortcut('review', 'approve')} to approve this submission. Any other key calls
-          it off.
+          it off.{categories.picked.length > 0 && ' What you picked as wrong is not kept then.'}
         </p>
       )}
+      <CategoryPicker {...categories} />
       <div className={barGrid}>
         <ScoreField
           score={score}
@@ -162,7 +195,7 @@ export function DecideForm({
         />
         <label className="block font-medium">
           <span className="flex justify-between gap-2">
-            Feedback for the annotator
+            {stage?.sendsBackTo ? 'Note or feedback' : 'Feedback for the annotator'}
             <span className="text-xs font-normal text-slate-500">{feedback.length} / 2000</span>
           </span>
           <textarea
@@ -210,7 +243,7 @@ export function DecideForm({
                 title={`${pageShortcut('review', 'feedback')} goes to the feedback box`}
                 disabled={busy}
               >
-                Send back
+                {stage?.sendsBackTo ? `Send back to ${stage.sendsBackTo}` : 'Send back'}
               </Button>
               <Button
                 type="button"
@@ -264,13 +297,20 @@ export function ReserveForm({ busy }: { busy: boolean }) {
  * verdict and feedback the annotator sees on "My work"; nothing about the
  * work changes.
  */
-export function SpotCheckForm({ busy }: { busy: boolean }) {
+export function SpotCheckForm({
+  busy,
+  categories,
+}: {
+  busy: boolean;
+  categories: Omit<ComponentProps<typeof CategoryPicker>, 'onFocusChange' | 'shortcut'>;
+}) {
   return (
     <Form method="post" onKeyDown={noImplicitSubmit} className="space-y-2">
       <p className="text-slate-600">
         Spot check: accepted without a review. What you record is shown to the annotator and on the
         quality page. It does not change the work, its pay or the task.
       </p>
+      <CategoryPicker {...categories} />
       <div className={barGrid}>
         <fieldset>
           <legend className="mb-1 font-medium">Quality score</legend>

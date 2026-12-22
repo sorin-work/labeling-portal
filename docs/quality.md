@@ -34,6 +34,36 @@ out of the label export's QA score.
 Click a name for that person's recent work in the project. The table can be
 sorted by any column and downloaded as CSV.
 
+### What was wrong
+
+When reviewers send work back, fix it or would have sent it back in a spot
+check, they can pick categories from the project's list. The section "What was
+wrong" counts them, by annotator over the whole project and by week for the
+last twelve weeks.
+
+- A number is how many decisions named the category. One decision can name
+  several, so a row can add up to more than the decisions there were. Work
+  that was sent back twice counts twice.
+- The text above the tables says how many of the decisions name a category at
+  all. Where that is a small part, the counts say more about who picks than
+  about the work. A project can require one, in its settings.
+- A week starts on Monday in UTC and holds the decisions made in it, not the
+  work handed in.
+- Spot checks count here, unlike in the table above, and the text says how many
+  there are. They are work a reviewer picked, so they lean towards doubtful
+  work.
+- A decision that a dispute overturned does not count, and neither does
+  anything on gold or qualification tasks.
+- A renamed category keeps its counts under the new name. A removed one stays
+  as long as it has counts, marked "removed".
+
+The CSV of the annotators has the same counts in its last column,
+`what_was_wrong`, as `Missed entity: 4 | Wrong start or end: 1`.
+
+On "My work" annotators see the categories next to the feedback, and what
+reviewers found in the last 90 days for each project. Only their own work is
+in it, and nobody is compared with anybody.
+
 ## Review sampling
 
 A project with review on reviews every submission unless "Share to review"
@@ -44,6 +74,12 @@ in its settings is below 100. Then, for each new submission:
 2. If the annotator is flagged ⚑ in the table above, it is reviewed.
 3. Otherwise chance decides, with the configured share as the probability.
 
+A manager can also have all work of one person reviewed, whatever the share is
+and also in a project without review: an automation proposes it ("When someone's
+gold accuracy drops under 70%"), with the numbers, and a manager accepts. It
+holds for new submissions until a manager ends it. What was accepted before
+stays accepted and paid; it can be spot checked.
+
 A share of 0 keeps only the first two rules. The outcome is decided once, at
 submission, and never changes: the review page says why a submission is in
 the queue, and the task page marks work that was accepted without review.
@@ -51,6 +87,17 @@ Work that is not picked counts as accepted straight away, completes its task
 like approved work and is paid the same. Sent-back work always comes back to
 a reviewer. Gold tasks are scored instead of reviewed, with or without
 sampling.
+
+### Review stages
+
+With review stages ("Review stages" in the settings) the steps above decide
+what the first stage looks at. Each later stage has a share of its own, of
+the work that reaches it. In the table above, one version of an answer counts
+once however many stages decided on it: as sent back if a stage sent it back,
+else as corrected if one corrected it, else as approved. The QA score is the
+average of the scores of all stages. A return from one stage to the one before
+it counts for neither the annotator nor their approval rate, but its score
+does.
 
 ### Spot checks
 
@@ -84,6 +131,13 @@ scored from 0 to 1:
   annotator was not asked because an earlier answer differs counts as wrong.
   One that only they were asked does not count, since the answer that opened
   it already does.
+
+- **Conversations**: only what the gold answer says. A rating is 1 when it is
+  the same and 0.5 when it is the next one on the scale, on scales of 4 or
+  more; tags count the overlap of the two sets. Those are averaged for each
+  turn and then over the turns. The turns together, the ratings of the whole
+  and the turn where it went wrong (right or wrong) count the same. Rewrites
+  are never scored.
 
 The qualification test uses the same scores; the attempt passes when the
 average, in percent, reaches the project's pass mark.
@@ -130,7 +184,10 @@ On the page of a gold task a manager (admin or project manager) can:
   are. The copy goes into a batch that still has open tasks, the one the
   manager picks or else the most recent, at the position of one of that
   batch's open tasks chosen at random, and it does not take the original's
-  id. When no batch has open tasks, nothing is copied and the page says why.
+  id. The copy is handed out to whoever that batch is for. The batches for the
+  same people as the original's come first in the list, because a task that
+  does not fit in among the others tells people it is gold.
+  When no batch has open tasks, nothing is copied and the page says why.
   A task has one gold copy in use at a time, and a task and its copies count
   as one item: whoever labeled, skipped or holds one of them is handed none
   of the others.
@@ -204,6 +261,12 @@ it reads the form's main question (`mainInput`), and the page says which one
 that is. An answer that leaves that question open is not a rating. A form
 without a main question shows the mean agreement of its completed tasks.
 
+A conversation has many ratings, and turn 4 means something else in every
+task. What can be compared across tasks is whether it went wrong at all, so
+kappa reads that: two people who name different turns agree that it went
+wrong. A project that does not ask where it went wrong has no kappa; the page
+says so and shows the mean agreement of its completed tasks.
+
 Image classification counts as categorical, like text classification: its
 label sets get kappa. Entity and box projects use F1 between annotators
 instead; the page shows the mean agreement of completed tasks. Which kinds
@@ -237,7 +300,8 @@ right. How it works is in [architecture](architecture.md#quality-audits).
   of their work alone.
 - **By category**: the audited items with at least one finding of the category.
   An item can be in several, so they do not add up to the error rate, and a
-  right answer can have minor findings.
+  right answer can have minor findings. The categories are the project's list
+  as it was when the sample was drawn, so two audits can have different ones.
 - Each item is judged by one auditor, and auditors err as well. The range covers
   the luck of the draw, not that. Two answers to the same task count as two
   items, though a hard task makes both go wrong more often.
@@ -260,6 +324,33 @@ be told apart.
 Suggestions are not answers. They never count in consensus, agreement, gold
 scores or pay. But every annotator of a task sees the same suggestion, so
 agreement and the consensus lean towards it, and the page says so.
+
+### With and without a model's suggestion
+
+A run of a language model leaves out a share of the tasks on purpose (10%
+unless the project says otherwise), drawn at random. The quality page compares
+those with the tasks the model was asked about:
+
+| Figure                 | From                                                                     |
+| ---------------------- | ------------------------------------------------------------------------ |
+| Agreement              | mean agreement of finished tasks with two or more answers, without gold  |
+| Gold accuracy          | mean score on gold tasks that are not retired                            |
+| Time per task          | median active time of a submission                                       |
+| Sent back or corrected | share of the reviewed submissions; spot checks and overturned ones apart |
+
+- The groups are the tasks the model **was asked about** and those it was not.
+  A task for which it had no usable answer stays in the first group. Those can
+  be the hard ones; taking them out would make the first group look better.
+- Tasks that were handed out before the run are in neither group.
+- Each figure stands with its number of cases. Under 50 in either group the
+  page says that a difference is most likely chance. That is a rule of thumb
+  and not a test: 80% and 90% from 50 cases each can still be chance.
+- Higher agreement alone is no good sign, since everybody saw the same
+  suggestion. When agreement is at least five points higher and gold accuracy
+  is not higher, with enough cases for both, the page says that this is what
+  agreeing with the suggestion looks like.
+- The groups differ in nothing but the draw as long as one share was used. When
+  the share changed between batches, the batches differ too.
 
 ## Checks before a submission
 
@@ -293,6 +384,15 @@ too strictly. A check that was removed stays in the table while it has counts.
 
 Gold tasks are checked like any other task, with the same messages.
 
+## By version of the instructions
+
+Once the instructions were changed, the quality page has a table with one row
+per version: submissions, approval rate, average QA score and gold accuracy,
+counted by the rules of the table of annotators. It answers whether a change
+helped. Work counts for the version the project had when it was last handed in;
+work from before versions were kept has a row of its own. Agreement is not
+split, since the answers to one task can come from two versions.
+
 ## Consensus
 
 When a task has as many accepted answers as the project's overlap, they are
@@ -318,6 +418,19 @@ merged:
     ask it.
   - A question without a result is left out and the others stay. There is no
     consensus at all when nothing is left.
+- Conversations: turn by turn.
+  - Ratings, of a turn and of the whole: the median, if more than half gave
+    one, rounded down between two. Tags: those that more than half chose at
+    that turn.
+  - Where it went wrong: the turn most people named, "nowhere" included; left
+    out on a tie.
+  - Rewrites are never merged. They stay with the people who wrote them, on
+    the task page and in the export.
+  - Agreement is worked out for every turn (how close the ratings are, and the
+    share of people behind each chosen tag) and averaged over the turns. The
+    turns together, the ratings of the whole and the turn where it went wrong
+    then count the same, so a long conversation does not drown the last two. A
+    project that only asks for rewrites has no agreement.
 
 The agreement of a form is the mean over the questions that at least two
 annotators were asked, free text aside: for choices, yes/no and numbers the

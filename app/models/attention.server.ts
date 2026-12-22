@@ -1,6 +1,10 @@
+import { coverageProblem } from '~/domain/audience';
 import { backupAttention, type BackupAttention } from '~/domain/backups';
 import { isGoldFlagged } from '~/domain/gold';
 import { prisma } from '~/lib/db.server';
+
+import { batchCoverage } from './audience.server';
+import { WAITING } from './review-state.server';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -14,6 +18,16 @@ export type AttentionItem =
       accuracy: number;
       attempts: number;
     }
+  | {
+      /** a batch the people it is for cannot finish; `problem` says why */
+      kind: 'stuck-batch';
+      projectId: string;
+      projectName: string;
+      batchId: string;
+      batchName: string;
+      problem: string;
+    }
+  | { kind: 'proposals'; projectId: string; projectName: string; count: number }
   | BackupAttention;
 
 /** The newest dump that worked, for the line under the admin's list. */
@@ -49,8 +63,10 @@ export async function backupStatus(
 
 /**
  * Things a manager should look at across the organisation's active projects:
- * submissions waiting for review for more than a day, and annotators whose
- * gold accuracy is below the pass score. Backups are in `backupStatus`, for
+ * proposals of automations that wait for a decision, submissions waiting for
+ * review for more than a day, annotators whose gold accuracy is below the pass
+ * score, and batches that hand work out and that the people they are for
+ * cannot finish. Backups are in `backupStatus`, for
  * admins only.
  */
 export async function needsAttention(orgId: string, now = new Date()): Promise<AttentionItem[]> {
@@ -62,13 +78,17 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const ids = projects.map((p) => p.id);
 
-  const [stale, gold] = await Promise.all([
+  const [proposals, stale, gold, coverage] = await Promise.all([
+    prisma.automationProposal.groupBy({
+      by: ['projectId'],
+      where: { projectId: { in: ids }, state: 'OPEN' },
+      _count: { _all: true },
+    }),
     prisma.assignment.groupBy({
       by: ['projectId'],
       where: {
         projectId: { in: ids },
-        status: 'SUBMITTED',
-        reviewStatus: 'PENDING',
+        ...WAITING,
         submittedAt: { lt: new Date(now.getTime() - DAY) },
       },
       _count: { _all: true },
@@ -84,7 +104,21 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
       _avg: { goldScore: true },
       _count: { _all: true },
     }),
+    batchCoverage({ activeInOrg: orgId }),
   ]);
+  const problems = new Map(
+    [...coverage].flatMap(([id, c]) => {
+      // a project nobody was added to yet is still being set up
+      if (c.everyone && c.onProject === 0) return [];
+      const problem = coverageProblem(c);
+      return problem ? [[id, problem] as const] : [];
+    }),
+  );
+  const stuck = await prisma.batch.findMany({
+    where: { id: { in: [...problems.keys()] } },
+    orderBy: [{ projectId: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, name: true, projectId: true },
+  });
 
   const lowGold = gold.filter((g) => isGoldFlagged(g._avg.goldScore, g._count._all));
   const users = await prisma.user.findMany({
@@ -94,6 +128,12 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
   const userNames = new Map(users.map((u) => [u.id, u.name]));
 
   return [
+    ...proposals.map((p) => ({
+      kind: 'proposals' as const,
+      projectId: p.projectId,
+      projectName: names.get(p.projectId) ?? '',
+      count: p._count._all,
+    })),
     ...stale.map((s) => ({
       kind: 'stale-reviews' as const,
       projectId: s.projectId,
@@ -107,6 +147,14 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
       userName: userNames.get(g.userId) ?? '',
       accuracy: Math.round((g._avg.goldScore ?? 0) * 100) / 100,
       attempts: g._count._all,
+    })),
+    ...stuck.map((batch) => ({
+      kind: 'stuck-batch' as const,
+      projectId: batch.projectId,
+      projectName: names.get(batch.projectId) ?? '',
+      batchId: batch.id,
+      batchName: batch.name,
+      problem: problems.get(batch.id) ?? '',
     })),
   ];
 }

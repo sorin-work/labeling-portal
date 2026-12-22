@@ -1,8 +1,10 @@
+import { checkChoice, type AudienceChoice } from '~/domain/audience';
 import { MAX_IMPORT_BYTES } from '~/domain/import';
 import { apiRoute } from '~/lib/api.server';
 import { apiError } from '~/lib/auth.server';
 import { readBoundedBody } from '~/lib/upload.server';
 import { importFile } from '~/models/import.server';
+import { teamIdsByName } from '~/models/teams.server';
 import { requireProject } from '~/models/projects.server';
 
 const MAX_KEY = 200;
@@ -12,7 +14,8 @@ const MAX_KEY = 200;
  * TSV, JSON Lines or a JSON array), read the same way as on the import page,
  * all or nothing, with the same limits and the same `{ line, message }`
  * problems. `?name=` names the batch and `?filename=` helps tell the format;
- * `?qualification=1` makes the rows qualification questions. With an
+ * `?qualification=1` makes the rows qualification questions. `?team=` and
+ * `?tag=`, each as often as needed, say who the batch is for. With an
  * `Idempotency-Key` header, sending the same upload again answers with the
  * batch the first one made, and nothing is imported twice.
  */
@@ -24,9 +27,21 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
   if (key !== null && (key.trim() === '' || key.length > MAX_KEY)) {
     return apiError(400, `Idempotency-Key must be 1 to ${MAX_KEY} characters.`);
   }
+  const url = new URL(request.url);
+  let audience: AudienceChoice = null;
+  if (url.searchParams.has('team') || url.searchParams.has('tag')) {
+    const teams = await teamIdsByName(current.membership.orgId, url.searchParams.getAll('team'));
+    if (!teams.ok) return apiError(400, teams.error);
+    const choice = checkChoice({
+      teamIds: teams.ids,
+      tags: url.searchParams.getAll('tag'),
+      userIds: [],
+    });
+    if (!choice.ok) return apiError(400, choice.error);
+    audience = choice.choice;
+  }
   const bytes = await readBoundedBody(request, MAX_IMPORT_BYTES);
   if (bytes === 'too_large') return apiError(413, 'Files can be at most 5 MB.');
-  const url = new URL(request.url);
   const contentType = request.headers.get('Content-Type') ?? '';
   const filename =
     url.searchParams.get('filename') ||
@@ -46,6 +61,7 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
     qualification: url.searchParams.get('qualification') === '1',
     idempotencyKey: key,
     via: 'api',
+    audience,
   });
   if (!result.ok) {
     const { status, ...body } = result;

@@ -1,4 +1,6 @@
+import { MAX_CONVERSATION_LENGTH, MAX_TURN_LENGTH, MAX_TURNS } from './conversation';
 import { toCsv } from './csv';
+import type { ConversationSchema } from './conversation-schema';
 import { formFields, formInputs, isFreeText, shownIds } from './form-answer';
 import type { FormInput, FormSchema, FormValue } from './form-schema';
 import type { TaskSchema } from './task-schema';
@@ -48,6 +50,40 @@ function formRows(schema: FormSchema): Array<Record<string, unknown>> {
     { id: 'example-1', ...row(1) },
     // a form with only free text has no gold tasks
     scored ? { id: 'gold-1', ...row(2), _gold: { values } } : { id: 'example-2', ...row(2) },
+  ];
+}
+
+/** A short chat; its answers are turns 3 and 5. */
+export function exampleTurns(): Array<{ role: string; text: string }> {
+  return [
+    { role: 'system', text: 'You help the customers of a bakery. Be brief.' },
+    { role: 'user', text: 'Can I freeze a sourdough loaf?' },
+    { role: 'assistant', text: 'Yes. **Slice it first**, then you can toast it from frozen.' },
+    { role: 'user', text: 'For how long?' },
+    { role: 'assistant', text: 'It keeps for about ten years.' },
+  ];
+}
+
+function conversationRows(schema: ConversationSchema): Array<Record<string, unknown>> {
+  const row = { [schema.turnsField]: exampleTurns() };
+  const gold = {
+    turns: [
+      {
+        turn: 5,
+        ratings: Object.fromEntries(schema.dimensions.map((d) => [d.key, 1])),
+        ...(schema.tags.length > 0 ? { tags: [schema.tags[0]] } : {}),
+      },
+    ],
+    overall: Object.fromEntries(schema.overall.map((d) => [d.key, 2])),
+    ...(schema.markWrongTurn ? { wrongTurn: 5 } : {}),
+  };
+  const scored =
+    schema.dimensions.length + schema.tags.length + schema.overall.length > 0 ||
+    schema.markWrongTurn;
+  return [
+    { id: 'example-1', ...row },
+    // a project that only asks for rewrites has no gold tasks
+    scored ? { id: 'gold-1', ...row, _gold: gold } : { id: 'example-2', ...row },
   ];
 }
 
@@ -118,6 +154,8 @@ export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
       ];
     case 'form':
       return formRows(schema);
+    case 'conversation':
+      return conversationRows(schema);
   }
 }
 
@@ -136,4 +174,19 @@ export function sampleFile(schema: TaskSchema, format: 'csv' | 'jsonl'): string 
     ),
     'keep',
   );
+}
+
+/** What the import page says about the fields of a kind, where their names do not say it. */
+export function fileNote(schema: TaskSchema): string | null {
+  switch (schema.kind) {
+    case 'conversation':
+      return `${schema.turnsField} is a list of turns, each with a role (system, user, assistant or tool) and a text, or content. In a CSV or TSV file it is the same list as JSON text. A conversation can have ${MAX_TURNS} turns, a turn ${MAX_TURN_LENGTH.toLocaleString('en')} characters and all of them ${MAX_CONVERSATION_LENGTH.toLocaleString('en')}.`;
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+    case 'form':
+      return null;
+  }
 }

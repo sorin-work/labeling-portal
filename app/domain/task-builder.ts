@@ -11,6 +11,7 @@ import {
   type FormSchema,
 } from './form-schema';
 import { taskSchema, type TaskSchema } from './task-schema';
+import { exampleTurns } from './template';
 
 /**
  * The edits behind the visual task builder. The builder and the JSON tab work
@@ -53,6 +54,10 @@ const shapeOf = <T extends FormComponentType, S extends z.ZodRawShape>(type: T, 
 const question = { label: text, hint: optionalText, required: flag };
 const choiceList = z.array(z.looseObject({ value: text, label: text })).default([]);
 const lengths = { minLength: optionalNumber, maxLength: optionalNumber };
+
+const ratingList = z
+  .array(z.looseObject({ key: text, label: text, description: optionalText }))
+  .optional();
 
 const componentShape = z.discriminatedUnion(
   'type',
@@ -125,6 +130,16 @@ const draftShape = z.discriminatedUnion(
       kind: z.literal('form'),
       components: z.array(componentShape).default([]),
       mainInput: optionalText,
+    }),
+    z.looseObject({
+      kind: z.literal('conversation'),
+      turnsField: text,
+      scale: optionalNumber,
+      dimensions: ratingList,
+      tags: z.array(z.string()).optional(),
+      markWrongTurn: flag,
+      rewrite: flag,
+      overall: ratingList,
     }),
   ],
   { error: 'no labeling kind of this name' },
@@ -904,5 +919,8 @@ export function exampleRow(schema: TaskSchema): Record<string, string> {
           c.type === 'field' ? [[c.field, EXAMPLE_TEXTS[c.format]]] : [],
         ),
       );
+    case 'conversation':
+      // as text, the way a cell of a CSV file holds it, so it can be edited here
+      return { [schema.turnsField]: JSON.stringify(exampleTurns(), null, 2) };
   }
 }

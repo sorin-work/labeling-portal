@@ -23,6 +23,7 @@ export const KIND_NAMES: Record<TaskKind, string> = {
   PAIRWISE: 'Pairwise comparison',
   BBOX: 'Bounding boxes',
   FORM: 'Custom form',
+  CONVERSATION: 'Conversation rating',
 };
 
 export const STATUS_TONES: Record<ProjectStatus, 'slate' | 'emerald' | 'amber' | 'rose'> = {
@@ -75,6 +76,7 @@ export const DECISION_WORDS: Record<ReviewDecision, string> = {
   APPROVE: 'approved',
   SEND_BACK: 'sent back',
   FIX: 'corrected',
+  RETURN: 'sent back to the stage before',
 };
 
 export const DISPUTE_BADGES: Record<

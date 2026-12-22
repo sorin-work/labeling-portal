@@ -1,11 +1,15 @@
 import { data, Form, Link, useNavigation } from 'react-router';
 
+import { AudienceFields } from '~/components/audience-fields';
 import { Alert, Button, Card, Field, Input } from '~/components/ui';
+import { readAudience } from '~/domain/audience';
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
 import { requiredFields } from '~/domain/task-schema';
+import { fileNote } from '~/domain/template';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { readBoundedForm } from '~/lib/upload.server';
+import { audienceOptions } from '~/models/audience.server';
 import { importFile } from '~/models/import.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -27,7 +31,13 @@ export function meta() {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'manageProjects');
-  return { projectId: project.id, fields: requiredFields(projectSchema(project)) };
+  const schema = projectSchema(project);
+  return {
+    projectId: project.id,
+    fields: requiredFields(schema),
+    about: fileNote(schema),
+    audience: await audienceOptions(project),
+  };
 }
 
 /**
@@ -50,11 +60,14 @@ export async function action({ request, params }: Route.ActionArgs) {
       { status: 400 },
     );
   }
+  const audience = readAudience(form);
+  if (!audience.ok) return data<ActionResult>({ error: audience.error }, { status: 400 });
   const result = await importFile(current, params.projectId, {
     bytes: new Uint8Array(await file.arrayBuffer()),
     filename: file.name,
     name: String(form.get('name') ?? ''),
     qualification: form.get('qualification') === 'on',
+    audience: audience.choice,
   });
   if (!result.ok) {
     const { status, ...body } = result;
@@ -68,7 +81,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function NewBatch({ loaderData, actionData }: Route.ComponentProps) {
-  const { projectId, fields } = loaderData;
+  const { projectId, fields, about } = loaderData;
   const navigation = useNavigation();
   const result = actionData as ActionResult | undefined;
   const more = result?.more ?? 0;
@@ -122,6 +135,7 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           <input type="checkbox" name="qualification" />
           This batch is the qualification test (every row needs a <code>_gold</code> answer)
         </label>
+        <AudienceFields options={loaderData.audience} />
         <div className="flex gap-2">
           <Button type="submit" disabled={navigation.state === 'submitting'}>
             {navigation.state === 'submitting' ? 'Importing…' : 'Import'}
@@ -143,6 +157,7 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
             <li key={f}>{f}</li>
           ))}
         </ul>
+        {about && <p className="mb-2">{about}</p>}
         <p>
           An optional <code className="font-mono">id</code> column is kept as the task&apos;s
           external id and included in exports. Other columns are stored with the task.

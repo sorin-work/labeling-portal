@@ -13,7 +13,9 @@ export type TimelineInput = {
   reviews: Array<{
     id: string;
     reviewer: string;
-    decision: 'APPROVE' | 'SEND_BACK' | 'FIX';
+    decision: 'APPROVE' | 'SEND_BACK' | 'FIX' | 'RETURN';
+    /** the review stage it was decided in, in a project that has them */
+    stage?: string | null;
     qaScore: number | null;
     feedback: string;
     createdAt: Date;
@@ -53,6 +55,7 @@ const DECISIONS = {
   APPROVE: 'approved the work',
   SEND_BACK: 'sent the work back',
   FIX: 'corrected the answer',
+  RETURN: 'sent the work back to the stage before',
 } as const;
 
 export function submissionTimeline(input: TimelineInput): TimelineEvent[] {
@@ -100,7 +103,7 @@ export function submissionTimeline(input: TimelineInput): TimelineEvent[] {
           ? SPOT_CHECK_VERDICTS.SEND_BACK
           : SPOT_CHECK_VERDICTS.APPROVE
         ).toLowerCase()}`
-      : DECISIONS[r.decision];
+      : `${DECISIONS[r.decision]}${r.stage ? ` in “${r.stage}”` : ''}`;
     add(
       3,
       `review:${r.id}`,

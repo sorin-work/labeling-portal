@@ -54,6 +54,7 @@ function revise(kind: Kind, mode: 'revise' | 'compare'): Data<typeof reviseLoade
     draftSeconds: 0,
     takenBack: false,
     feedback: 'Please look again at the second half.',
+    categories: ['Something was missed'],
     editable: mode === 'revise',
     view: { project: { layout: 'STANDARD', locked: false }, choice: NO_CHOICE },
     instructionsHtml: '<p>Read the task and label it.</p>',
@@ -113,6 +114,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     schema: KINDS[kind].schema,
     gold: null,
     openBatches: [],
+    canOpenBatch: true,
     canUseAsGold: false,
     adjudication: null,
     canEscalate: false,
@@ -176,6 +178,14 @@ describe('more pages have no axe violations', () => {
 });
 
 const settings: Data<typeof settingsLoader> = {
+  errorCategories: {
+    list: [
+      { key: 'missed', label: 'Something was missed' },
+      { key: 'other', label: 'Something else', needsNote: true },
+      { key: 'old', label: 'Too short', removed: true },
+    ],
+    required: false,
+  },
   project: {
     id: 'p1',
     status: 'ACTIVE',
@@ -202,6 +212,7 @@ const settings: Data<typeof settingsLoader> = {
     workLayoutLocked: false,
   },
   limits: { dueDate: '2027-01-10', budget: '250.00' },
+  stages: { saved: null, base: 'null', people: [{ userId: 'u9', role: 'REVIEWER', name: 'Rita' }] },
   usage: {
     tasks: 10,
     answers: { submission: 4 },
@@ -257,11 +268,28 @@ const annotator = (userId: string, name: string, flagged: boolean) => ({
 });
 
 const quality: Data<typeof qualityLoader> = {
+  wrong: {
+    decisions: 4,
+    named: 3,
+    spotChecks: 1,
+    table: {
+      columns: [
+        { key: 'missed', label: 'Something was missed', removed: false },
+        { key: 'old', label: 'Too short', removed: true },
+      ],
+      annotators: [{ userId: 'u2', name: 'Bob', counts: [3, 1], total: 4 }],
+      weeks: [
+        { week: '2026-11-09', counts: [0, 1], total: 1 },
+        { week: '2026-11-16', counts: [3, 0], total: 3 },
+      ],
+    },
+  },
   projectId: 'p1',
   annotators: [annotator('u1', 'Ann', false), annotator('u2', 'Bob', true)],
   skipReasons: [{ reason: 'Content is broken or unreadable', count: 2 }],
   agreement: {
     categorical: true,
+    words: { about: null, mean: 'Mean task agreement', meanHint: 'Across completed tasks' },
     fleiss: 0.61,
     pairs: [{ a: 'Ann', b: 'Bob', kappa: 0.6, shared: 8 }],
     meanTaskAgreement: 0.8,
@@ -280,6 +308,7 @@ const quality: Data<typeof qualityLoader> = {
     againstGold: [{ source: 'keywords', tasks: 2, score: 0.5 }],
     goldStandsOut: true,
   },
+  groups: null,
   checks: [
     {
       id: 'c1',

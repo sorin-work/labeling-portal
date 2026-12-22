@@ -1,5 +1,6 @@
 import { Prisma, type Project } from '@prisma/client';
 
+import { WENT_WELL, WENT_WRONG } from '~/domain/conversation';
 import { formInputs } from '~/domain/form-answer';
 import type { FormSchema } from '~/domain/form-schema';
 import type { Answer } from '~/domain/answers';
@@ -17,9 +18,11 @@ import {
   type TaskSort,
 } from '~/domain/task-filters';
 import { mainField, requiredFields, type TaskSchema } from '~/domain/task-schema';
+import { restOf, taskStage } from '~/domain/task-stage';
 import { prisma, utc } from '~/lib/db.server';
 
 import { projectSchema } from './projects.server';
+import { atStage } from './task-stage.server';
 
 /**
  * The tasks of a project by the filters of `domain/task-filters.ts`: which
@@ -80,6 +83,9 @@ function hasLabel(schema: TaskSchema, label: string): Prisma.Sql {
         return { boxes: [{ label }] };
       case 'pairwise':
         return { preference: label };
+      case 'conversation':
+        if (schema.tags.includes(label)) return { turns: [{ tags: [label] }] };
+        return schema.markWrongTurn && label === WENT_WELL ? { wrongTurn: null } : null;
       case 'form': {
         const main = mainChoices(schema);
         const choice = main?.choices.find((c) => c.label === label);
@@ -87,6 +93,12 @@ function hasLabel(schema: TaskSchema, label: string): Prisma.Sql {
       }
     }
   })();
+  // any turn at all: the one result that is not a part of the answer to look for
+  if (schema.kind === 'conversation' && schema.markWrongTurn && label === WENT_WRONG) {
+    if (!schema.tags.includes(label)) {
+      return Prisma.sql`COALESCE(jsonb_typeof(t.consensus -> 'wrongTurn') = 'number', FALSE)`;
+    }
+  }
   // a view that was saved before the form's main question changed
   if (answer === null) return Prisma.sql`FALSE`;
   return Prisma.sql`t.consensus @> ${JSON.stringify(answer)}::jsonb`;
@@ -99,6 +111,41 @@ function hasLabel(schema: TaskSchema, label: string): Prisma.Sql {
  */
 function contains(value: Prisma.Sql, part: string): Prisma.Sql {
   return Prisma.sql`${value} ~* ${`***=${part}`}::text`;
+}
+
+/** The text a search looks in: the main field, and for a conversation what is said in its turns. */
+export function searchedText(schema: TaskSchema): Prisma.Sql {
+  const field = mainField(schema);
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+    case 'form':
+      return Prisma.sql`(t.data ->> ${field}::text)`;
+    case 'conversation': {
+      const turns = Prisma.sql`t.data -> ${field}::text`;
+      return Prisma.sql`(
+        SELECT string_agg(COALESCE(turn.value ->> 'text', turn.value ->> 'content'), chr(10))
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(${turns}) = 'array' THEN ${turns} ELSE '[]'::jsonb END
+        ) AS turn(value)
+      )`;
+    }
+  }
+}
+
+/** The tasks of a batch that a text is found in, in the same way as the task table does it. */
+export async function tasksWithText(
+  schema: TaskSchema,
+  batchId: string,
+  text: string,
+): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT t.id FROM "Task" t
+    WHERE t."batchId" = ${batchId} AND ${contains(searchedText(schema), text)}`;
+  return rows.map((row) => row.id);
 }
 
 function fieldCondition({ field, op, value }: FieldFilter): Prisma.Sql {
@@ -131,7 +178,7 @@ const PURPOSES: Record<TaskFilter['purpose'][number], Prisma.Sql> = {
  * back, not any task of Ana's where somebody's work was.
  */
 export function taskWhere(
-  project: Pick<Project, 'id' | 'schema'>,
+  project: Pick<Project, 'id' | 'schema' | 'overlap'>,
   filter: TaskFilter,
   now = new Date(),
 ): Prisma.Sql {
@@ -144,7 +191,7 @@ export function taskWhere(
     const ref = refSuffix(filter.q);
     const any = [
       contains(Prisma.sql`t."externalId"`, filter.q),
-      contains(Prisma.sql`(t.data ->> ${mainField(schema)}::text)`, filter.q),
+      contains(searchedText(schema), filter.q),
     ];
     if (number !== null) any.push(Prisma.sql`t.position = ${number}::int`);
     if (ref) {
@@ -158,6 +205,7 @@ export function taskWhere(
   if (filter.status.length) {
     all.push(isOneOf(Prisma.sql`t.status`, filter.status, Prisma.sql`"TaskStatus"`));
   }
+  if (filter.stages.length) all.push(atStage(project, filter.stages, now));
   if (filter.purpose.length) {
     all.push(
       Prisma.sql`(${Prisma.join(
@@ -217,7 +265,7 @@ export function taskWhere(
 
 /** The conditions of a selection. Picked ids of another project match nothing. */
 export function selectionWhere(
-  project: Pick<Project, 'id' | 'schema'>,
+  project: Pick<Project, 'id' | 'schema' | 'overlap'>,
   selection: TaskSelection,
   now = new Date(),
 ): Prisma.Sql {
@@ -487,6 +535,9 @@ export async function taskRows(
     for (const a of submitted) {
       if (a.reviewStatus) reviews.set(a.reviewStatus, (reviews.get(a.reviewStatus) ?? 0) + 1);
     }
+    // gold tasks go to everyone and qualification questions to nobody: neither is ever full
+    const needed = t.isGold || t.isQualification ? null : project.overlap + t.extraSlots;
+    const staged = { status: t.status, needed, answers: [...submitted, ...working] };
     return [
       {
         id: t.id,
@@ -495,12 +546,14 @@ export async function taskRows(
         preview: taskPreview(schema, t.data, CELL_LENGTH),
         batch: { id: t.batch.id, name: t.batch.name, paused: t.batch.pausedAt !== null },
         status: t.status,
+        stage: taskStage(staged),
+        /** its answers that are at another stage */
+        rest: restOf(staged),
         isGold: t.isGold,
         goldRetired: t.goldRetiredAt !== null,
         isQualification: t.isQualification,
         submitted: submitted.length,
-        // gold tasks go to everyone and qualification questions to nobody: neither is ever full
-        needed: t.isGold || t.isQualification ? null : project.overlap + t.extraSlots,
+        needed,
         working: working.length,
         reviews: [...reviews].map(([status, count]) => ({ status, count })),
         annotators: unique([...submitted, ...working].map((a) => a.user.name)),
@@ -562,7 +615,8 @@ function mainChoices(schema: FormSchema) {
 
 /**
  * The labels a result can name: labels, entity types, box labels or
- * preferences, and for a form the choices of its main question.
+ * preferences, for a form the choices of its main question, and for a
+ * conversation its tags and whether it went wrong.
  */
 export function resultLabels(schema: TaskSchema): string[] {
   switch (schema.kind) {
@@ -576,6 +630,8 @@ export function resultLabels(schema: TaskSchema): string[] {
       return schema.allowTie ? ['A', 'B', 'tie'] : ['A', 'B'];
     case 'form':
       return unique(mainChoices(schema)?.choices.map((c) => c.label) ?? []);
+    case 'conversation':
+      return unique([...schema.tags, ...(schema.markWrongTurn ? [WENT_WRONG, WENT_WELL] : [])]);
   }
 }
 

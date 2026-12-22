@@ -1,18 +1,28 @@
 import type { Prisma } from '@prisma/client';
 import { Link } from 'react-router';
 
+import { MyCategoriesCard } from '~/components/my-categories';
 import { Pagination } from '~/components/pagination';
+import { PickedCategories } from '~/components/review/category-picker';
 import { Badge, Button, EmptyState, PageHeader } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { shownReview } from '~/domain/disputes';
+import { shownCategories } from '~/domain/error-categories';
 import { formatGoldScore, goldFeedback } from '~/domain/gold';
+import { decidingReview } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
 import { assignmentRef } from '~/domain/reference';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { DISPUTE_BADGES, formatRelative, REVIEW_BADGES } from '~/lib/format';
 import { paginate, readPage } from '~/lib/pagination';
+import {
+  myCategories,
+  MY_CATEGORY_DAYS,
+  projectCategories,
+} from '~/models/error-categories.server';
 import { projectSchema } from '~/models/projects.server';
+import { SENT_BACK } from '~/models/review-state.server';
 
 import type { Route } from './+types/my-work';
 
@@ -27,13 +37,13 @@ export async function loader({ request }: Route.LoaderArgs) {
   const where: Prisma.AssignmentWhereInput = {
     userId: user.id,
     status: 'SUBMITTED',
-    ...(returnedOnly ? { reviewStatus: 'SENT_BACK' } : {}),
+    ...(returnedOnly ? SENT_BACK : {}),
   };
 
   const [total, returned] = await Promise.all([
     prisma.assignment.count({ where }),
     prisma.assignment.count({
-      where: { userId: user.id, status: 'SUBMITTED', reviewStatus: 'SENT_BACK' },
+      where: { userId: user.id, ...SENT_BACK },
     }),
   ]);
   const page = paginate(total, readPage(url));
@@ -54,13 +64,14 @@ export async function loader({ request }: Route.LoaderArgs) {
       },
       reviews: {
         orderBy: { createdAt: 'desc' },
-        take: 1,
         include: { dispute: { select: { status: true, resolution: true } } },
       },
     },
   });
 
   return {
+    found: await myCategories(user.id),
+    foundDays: MY_CATEGORY_DAYS,
     returnedOnly,
     returned,
     page,
@@ -77,7 +88,11 @@ export async function loader({ request }: Route.LoaderArgs) {
       // only the score, and only where the project shows gold feedback
       goldScore: goldFeedback(a, projectSchema(a.project))?.score ?? null,
       // feedback and score of an overturned decision give way to the dispute's outcome
-      ...shownReview(a.reviews.at(0)),
+      ...shownReview(decidingReview(a.reviewStatus, a.reviews)),
+      categories: shownCategories(
+        decidingReview(a.reviewStatus, a.reviews),
+        projectCategories(a.project),
+      ),
     })),
   };
 }
@@ -121,6 +136,7 @@ export default function MyWork({ loaderData }: Route.ComponentProps) {
           </div>
         }
       />
+      <MyCategoriesCard found={loaderData.found} days={loaderData.foundDays} />
       {items.length === 0 ? (
         <EmptyState title={returnedOnly ? 'Nothing needs changes' : 'No submissions yet'} />
       ) : (
@@ -136,6 +152,7 @@ export default function MyWork({ loaderData }: Route.ComponentProps) {
                     <span className="ml-2 font-mono">ref {item.ref}</span>
                   </div>
                   <div className="truncate">{item.preview}</div>
+                  <PickedCategories labels={item.categories} className="mt-1" />
                   {item.feedback && (
                     <p className="mt-1 whitespace-pre-wrap rounded bg-amber-50 px-2 py-1 text-sm text-amber-900">
                       {item.feedback}

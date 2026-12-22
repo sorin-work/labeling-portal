@@ -2,7 +2,15 @@ import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@pr
 
 import { settingsChanges } from '~/domain/activity';
 import { parsePrelabel } from '~/domain/prelabel';
+import { PLAIN_CHANGE, type InstructionChange } from '~/domain/instructions';
 import type { ProjectInput } from '~/domain/project-form';
+import {
+  copiedColumns,
+  type CarriedSetup,
+  type CopiedTable,
+  carriedValues,
+  USUAL_SETUP,
+} from '~/domain/project-setup';
 import {
   breakingChanges,
   diffSchema,
@@ -12,13 +20,17 @@ import {
   type SchemaUsage,
 } from '~/domain/schema-diff';
 import { KIND_TO_ENUM, parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
+import { sameText } from '~/domain/text-diff';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
-import { copyCheckSettings } from './llm-check.server';
+import { copiedCategories } from './error-categories.server';
+import { firstInstructions, nextInstructions } from './instructions.server';
+import { addCheckSettings, copyCheckSettings } from './llm-check.server';
+import { addSuggestSettings, copySuggestSettings } from './llm-suggest.server';
 import { notify } from './notifications.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -68,6 +80,14 @@ export async function requireProject(
   return project;
 }
 
+/** Whether the current user may open a project's pages, for a link to one. */
+export async function mayOpenProject(current: CurrentUser, projectId: string): Promise<boolean> {
+  const found = await prisma.project.count({
+    where: { id: projectId, ...visibleProjectsWhere(current) },
+  });
+  return found > 0;
+}
+
 /**
  * A project whose tasks the current user may look at one by one, with every
  * answer: managers and reviewers. The task page and the API's task lookup
@@ -86,20 +106,58 @@ export function projectSchema(project: Pick<Project, 'schema'>): TaskSchema {
   return parsed.schema;
 }
 
-/** Creates a project as a draft, with its entry in the audit trail. */
-export async function createProject(orgId: string, input: ProjectInput, actorId: string) {
+/**
+ * Creates a project as a draft, with its entry in the audit trail. `start`
+ * is what came from a template: its name, and the settings that the project
+ * form has no field for (`readCarried`).
+ */
+export async function createProject(
+  orgId: string,
+  input: ProjectInput,
+  actorId: string,
+  start?: { template: string | null; carried: CarriedSetup },
+) {
   return prisma.$transaction(async (tx) => {
-    const project = await tx.project.create({ data: projectData(orgId, input) });
+    const {
+      prelabel,
+      checks,
+      errorCategories,
+      errorCategoryRequired,
+      reviewStages,
+      llmCheck,
+      llmSuggester,
+      ...rest
+    } = start?.carried ?? NOTHING_CARRIED;
+    // a carried setting that is not written here would be lost without a word
+    rest satisfies Record<string, never>;
+    const project = await tx.project.create({
+      data: {
+        ...projectData(orgId, input),
+        prelabel: prelabel ?? Prisma.DbNull,
+        checks: checks as Prisma.InputJsonValue,
+        errorCategories: errorCategories ?? Prisma.DbNull,
+        errorCategoryRequired,
+        reviewStages: reviewStages ?? Prisma.DbNull,
+      },
+    });
+    if (llmCheck) await addCheckSettings(tx, project.id, llmCheck);
+    if (llmSuggester) await addSuggestSettings(tx, project.id, llmSuggester);
+    await firstInstructions(tx, project, actorId);
     await logActivity(tx, {
       orgId,
       projectId: project.id,
       actorId,
       action: 'project.created',
-      detail: { projectName: project.name },
+      detail: {
+        projectName: project.name,
+        ...(start?.template ? { template: start.template } : {}),
+      },
     });
     return project;
   });
 }
+
+const NOTHING_CARRIED: CarriedSetup = carriedValues(USUAL_SETUP);
 
 function projectData(orgId: string, input: ProjectInput) {
   return {
@@ -234,6 +292,30 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
         GROUP BY source, answer
       ) different
     ),
+    -- the turns of a rated conversation; no rows for other kinds
+    turns AS (
+      SELECT a.id, a.source, a.n, e.value AS turn
+      FROM answers a
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`a.answer->'turns'`)}) e
+      WHERE jsonb_typeof(e.value) = 'object'
+    ),
+    ratings AS (
+      SELECT t.id, t.source, t.n, 'turn:' || r.key AS part, r.value AS rating
+      FROM turns t
+      CROSS JOIN LATERAL jsonb_each(${objectAt(Prisma.sql`t.turn->'ratings'`)}) r
+      UNION
+      SELECT a.id, a.source, a.n, 'overall:' || r.key, r.value
+      FROM answers a
+      CROSS JOIN LATERAL jsonb_each(${objectAt(Prisma.sql`a.answer->'overall'`)}) r
+    ),
+    -- what an answer has something for, as the counts of a conversation name it
+    parts AS (
+      SELECT id, source, n, part FROM ratings
+      UNION
+      SELECT id, source, n, 'rewrite' FROM turns WHERE turn->'rewrite' IS NOT NULL
+      UNION
+      SELECT id, source, n, 'wrongTurn' FROM answers WHERE answer->'wrongTurn' IS NOT NULL
+    ),
     names AS (
       SELECT a.id, a.source, a.n, 'labels' AS shape, e.value #>> '{}' AS name
       FROM answers a
@@ -249,6 +331,11 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
       FROM answers a
       CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`a.answer->'boxes'`)}) e
       WHERE jsonb_typeof(e.value->'label') = 'string'
+      UNION
+      SELECT t.id, t.source, t.n, 'tags', e.value #>> '{}'
+      FROM turns t
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`t.turn->'tags'`)}) e
+      WHERE jsonb_typeof(e.value) = 'string'
     ),
     -- each answer once per name, whichever field the name came from
     named AS (SELECT DISTINCT id, source, n, name FROM names),
@@ -310,7 +397,13 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     UNION ALL
     -- named as optionKey does it
     SELECT 'option', input || ':' || option, source, sum(n)::int
-    FROM options GROUP BY input, option, source`;
+    FROM options GROUP BY input, option, source
+    UNION ALL
+    SELECT 'input', part, source, sum(n)::int FROM parts GROUP BY part, source
+    UNION ALL
+    SELECT 'option', 'rating:' || rating, source, sum(n)::int
+    FROM (SELECT DISTINCT id, source, n, rating #>> '{}' AS rating FROM ratings) given
+    GROUP BY rating, source`;
 }
 
 export type UpdateProjectResult =
@@ -328,12 +421,16 @@ export type UpdateProjectResult =
  * Saves the settings form. A schema edit that would orphan or corrupt stored
  * work is refused here, whatever sent the form: the edit is compared with the
  * saved schema and with what the project's tasks and answers use.
+ *
+ * New instructions become their next version. `change` is what the manager
+ * says about it; it counts for nothing when the text stayed the same.
  */
 export async function updateProject(
   projectId: string,
   input: ProjectInput,
   actorId: string,
   now = new Date(),
+  change: InstructionChange = PLAIN_CHANGE,
 ): Promise<UpdateProjectResult> {
   let tellMembers: { orgId: string; name: string } | null = null;
   const result: UpdateProjectResult = await prisma.$transaction(async (tx) => {
@@ -355,7 +452,10 @@ export async function updateProject(
       if (breaking.length > 0) return { ok: false, breaking };
     }
 
-    const instructionsChanged = before.instructions.trim() !== input.instructions.trim();
+    const instructionsChanged = !sameText(before.instructions, input.instructions);
+    const version = instructionsChanged
+      ? await nextInstructions(tx, before, input.instructions, change, actorId, now)
+      : null;
     const project = await tx.project.update({
       where: { id: projectId },
       data: {
@@ -398,7 +498,12 @@ export async function updateProject(
         projectId,
         actorId,
         action: 'project.settings',
-        detail: { changes: fieldChanges } as Prisma.InputJsonValue,
+        detail: {
+          changes: fieldChanges,
+          ...(version === null
+            ? {}
+            : { instructionsVersion: version, mustConfirm: change.mustConfirm }),
+        } as Prisma.InputJsonValue,
         createdAt: now,
       });
     }
@@ -413,7 +518,13 @@ export async function updateProject(
   if (result.ok && tellMembers) {
     const { orgId, name } = tellMembers;
     const [members, actor] = await Promise.all([
-      prisma.projectMember.findMany({ where: { projectId }, select: { userId: true } }),
+      prisma.projectMember.findMany({
+        where: { projectId },
+        select: {
+          userId: true,
+          user: { select: { memberships: { where: { orgId }, select: { role: true } } } },
+        },
+      }),
       prisma.user.findUniqueOrThrow({ where: { id: actorId }, select: { name: true } }),
     ]);
     await notify(
@@ -423,8 +534,15 @@ export async function updateProject(
         orgId,
         projectId,
         kind: 'project.instructions' as const,
-        link: `/projects/${projectId}`,
-        detail: { projectName: name, actorName: actor.name },
+        link: `/projects/${projectId}/instructions`,
+        detail: {
+          projectName: name,
+          actorName: actor.name,
+          // only for those who claim tasks: nobody else has to confirm
+          mustConfirm:
+            change.mustConfirm &&
+            m.user.memberships.some((membership) => can(membership.role, 'annotate')),
+        },
         createdAt: now,
       })),
       actorId,
@@ -465,48 +583,56 @@ export async function setProjectStatus(
   });
 }
 
+/** How a duplicate gets its own rows of each table that `PROJECT_PARTS` copies. */
+const COPY_TABLE: Record<
+  CopiedTable,
+  (tx: Prisma.TransactionClient, fromId: string, toId: string) => Promise<void>
+> = {
+  members: async (tx, fromId, toId) => {
+    const members = await tx.projectMember.findMany({
+      where: { projectId: fromId },
+      // the tags go along: they say what someone can do, not what they did here
+      select: { userId: true, tags: true },
+    });
+    await tx.projectMember.createMany({
+      data: members.map((member) => ({ projectId: toId, ...member })),
+    });
+  },
+  llmCheck: copyCheckSettings,
+  llmSuggester: copySuggestSettings,
+};
+
 /**
  * Copies a project's setup (schema, instructions, rates, members) into a new
- * draft. Tasks, submissions and qualification results are not copied.
+ * draft. What is copied is decided in `PROJECT_PARTS`, which the templates
+ * use too. Tasks, submissions and qualification results are not copied.
  */
 export async function duplicateProject(project: Project, actorId: string) {
-  const members = await prisma.projectMember.findMany({
-    where: { projectId: project.id },
-    select: { userId: true },
-  });
   return prisma.$transaction(async (tx) => {
+    const {
+      schema,
+      prelabel,
+      checks,
+      errorCategories: _,
+      reviewStages,
+      ...columns
+    } = copiedColumns(project);
     const copy = await tx.project.create({
       data: {
+        ...columns,
         orgId: project.orgId,
         name: `${project.name} (copy)`.slice(0, 120),
         description: project.description,
-        instructions: project.instructions,
-        kind: project.kind,
-        schema: project.schema as Prisma.InputJsonValue,
-        prelabel:
-          project.prelabel === null ? Prisma.DbNull : (project.prelabel as Prisma.InputJsonValue),
-        checks: project.checks as Prisma.InputJsonValue,
-        overlap: project.overlap,
-        timeLimitMinutes: project.timeLimitMinutes,
-        reviewRequired: project.reviewRequired,
-        reviewSamplePercent: project.reviewSamplePercent,
-        disputeWindowDays: project.disputeWindowDays,
-        goldFeedback: project.goldFeedback,
-        queueOrder: project.queueOrder,
-        goldEvery: project.goldEvery,
-        agreementThreshold: project.agreementThreshold,
-        maxExtraAnnotators: project.maxExtraAnnotators,
-        dailyTaskLimit: project.dailyTaskLimit,
-        qualificationRequired: project.qualificationRequired,
-        qualificationPassPercent: project.qualificationPassPercent,
-        payMode: project.payMode,
-        rateCents: project.rateCents,
-        workLayout: project.workLayout,
-        workLayoutLocked: project.workLayoutLocked,
-        members: { create: members },
+        schema: schema as Prisma.InputJsonValue,
+        prelabel: prelabel === null ? Prisma.DbNull : (prelabel as Prisma.InputJsonValue),
+        checks: checks as Prisma.InputJsonValue,
+        errorCategories: copiedCategories(project),
+        reviewStages:
+          reviewStages === null ? Prisma.DbNull : (reviewStages as Prisma.InputJsonValue),
       },
     });
-    await copyCheckSettings(tx, project.id, copy.id);
+    await firstInstructions(tx, copy, actorId);
+    for (const copyTable of Object.values(COPY_TABLE)) await copyTable(tx, project.id, copy.id);
     await logActivity(tx, {
       orgId: project.orgId,
       projectId: project.id,

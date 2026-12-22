@@ -7,6 +7,8 @@ import {
   anchorChoices,
   COMMENT_REFRESH_SECONDS,
   commentParts,
+  isOfAnswer,
+  marksName,
 } from '~/domain/comments';
 import { isTextEntry } from '~/domain/hotkeys';
 import type { TaskSchema } from '~/domain/task-schema';
@@ -393,7 +395,7 @@ function NewThread({
               onChange={(event) => {
                 setAbout(event.target.value);
                 // a span or box belongs to the answer it was picked from
-                if (gone || marks.some((m) => m.value === anchor)) setAnchor('');
+                if (gone || isOfAnswer(anchor)) setAnchor('');
               }}
               className="mt-1 block w-full rounded-md border-0 bg-white py-1.5 pl-2 pr-8 text-sm ring-1 ring-slate-300"
             >
@@ -424,7 +426,7 @@ function NewThread({
             <option value="">The whole task</option>
             {gone && <option value={anchor}>What you picked, not in the answer any more</option>}
             {marks.length > 0 && (
-              <optgroup label={schema.kind === 'bbox' ? 'Boxes' : 'Marked text'}>
+              <optgroup label={marksName(schema)}>
                 {marks.map((c, i) => (
                   <option key={`${c.value}-${i}`} value={c.value}>
                     {c.label}
@@ -432,13 +434,15 @@ function NewThread({
                 ))}
               </optgroup>
             )}
-            <optgroup label="Fields">
-              {fields.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </optgroup>
+            {fields.length > 0 && (
+              <optgroup label="Fields">
+                {fields.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
         {claim && (

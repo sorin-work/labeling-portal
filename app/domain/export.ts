@@ -2,9 +2,11 @@ import type {
   Answer,
   BboxAnswer,
   ClassificationAnswer,
+  ConversationAnswer,
   NerAnswer,
   PairwiseAnswer,
 } from './answers';
+import { ratingOf } from './conversation';
 import { toCsvLine, type CsvCell } from './csv';
 import { formInputs, valueOf } from './form-answer';
 import type { FormAnswer, FormValue } from './form-schema';
@@ -34,6 +36,8 @@ export type ExportAnnotation = {
   fromSuggestion?: boolean;
   /** with a suggestion: handed in exactly as suggested */
   suggestionUnchanged?: boolean | null;
+  /** the version of the instructions at the claim and at the last hand-in, when asked for */
+  versions?: { claimed: number | null; handedIn: number | null };
 };
 
 export type ExportTask = {
@@ -51,7 +55,13 @@ export type ExportTask = {
   suggestion?: { answer: Answer; source: string } | null;
 };
 
-export type ExportContext = { schema: TaskSchema; projectName: string; now: Date };
+export type ExportContext = {
+  schema: TaskSchema;
+  projectName: string;
+  now: Date;
+  /** with the version of the instructions each annotation was made under */
+  versions?: boolean;
+};
 
 type Chunk = string | Uint8Array;
 type Writer = (context: ExportContext, tasks: AsyncIterable<ExportTask>) => AsyncIterable<Chunk>;
@@ -114,6 +124,12 @@ export function jsonlLine(schema: TaskSchema, task: ExportTask): string {
       submitted_at: a.submittedAt,
       from_suggestion: a.fromSuggestion ?? false,
       suggestion_unchanged: a.suggestionUnchanged ?? null,
+      ...(a.versions
+        ? {
+            claimed_under_version: a.versions.claimed,
+            handed_in_under_version: a.versions.handedIn,
+          }
+        : {}),
     })),
     consensus_source: task.consensusSource ?? null,
     // so the effect of suggestions can be measured later
@@ -155,6 +171,14 @@ function answerColumns(schema: TaskSchema): string[] {
     // the prefix keeps an input called `answer` or `batch` apart from the fixed columns
     case 'form':
       return formInputs(schema).map((input) => `input_${input.id}`);
+    case 'conversation':
+      return [
+        ...schema.dimensions.map((d) => `turn_${d.key}`),
+        ...(schema.tags.length > 0 ? ['turn_tags'] : []),
+        ...(schema.rewrite ? ['rewritten_turns'] : []),
+        ...(schema.markWrongTurn ? ['wrong_turn'] : []),
+        ...schema.overall.map((d) => `overall_${d.key}`),
+      ];
   }
 }
 
@@ -195,6 +219,33 @@ function answerCells(
       return formInputs(schema).map((input) =>
         formCell(valueOf((answer as FormAnswer).values, input.id)),
       );
+    case 'conversation': {
+      const { turns, overall, wrongTurn } = answer as ConversationAnswer;
+      // `3=4; 5=2`: the turn and what was said about it; a rewrite is in `answer`
+      const byTurn = (say: (turn: ConversationAnswer['turns'][number]) => CsvCell | undefined) =>
+        turns
+          .flatMap((t) => {
+            const said = say(t);
+            return said === undefined || said === '' ? [] : [`${t.turn}=${said}`];
+          })
+          .join('; ');
+      return [
+        ...schema.dimensions.map((d) => byTurn((t) => ratingOf(t.ratings, d.key))),
+        ...(schema.tags.length > 0 ? [byTurn((t) => t.tags?.join('|'))] : []),
+        ...(schema.rewrite
+          ? [
+              turns
+                .filter((t) => t.rewrite)
+                .map((t) => t.turn)
+                .join('; '),
+            ]
+          : []),
+        ...(schema.markWrongTurn
+          ? [wrongTurn === undefined ? '' : wrongTurn === null ? 'none' : wrongTurn]
+          : []),
+        ...schema.overall.map((d) => ratingOf(overall, d.key) ?? ''),
+      ];
+    }
   }
 }
 
@@ -203,7 +254,7 @@ function answerCells(
  * for reading. `answer` and `data` at the end hold the whole answer and the
  * whole task as JSON, which is what makes the file importable again.
  */
-export function csvHeader(schema: TaskSchema): string[] {
+export function csvHeader(schema: TaskSchema, versions = false): string[] {
   return [
     'task_id',
     'external_id',
@@ -217,11 +268,12 @@ export function csvHeader(schema: TaskSchema): string[] {
     'answer',
     'data',
     'task_status',
+    ...(versions ? ['claimed_under_version', 'handed_in_under_version'] : []),
   ];
 }
 
 /** The rows of one task: one per accepted annotation, then the consensus if there is one. */
-export function csvRows(schema: TaskSchema, task: ExportTask): CsvCell[][] {
+export function csvRows(schema: TaskSchema, task: ExportTask, versions = false): CsvCell[][] {
   const data = JSON.stringify(task.data);
   const rows: CsvCell[][] = task.annotations.map((a) => [
     task.id,
@@ -236,6 +288,7 @@ export function csvRows(schema: TaskSchema, task: ExportTask): CsvCell[][] {
     JSON.stringify(a.answer),
     data,
     task.status.toLowerCase(),
+    ...(versions ? [a.versions?.claimed ?? null, a.versions?.handedIn ?? null] : []),
   ]);
   if (task.consensus) {
     rows.push([
@@ -251,23 +304,25 @@ export function csvRows(schema: TaskSchema, task: ExportTask): CsvCell[][] {
       JSON.stringify(task.consensus),
       data,
       task.status.toLowerCase(),
+      // a merged answer was made under no version
+      ...(versions ? [null, null] : []),
     ]);
   }
   return rows;
 }
 
 /** One row per accepted annotation; consensus rows use "consensus" as the annotator. */
-export function toCsvExport(schema: TaskSchema, tasks: ExportTask[]): string {
+export function toCsvExport(schema: TaskSchema, tasks: ExportTask[], versions = false): string {
   return (
-    toCsvLine(csvHeader(schema)) +
-    tasks.flatMap((task) => csvRows(schema, task).map((row) => toCsvLine(row))).join('')
+    toCsvLine(csvHeader(schema, versions)) +
+    tasks.flatMap((task) => csvRows(schema, task, versions).map((row) => toCsvLine(row))).join('')
   );
 }
 
-async function* writeCsv({ schema }: ExportContext, tasks: AsyncIterable<ExportTask>) {
-  yield toCsvLine(csvHeader(schema));
+async function* writeCsv({ schema, versions }: ExportContext, tasks: AsyncIterable<ExportTask>) {
+  yield toCsvLine(csvHeader(schema, versions));
   for await (const task of tasks) {
-    yield csvRows(schema, task)
+    yield csvRows(schema, task, versions)
       .map((row) => toCsvLine(row))
       .join('');
   }

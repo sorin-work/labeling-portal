@@ -2,6 +2,7 @@ import { Form, Link, redirect } from 'react-router';
 
 import { FlaggedByCheck } from '~/components/llm-check-panel';
 import { QueueFilters } from '~/components/review/queue-strip';
+import { StageOverview } from '~/components/review/stage-overview';
 import { Alert, Badge, Button, EmptyState } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { taskPreview } from '~/domain/preview';
@@ -23,7 +24,8 @@ import { formatDateTime } from '~/lib/format';
 import { can } from '~/lib/permissions';
 import { flaggedForSpotCheck } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
-import { queueFacets } from '~/models/review-view.server';
+import { stageCounts } from '~/models/review-stages.server';
+import { cameBack, queueFacets } from '~/models/review-view.server';
 import {
   countPendingReviews,
   listPendingReviews,
@@ -44,8 +46,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const now = new Date();
 
   const filter = readReviewFilter(url.searchParams);
+  // what waits where; null for a project without review stages
+  const stages = await stageCounts(project, current.user.id);
+  const stageNames = new Map(stages?.map((s) => [s.key, s.name]));
   const [facets, total] = await Promise.all([
-    queueFacets(project.id, filter),
+    queueFacets(project.id, filter, stages),
     countPendingReviews(project.id, filter),
   ]);
   const page = paginate(total, readPage(url));
@@ -63,6 +68,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     page,
     filter,
     facets,
+    ...(stages ? { stages } : {}),
+    projectId: project.id,
     pending: pending.map((a) => {
       const hold = activeHold(a, current.user.id, now);
       return {
@@ -74,7 +81,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         submittedAt: a.submittedAt,
         activeSeconds: a.activeSeconds,
         // it was reviewed before and came back
-        revised: a._count.reviews > 0,
+        revised: stages ? cameBack(a).revised : a._count.reviews > 0,
+        // where it waits, and whether the stage after sent it back there
+        ...(stages
+          ? {
+              stage: stageNames.get(a.reviewStage ?? '') ?? stages[0].name,
+              returned: cameBack(a).returned,
+            }
+          : {}),
         why: SAMPLE_FILTERS[sampleFilterOf(a.reviewSample)],
         externalId: a.task.externalId,
         preview: taskPreview(schema, a.task.data, 70),
@@ -119,7 +133,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectReview({ loaderData }: Route.ComponentProps) {
-  const { pending, done, filter, facets, page, canRelease, flagged } = loaderData;
+  const { pending, done, filter, facets, page, canRelease, flagged, stages } = loaderData;
   const filtered = isFiltered(filter);
   // worth a column only where work waits for different reasons
   const showWhy = facets.samples.length > 1;
@@ -139,7 +153,21 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
           )}
         </Alert>
       )}
-      <QueueFilters facets={facets} filter={filter} />
+      {stages && (
+        <StageOverview
+          stages={stages}
+          filter={filter}
+          canManage={canRelease}
+          queueHref={`/projects/${loaderData.projectId}/review`}
+          settingsHref={`/projects/${loaderData.projectId}/settings#review-stages`}
+        />
+      )}
+      {/* the stages above filter too, and stay on when one of these changes */}
+      <QueueFilters
+        facets={stages ? { ...facets, stages: undefined } : facets}
+        filter={filter}
+        keep={filter.stage ? { stage: filter.stage } : {}}
+      />
       {pending.length === 0 ? (
         <EmptyState title="Nothing to review">
           {filtered
@@ -166,6 +194,7 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
                 <tr>
                   <th className="w-2/5 px-4 py-2">Task</th>
                   <th className="px-4 py-2">Annotator</th>
+                  {stages && <th className="px-4 py-2">Stage</th>}
                   {showWhy && <th className="px-4 py-2">Why it is here</th>}
                   <th className="px-4 py-2">Time</th>
                   <th className="px-4 py-2">Submitted</th>
@@ -185,6 +214,11 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
                             {item.externalId}
                           </span>
                         )}
+                        {item.returned && (
+                          <span className="mr-2">
+                            <Badge tone="amber">Returned</Badge>
+                          </span>
+                        )}
                         {item.revised && (
                           <span className="mr-2">
                             <Badge tone="amber">Revised</Badge>
@@ -194,6 +228,7 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
                       </Link>
                     </td>
                     <td className="px-4 py-2">{item.annotator}</td>
+                    {stages && <td className="px-4 py-2 text-slate-600">{item.stage}</td>}
                     {showWhy && <td className="px-4 py-2 text-slate-500">{item.why}</td>}
                     <td className="px-4 py-2 text-slate-500">
                       {formatDuration(item.activeSeconds)}

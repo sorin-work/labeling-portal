@@ -33,7 +33,20 @@ export function cookieSecure(): boolean {
  * loopback, private or link-local address or a local name is refused.
  */
 export function internalImageHosts(): string[] {
-  return (process.env.INTERNAL_IMAGE_HOSTS ?? '')
+  return hostList(process.env.INTERNAL_IMAGE_HOSTS);
+}
+
+/**
+ * Hosts that webhooks may reach although they are inside the network, and
+ * without https, from `WEBHOOK_INTERNAL_HOSTS` (comma separated, without a
+ * port). Empty by default: this server then only sends to public addresses.
+ */
+export function webhookInternalHosts(): string[] {
+  return hostList(process.env.WEBHOOK_INTERNAL_HOSTS);
+}
+
+function hostList(value: string | undefined): string[] {
+  return (value ?? '')
     .split(',')
     .map((host) =>
       host
@@ -43,6 +56,17 @@ export function internalImageHosts(): string[] {
         .replace(/\.$/, ''),
     )
     .filter(Boolean);
+}
+
+/**
+ * Where people reach this portal (`PUBLIC_URL`, for example
+ * `https://labels.example.com`), for links in what is sent out. A job has no
+ * request to read it from. Without it, or with something that is no web
+ * address, links are paths.
+ */
+export function publicUrl(): string {
+  const value = process.env.PUBLIC_URL?.trim() ?? '';
+  return /^https?:\/\/[^\s]+$/i.test(value) ? value.replace(/\/+$/, '') : '';
 }
 
 const DEV_TOTP_KEY = 'dev-only-totp-key-change-me-0123456789';

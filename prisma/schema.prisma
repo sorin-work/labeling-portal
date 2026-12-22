@@ -14,6 +14,7 @@ enum TaskKind {
   PAIRWISE
   BBOX
   FORM
+  CONVERSATION
 }
 
 enum ProjectStatus {
@@ -57,6 +58,8 @@ enum ReviewDecision {
   APPROVE
   SEND_BACK
   FIX
+  /// a later review stage sent the work back to the stage before it
+  RETURN
 }
 
 /// How sampling treated a submission in a project that reviews only a share.
@@ -65,6 +68,8 @@ enum ReviewSample {
   FLAGGED
   DRAWN
   NOT_DRAWN
+  /// a manager decided that all of this person's work is reviewed (AnnotatorHold)
+  PERSON
 }
 
 /// What a manager did to a gold task.
@@ -86,6 +91,14 @@ enum DisputeStatus {
   OVERTURNED
   /// taken back by the annotator before anyone settled it
   WITHDRAWN
+}
+
+/// Who a batch is handed out to (see models/audience.server.ts).
+enum BatchAudience {
+  EVERYONE
+  /// only the teams, tags and people chosen; any one of them is enough. With
+  /// none of them left it is for nobody, never for everyone
+  CHOSEN
 }
 
 /// How the queue orders the tasks of a batch.
@@ -123,6 +136,24 @@ enum LlmCheckState {
   SKIPPED
   /// the answer changed before the reply was stored
   DROPPED
+}
+
+/// What came of one firing of an automation.
+enum AutomationRunState {
+  WAITING
+  DONE
+  /// a condition did not hold, so nothing was done
+  NOT_MET
+  /// an action could not do what it says; `results` and `note` say why
+  FAILED
+  /// the automation was off or had been changed when the run's turn came
+  SKIPPED
+}
+
+enum ProposalState {
+  OPEN
+  ACCEPTED
+  DECLINED
 }
 
 /// How the labeling page is laid out (see domain/work-layout.ts).
@@ -166,6 +197,8 @@ model Organization {
   apiTokens       ApiToken[]
   notifications   Notification[]
   payRuns         PayRun[]
+  templates       ProjectTemplate[]
+  teams           Team[]
 }
 
 model User {
@@ -207,6 +240,17 @@ model User {
   comments              Comment[]              @relation("CommentAuthor")
   commentsRemoved       Comment[]              @relation("CommentRemovedBy")
   layoutChoices         LayoutChoice[]
+  projectTemplates      ProjectTemplate[]
+  instructionsWritten   InstructionVersion[]
+  instructionsRead      InstructionRead[]
+  teams                 TeamMember[]
+  batchesFor            BatchPerson[]
+  suggestionRuns        LlmSuggestionRun[]     @relation("SuggestionRuns")
+  automations           Automation[]
+  proposalsAbout        AutomationProposal[]   @relation("ProposalAbout")
+  proposalsDecided      AutomationProposal[]   @relation("ProposalDecidedBy")
+  holds                 AnnotatorHold[]
+  webhooksMade          Webhook[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -274,6 +318,8 @@ model Project {
   reviewRequired           Boolean                @default(true)
   /// share of submissions that go to a reviewer while review is on
   reviewSamplePercent      Int                    @default(100)
+  /// the review stages in order (see domain/review-stages.ts); empty is one review
+  reviewStages             Json?
   /// days after a review in which the annotator may dispute it; 0 turns disputes off
   disputeWindowDays        Int                    @default(14)
   /// annotators see their score and the expected answer of a gold task once they have submitted it
@@ -305,6 +351,11 @@ model Project {
   workLayout               WorkLayout             @default(STANDARD)
   /// the project's layout holds for everyone; own choices do not count here
   workLayoutLocked         Boolean                @default(false)
+  /// what reviewers and auditors can pick as wrong, removed ones included
+  /// (domain/error-categories.ts); empty: the standard list
+  errorCategories          Json?
+  /// work that is sent back or fixed needs at least one of them
+  errorCategoryRequired    Boolean                @default(false)
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
   org                      Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -321,11 +372,78 @@ model Project {
   llmResults               LlmCheckResult[]
   llmTrials                LlmTrial[]
   llmUsage                 LlmUsageDay[]
+  llmSuggester             LlmSuggester?
+  llmSuggestionRuns        LlmSuggestionRun[]
   qualityAudits            QualityAudit[]
   taskViews                TaskView[]
   commentThreads           CommentThread[]
+  instructionVersions      InstructionVersion[]
+  automations              Automation[]
+  automationProposals      AutomationProposal[]
+  annotatorHolds           AnnotatorHold[]
+  webhooks                 Webhook[]
 
   @@index([orgId])
+}
+
+/// A project's setup saved for the next project of its kind: everything
+/// `PROJECT_PARTS` in app/domain/project-setup.ts calls setup, and no people,
+/// tasks or dates. The templates that come with the app are code, not rows.
+model ProjectTemplate {
+  id          String        @id @default(cuid())
+  orgId       String
+  name        String
+  description String        @default("")
+  /// the kind of the schema in `setup`, so that a list need not read it
+  kind        TaskKind
+  setup       Json
+  /// what the project paid; empty for an imported template. In columns of
+  /// their own: a template file is written from `setup` and never holds them
+  payMode     PayMode?
+  rateCents   Int?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  org         Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy   User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, name])
+  @@index([createdById])
+}
+
+/// The instructions of a project as they were from one save to the next. The
+/// newest one is also `Project.instructions`. Never changed, but for `mustConfirm`.
+model InstructionVersion {
+  id          String            @id @default(cuid())
+  projectId   String
+  /// 1 for the first, then up by one per project
+  number      Int
+  text        String
+  /// what the manager says has changed, in one line; may be empty
+  note        String            @default("")
+  /// annotators get no new task before they have confirmed this version or a later one
+  mustConfirm Boolean           @default(false)
+  /// empty for the version every project was given when versions came
+  createdById String?
+  createdAt   DateTime          @default(now())
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  reads       InstructionRead[]
+
+  @@unique([projectId, number])
+}
+
+/// Someone pressed "I have read this" on a version of the instructions.
+model InstructionRead {
+  id        String             @id @default(cuid())
+  versionId String
+  userId    String
+  readAt    DateTime           @default(now())
+  version   InstructionVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, userId])
+  @@index([userId])
 }
 
 /// The key of the hashes that decide gold timing and the shuffled order of a
@@ -342,6 +460,9 @@ model ProjectMember {
   userId      String
   createdAt   DateTime  @default(now())
   qualifiedAt DateTime?
+  /// what a manager notes about the person in this project ("french", "medical"),
+  /// in lower case, sorted; batches can be for a tag
+  tags        String[]  @default([])
   project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -366,12 +487,65 @@ model Batch {
   prelabelState  String?
   /// what the last run did, in one sentence for the batch page
   prelabelNote   String?
+  /// who gets its tasks: everyone on the project, or only the teams, tags and people below
+  audience       BatchAudience @default(EVERYONE)
+  audienceTags   String[]     @default([])
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
+  teams          BatchTeam[]
+  people         BatchPerson[]
+  suggestionRuns LlmSuggestionRun[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId])
+}
+
+/// People of an organisation who are given work together. Being in a team lets
+/// nobody into a project: they have to be on it as well.
+model Team {
+  id        String       @id @default(cuid())
+  orgId     String
+  name      String
+  createdAt DateTime     @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  members   TeamMember[]
+  batches   BatchTeam[]
+
+  @@unique([orgId, name])
+}
+
+model TeamMember {
+  teamId    String
+  userId    String
+  createdAt DateTime @default(now())
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+/// A team a batch is for.
+model BatchTeam {
+  batchId String
+  teamId  String
+  batch   Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  team    Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, teamId])
+  @@index([teamId])
+}
+
+/// A person a batch is for, by name.
+model BatchPerson {
+  batchId String
+  userId  String
+  batch   Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, userId])
+  @@index([userId])
 }
 
 /// A token for the JSON API under /api/v1. Only the SHA-256 of the token is
@@ -415,8 +589,11 @@ model Task {
   /// a suggested answer, never an annotation: from the import file (`_prediction`)
   /// or the project's rule; checked against the schema when it is stored
   suggestion      Json?
-  /// where it came from: "file", or the name of the rule
+  /// where it came from: "file", the name of the rule, or "llm"
   suggestionSource String?
+  /// set by a run of the language model (source "llm"): true, the task was drawn to get no
+  /// suggestion on purpose; false, the model was asked. Empty: no run has dealt with it
+  suggestionHeldOut Boolean?
   /// set when a manager retired this gold task: not handed out any more, its scores do not count
   goldRetiredAt   DateTime?
   /// the completed task this gold task was copied from
@@ -443,6 +620,7 @@ model Task {
   goldRevisions   GoldRevision[]
   assignments     Assignment[]
   commentThreads  CommentThread[]
+  suggestionResults LlmSuggestionResult[]
 
   @@index([projectId, status, position])
   @@index([projectId, position])
@@ -526,6 +704,8 @@ model Assignment {
   /// with a suggestion: true when the submitted answer is the suggestion unchanged
   suggestionUnchanged Boolean?
   reviewStatus   ReviewStatus?
+  /// with review stages: the key of the one it waits in or was sent back from
+  reviewStage    String?
   reviewedAt     DateTime?
   /// decided once at submission when the project reviews a share; empty otherwise
   reviewSample   ReviewSample?
@@ -538,6 +718,11 @@ model Assignment {
   takenBackAt    DateTime?
   /// the review status it had then (PENDING or NOT_REQUIRED), which a resubmission returns to
   takenBackFrom  ReviewStatus?
+  /// the version of the instructions when the task was claimed, and the one when the
+  /// answer was last handed in. The same number twice: made under that version. Two
+  /// numbers: they changed in between. Empty on work from before versions were kept.
+  instructionsAtClaim Int?
+  instructionsAtHandIn Int?
   /// the warnings of rule checks this answer was handed in over; empty for none
   checkWarnings  Json?
   checkFirings   CheckFiring[]
@@ -597,8 +782,13 @@ model Review {
   createdAt       DateTime       @default(now())
   /// set when a dispute overturned this decision; the row itself is kept as it was
   overturnedAt    DateTime?
+  /// what was wrong: a list of { category }, by key (domain/error-categories.ts)
+  categories      Json           @default("[]")
   /// a reviewer looked at accepted work no reviewer had seen; it records and changes nothing
   spotCheck       Boolean        @default(false)
+  /// with review stages: the one it was decided in, and its name at the time
+  stage           String?
+  stageName       String?
   dispute         Dispute?
   assignment      Assignment     @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   reviewer        User           @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
@@ -763,6 +953,87 @@ model Notification {
   project   Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+}
+
+/// Where the message of a webhook stands.
+enum WebhookState {
+  WAITING
+  DELIVERED
+  /// tried until the time was up, or a test that did not arrive
+  FAILED
+  /// never sent, or not again: the webhook was off when its turn came
+  SKIPPED
+}
+
+/// An address of the project's managers that is told about events (see
+/// domain/webhooks.ts for the events and models/webhooks.server.ts for the rest).
+model Webhook {
+  id           String           @id @default(cuid())
+  projectId    String
+  url          String
+  /// signs every request; encrypted with TOTP_KEY (lib/secret-box.server.ts), shown once
+  secret       String
+  /// names of WEBHOOK_EVENTS it is told about
+  events       String[]
+  enabled      Boolean          @default(true)
+  /// when it was turned off by itself, after a day of failures
+  gaveUpAt     DateTime?
+  /// the first failure since the last request that arrived; empty while it works
+  failingSince DateTime?
+  /// failures in a row, which the next wait is counted from
+  failures     Int              @default(0)
+  /// after a failure nothing is sent before this
+  holdUntil    DateTime?
+  createdById  String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy    User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  messages     WebhookMessage[]
+
+  @@index([projectId])
+  @@index([createdById])
+}
+
+/// One event for one webhook, written in the transaction of the event with a
+/// job that sends it. Its id goes along, so a receiver can tell a repeat.
+model WebhookMessage {
+  id            String            @id @default(cuid())
+  webhookId     String
+  event         String
+  /// the body as it is sent, the same at every attempt
+  payload       Json
+  state         WebhookState      @default(WAITING)
+  attempts      Int               @default(0)
+  createdAt     DateTime          @default(now())
+  /// the day it is tried for counts from here; "Send again" moves it
+  queuedAt      DateTime          @default(now())
+  /// when the next attempt is due, after one that failed
+  nextAttemptAt DateTime?
+  finishedAt    DateTime?
+  webhook       Webhook           @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  deliveries    WebhookDelivery[]
+
+  @@index([webhookId, createdAt])
+  @@index([webhookId, state])
+  @@index([finishedAt])
+}
+
+/// One attempt at sending a message.
+model WebhookDelivery {
+  id         String         @id @default(cuid())
+  messageId  String
+  attempt    Int
+  at         DateTime
+  ok         Boolean
+  /// the status the address answered with; empty when it did not answer
+  statusCode Int?
+  /// why it did not arrive, a key of WEBHOOK_ERRORS in domain/webhooks.ts
+  error      String?
+  ms         Int
+  message    WebhookMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, at])
 }
 
 /// Work that runs later, off the request: the loop in `lib/jobs.server.ts`
@@ -943,9 +1214,101 @@ model LlmUsageDay {
   calls        Int      @default(0)
   inputTokens  Int      @default(0)
   outputTokens Int      @default(0)
+  /// the same three for runs that suggest answers, which have a limit of their own
+  suggestCalls        Int @default(0)
+  suggestInputTokens  Int @default(0)
+  suggestOutputTokens Int @default(0)
   project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, day])
+}
+
+/// How a project has a language model suggest answers (app/models/llm-suggest.server.ts). No row: off.
+model LlmSuggester {
+  projectId      String   @id
+  enabled        Boolean  @default(false)
+  /// what the manager tells the model besides the instructions and the labels
+  guidance       String   @default("")
+  model          String
+  /// share of the tasks that get no suggestion on purpose, 0 to 50
+  holdoutPercent Int      @default(10)
+  /// requests per UTC day over all runs of the project, repeats included
+  dailyLimit     Int      @default(1000)
+  updatedAt      DateTime @updatedAt
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+enum LlmRunState {
+  RUNNING
+  /// stopped by a person or at a limit; `stopReason` says which. It can go on
+  STOPPED
+  DONE
+  /// the service or the run itself failed; `stopReason` says why. It can go on
+  FAILED
+}
+
+/// One run of the model over a batch, with the settings it started with.
+model LlmSuggestionRun {
+  id             String      @id @default(cuid())
+  projectId      String
+  batchId        String
+  state          LlmRunState @default(RUNNING)
+  /// a key of RUN_STOPS in app/domain/llm-suggest.ts
+  stopReason     String?
+  model          String
+  guidance       String
+  holdoutPercent Int
+  /// tokens in and out together: no request starts that would pass it
+  tokenLimit     Int
+  inputTokens    Int         @default(0)
+  outputTokens   Int         @default(0)
+  calls          Int         @default(0)
+  /// tasks in a row whose answer could not be used; the run stops at MAX_FRUITLESS
+  fruitless      Int         @default(0)
+  /// the number of the job that works on the run; a job with another number does nothing
+  slice          Int         @default(1)
+  /// whether that job is still to finish, so going on does not start a second one beside it
+  working        Boolean     @default(true)
+  /// when this run paused the batch; it resumes only a pause of its own
+  pausedAt       DateTime?
+  startedById    String?
+  createdAt      DateTime    @default(now())
+  finishedAt     DateTime?
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  batch          Batch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  startedBy      User?       @relation("SuggestionRuns", fields: [startedById], references: [id], onDelete: SetNull)
+  results        LlmSuggestionResult[]
+
+  @@index([batchId, createdAt])
+  @@index([projectId, createdAt])
+}
+
+enum LlmSuggestionState {
+  SUGGESTED
+  /// drawn to get none, not asked
+  HELD_OUT
+  /// the model answered and the answer did not hold; `reason` says why
+  REJECTED
+  /// there was no usable reply; `reason` says why
+  FAILED
+  /// someone was handed the task before the reply came; nothing was stored on it
+  DROPPED
+}
+
+/// What a run did with one task. One row per run and task, so no task is done twice.
+model LlmSuggestionResult {
+  runId        String
+  taskId       String
+  state        LlmSuggestionState
+  reason       String?
+  inputTokens  Int                @default(0)
+  outputTokens Int                @default(0)
+  createdAt    DateTime           @default(now())
+  run          LlmSuggestionRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  task         Task               @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([runId, taskId])
+  @@index([taskId])
 }
 
 /// A quality audit: a random sample of accepted work, measured by people who
@@ -959,6 +1322,9 @@ model QualityAudit {
   scope         Json
   /// the project's schema at the draw, so the stored answers can always be shown
   schema        Json
+  /// the project's error categories at the draw; empty on audits from before a
+  /// project had a list of its own, which read the standard one
+  categories    Json?
   /// the draw is a function of this and the pool in id order (domain/quality-audit.ts)
   seed          String
   /// how many submissions matched the scope when it was drawn
@@ -1027,4 +1393,124 @@ model QualityAuditItem {
   @@index([assignmentId])
   @@index([auditedById])
   @@index([reviewerId])
+}
+
+/// "When ..., if ..., then ..." for a project (docs/architecture.md, "Automations").
+model Automation {
+  id            String               @id @default(cuid())
+  projectId     String
+  name          String
+  /// one of TRIGGERS in app/domain/automations.ts
+  trigger       String
+  /// what the trigger needs to know: a value to drop under, a time of day
+  settings      Json                 @default("{}")
+  /// all of them must hold: [{ fact, op, value }]
+  conditions    Json                 @default("[]")
+  /// done in this order: [{ kind, ... }]
+  actions       Json
+  enabled       Boolean              @default(true)
+  /// failed runs since the last one that worked
+  failures      Int                  @default(0)
+  /// set when it turned itself off; emptied when a person turns it on again
+  turnedOffAt   DateTime?
+  turnedOffWhy  String?
+  /// from the form that made it: the same form posted again finds this one
+  requestKey    String
+  createdById   String?
+  createdByName String
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  project       Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy     User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  runs          AutomationRun[]
+  marks         AutomationMark[]
+  proposals     AutomationProposal[]
+
+  @@unique([projectId, requestKey])
+  @@index([projectId, trigger])
+  @@index([createdById])
+}
+
+/// One firing, written in the transaction of the event together with its job.
+/// The unique key is why one event never fires the same automation twice.
+model AutomationRun {
+  id           String               @id @default(cuid())
+  automationId String
+  eventKey     String
+  trigger      String
+  /// what was known about the event when it happened (`EventFacts`)
+  facts        Json
+  state        AutomationRunState   @default(WAITING)
+  /// what each action did: [{ kind, ok, text }]
+  results      Json                 @default("[]")
+  note         String?
+  createdAt    DateTime             @default(now())
+  finishedAt   DateTime?
+  automation   Automation           @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  proposals    AutomationProposal[]
+
+  @@unique([automationId, eventKey])
+  @@index([automationId, createdAt])
+}
+
+/// Who, or what, is under the value of an automation right now. It fires when
+/// a mark is made and can only fire again once the mark was taken off.
+model AutomationMark {
+  automationId String
+  /// a user's id, or "queue"
+  subject      String
+  since        DateTime   @default(now())
+  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@id([automationId, subject])
+}
+
+/// Something an automation wants to do about a person. A manager decides.
+model AutomationProposal {
+  id             String         @id @default(cuid())
+  projectId      String
+  automationId   String?
+  runId          String?
+  automationName String
+  /// one of PERSON_ACTIONS in app/domain/automations.ts
+  kind           String
+  userId         String
+  trigger        String
+  /// the numbers that led to it, as they were
+  facts          Json
+  state          ProposalState  @default(OPEN)
+  /// project, kind and person while it is open, so there is one at a time
+  openKey        String?        @unique
+  createdAt      DateTime       @default(now())
+  decidedAt      DateTime?
+  decidedById    String?
+  decidedByName  String?
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  automation     Automation?    @relation(fields: [automationId], references: [id], onDelete: SetNull)
+  run            AutomationRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  user           User           @relation("ProposalAbout", fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy      User?          @relation("ProposalDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, state])
+  @@index([automationId])
+  @@index([runId])
+  @@index([userId])
+  @@index([decidedById])
+}
+
+/// What a manager decided about one person's work in a project. Apart from
+/// ProjectMember, so taking someone off a project and adding them again does
+/// not end it, and it holds for admins, who label without being members.
+model AnnotatorHold {
+  projectId   String
+  userId      String
+  /// since when all of their work goes to a reviewer
+  reviewAllAt DateTime?
+  /// since when they are given no new tasks
+  offQueueAt  DateTime?
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
 }

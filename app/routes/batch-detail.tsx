@@ -1,18 +1,27 @@
 import type { Prisma } from '@prisma/client';
 import { data, Form, Link } from 'react-router';
 
+import { AudienceForm } from '~/components/audience-fields';
+import { LlmBatchLine } from '~/components/llm-suggest-form';
 import { Pagination } from '~/components/pagination';
 import { Alert, Badge, Button, EmptyState, Input, PageHeader } from '~/components/ui';
+import { coverageProblem, describeAudience, readAudience } from '~/domain/audience';
 import { taskPreview } from '~/domain/preview';
 import { MAX_BATCH_PRIORITY, parseBatchPriority } from '~/domain/queue-order';
 import { refSuffix } from '~/domain/reference';
-import { mainField } from '~/domain/task-schema';
+import { mainField, type TaskSchema } from '~/domain/task-schema';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { formatDate, formatDateTime, TASK_STATUS_BADGES } from '~/lib/format';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { badRequest, notFound } from '~/lib/http';
 import { paginate, readPage } from '~/lib/pagination';
+import {
+  audienceOptions,
+  audiencesOf,
+  batchCoverage,
+  setBatchAudience,
+} from '~/models/audience.server';
 import {
   batchStanding,
   deleteBatch,
@@ -22,8 +31,10 @@ import {
 import { logActivity } from '~/models/activity.server';
 import { openBatches, promoteToGold } from '~/models/gold.server';
 import { wakeJobs } from '~/lib/jobs.server';
+import { batchSuggestState } from '~/models/llm-suggest.server';
 import { continuePrelabel, resetRuleSuggestions } from '~/models/prelabel.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
+import { tasksWithText } from '~/models/task-query.server';
 
 import type { Route } from './+types/batch-detail';
 
@@ -31,6 +42,26 @@ const STATUSES = ['OPEN', 'ADJUDICATION', 'COMPLETE'] as const;
 
 export function meta({ data }: Route.MetaArgs) {
   return [{ title: `${data?.batch.name ?? 'Batch'} · Labeling Portal` }];
+}
+
+/** Finds the tasks with a text in what stands for them. */
+async function textCondition(
+  schema: TaskSchema,
+  batchId: string,
+  q: string,
+): Promise<Prisma.TaskWhereInput> {
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+    case 'form':
+      return { data: { path: [mainField(schema)], string_contains: q } };
+    // a list of turns, which Prisma cannot look into
+    case 'conversation':
+      return { id: { in: await tasksWithText(schema, batchId, q) } };
+  }
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -46,7 +77,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const status = STATUSES.find((s) => s === statusParam) ?? null;
   const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
   const schema = projectSchema(project);
-  const textField = mainField(schema);
   // a reference an annotator quoted from the work page finds the task they had
   const ref = refSuffix(q);
   const where: Prisma.TaskWhereInput = {
@@ -56,7 +86,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       ? {
           OR: [
             { externalId: { contains: q, mode: 'insensitive' } },
-            { data: { path: [textField], string_contains: q } },
+            await textCondition(schema, batch.id, q),
             ...(ref ? [{ assignments: { some: { id: { endsWith: ref } } } }] : []),
           ],
         }
@@ -84,8 +114,23 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
   });
 
+  const audience = (await audiencesOf([batch])).get(batch.id)!;
+  const coverage = (await batchCoverage({ batchId: batch.id })).get(batch.id);
+  const isTest =
+    (await prisma.task.count({ where: { batchId: batch.id, isQualification: true } })) > 0;
+
   return {
     projectId: project.id,
+    // the qualification test is for everyone who wants to work on the project
+    audience: isTest
+      ? null
+      : {
+          names: audience.names,
+          teamIds: audience.teamIds,
+          userIds: audience.userIds,
+          options: await audienceOptions(project, audience),
+        },
+    problem: coverage ? coverageProblem(coverage) : null,
     batch: {
       id: batch.id,
       name: batch.name,
@@ -97,11 +142,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       prelabelNote: batch.prelabelNote,
     },
     hasRule: project.prelabel !== null,
+    model: await batchSuggestState(project.id, batch.id),
     standing: await batchStanding(batch.id),
     status,
     q,
     page,
-    openBatches: await openBatches(project.id),
+    openBatches: await openBatches(project.id, undefined, [batch.id]),
     tasks: tasks.map((t) => ({
       id: t.id,
       position: t.position,
@@ -205,6 +251,26 @@ export async function action({ request, params }: Route.ActionArgs) {
         : `The priority is ${priority.value} already.`,
     );
   }
+  if (form.get('intent') === 'audience') {
+    const read = readAudience(form);
+    if (!read.ok) return data({ error: read.error }, { status: 400 });
+    const changed = await setBatchAudience(project, params.batchId, current.user.id, read.choice);
+    if (!changed.ok) {
+      switch (changed.error) {
+        case 'not_found':
+          throw notFound('Batch not found');
+        case 'refused':
+          return data({ error: changed.message }, { status: 400 });
+        case 'unchanged':
+          return redirectWithFlash(request, here, 'That is who the batch is for already.');
+      }
+    }
+    return redirectWithFlash(
+      request,
+      here,
+      `The batch is for ${describeAudience(changed.names)} from the next task anyone asks for. Tasks that are being worked on can be finished.`,
+    );
+  }
   if (form.get('intent') === 'pause' || form.get('intent') === 'resume') {
     const pause = form.get('intent') === 'pause';
     const changed = await setBatchPaused(project.id, params.batchId, current.user.id, pause);
@@ -295,6 +361,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
           )}
         </Form>
       )}
+      <LlmBatchLine projectId={projectId} batchId={batch.id} model={loaderData.model} />
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-slate-200">
         <Form method="post" className="flex items-center gap-2">
           <label htmlFor="priority" className="text-slate-600">
@@ -339,6 +406,12 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
           .
         </p>
       </div>
+      {loaderData.problem && (
+        <div className="mb-4">
+          <Alert>{loaderData.problem}</Alert>
+        </div>
+      )}
+      {loaderData.audience && <AudienceForm {...loaderData.audience} />}
       <div className="mb-3 flex flex-wrap items-center gap-1">
         {filters.map((f) => (
           <Link
@@ -392,6 +465,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
                     {openBatches.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.name}
+                        {b.audience ? `, for ${b.audience}` : ''}
                       </option>
                     ))}
                   </select>

@@ -1,4 +1,5 @@
 import { diffAnswers } from '~/domain/answer-diff';
+import { categoriesFor } from '~/domain/error-categories';
 import type { StripItem } from '~/models/review-view.server';
 import type { loader as reviewLoader } from '~/routes/review';
 
@@ -21,6 +22,20 @@ export const answers = {
     imageHeight: 480,
   },
   form: { values: { fits: false, wrong: ['colour'], items: 2, clear: 4 } },
+  conversation: {
+    turns: [
+      { turn: 3, ratings: { helpful: 5, correct: 4 }, tags: [] },
+      { turn: 5, ratings: { helpful: 4, correct: 4 }, tags: [] },
+      {
+        turn: 7,
+        ratings: { helpful: 2, correct: 3 },
+        tags: ['repeats itself'],
+        rewrite: 'It was sent this morning.',
+      },
+    ],
+    wrongTurn: null,
+    overall: { overall: 4 },
+  },
 } as const;
 
 /** The version of each answer that was sent back. */
@@ -31,6 +46,7 @@ const earlier = {
   pairwise: { ...answers.pairwise, preference: 'tie', rationale: 'A names a prime.' },
   bbox: { ...answers.bbox, boxes: [{ x: 15, y: 20, w: 30, h: 40, label: 'person' }] },
   form: { values: { fits: false, wrong: ['colour'], items: 3, clear: 4 } },
+  conversation: { ...answers.conversation, wrongTurn: 7 },
 } as const;
 
 export const stripItem = (id: string, more: Partial<StripItem>): StripItem => ({
@@ -66,6 +82,8 @@ export function review(kind: Kind): Data<typeof reviewLoader> {
     project: { id: 'p1', name: 'Reviews' },
     schema: KINDS[kind].schema,
     ownWork: false,
+    categories: categoriesFor(KINDS[kind].schema.kind).map(({ key, label }) => ({ key, label })),
+    categoryRequired: false,
     spotCheck: false,
     hold: { reviewer: 'Rita Reviewer', mine: true, until: new Date(at.getTime() + 15 * 60_000) },
     sampleNote: null,
@@ -130,6 +148,7 @@ export function review(kind: Kind): Data<typeof reviewLoader> {
         decision: 'SEND_BACK',
         qaScore: 2,
         feedback: 'Missed one.',
+        categories: ['Something was missed'],
         createdAt: at,
         overturned: false,
         spotCheck: false,

@@ -1,7 +1,6 @@
 import type { Ref } from 'react';
 
-import type { ErrorCategory } from '~/domain/error-categories';
-import { categoryLabel } from '~/domain/error-categories';
+import { labelsIn, type ErrorCategory } from '~/domain/error-categories';
 import { pageShortcut } from '~/domain/hotkeys';
 import {
   MAX_AUDIT_NOTE,
@@ -44,6 +43,7 @@ export function QualityAuditFields({
   categories: ErrorCategory[];
   noteRef: Ref<HTMLTextAreaElement>;
 }) {
+  const labelOf = labelsIn(categories);
   const setFinding = (index: number, change: Partial<Finding>) =>
     onChange({
       ...draft,
@@ -121,12 +121,10 @@ export function QualityAuditFields({
               >
                 <input type="hidden" name="findingCategory" value={finding.category} />
                 <div className="flex items-center gap-2 text-sm">
-                  <span className="min-w-0 flex-1 font-medium">
-                    {categoryLabel(finding.category)}
-                  </span>
+                  <span className="min-w-0 flex-1 font-medium">{labelOf(finding.category)}</span>
                   <select
                     name="findingSeverity"
-                    aria-label={`Severity of finding ${i + 1}, ${categoryLabel(finding.category)}`}
+                    aria-label={`Severity of finding ${i + 1}, ${labelOf(finding.category)}`}
                     value={finding.severity}
                     onChange={(event) =>
                       setFinding(i, { severity: event.target.value as Severity })
@@ -141,7 +139,7 @@ export function QualityAuditFields({
                   </select>
                   <button
                     type="button"
-                    aria-label={`Remove finding ${i + 1}, ${categoryLabel(finding.category)}`}
+                    aria-label={`Remove finding ${i + 1}, ${labelOf(finding.category)}`}
                     onClick={() =>
                       onChange({ ...draft, findings: draft.findings.filter((_, at) => at !== i) })
                     }
@@ -153,7 +151,7 @@ export function QualityAuditFields({
                 <input
                   type="text"
                   name="findingNote"
-                  aria-label={`Note on finding ${i + 1}, ${categoryLabel(finding.category)}`}
+                  aria-label={`Note on finding ${i + 1}, ${labelOf(finding.category)}`}
                   placeholder={
                     categories.find((c) => c.key === finding.category)?.needsNote
                       ? 'Say what is wrong'
@@ -204,10 +202,13 @@ const SEVERITY_TONES = { MINOR: 'slate', MAJOR: 'amber', CRITICAL: 'rose' } as c
 /** What was recorded, to read. */
 export function AuditRecordView({
   record,
+  labelOf,
   by,
   at,
 }: {
   record: AuditRecord;
+  /** the names of the audit's categories */
+  labelOf: (key: string) => string;
   by?: string;
   at?: Date | string | null;
 }) {
@@ -228,7 +229,7 @@ export function AuditRecordView({
         <ul className="space-y-1.5">
           {record.findings.map((f, i) => (
             <li key={i}>
-              <span className="font-medium">{categoryLabel(f.category)}</span>{' '}
+              <span className="font-medium">{labelOf(f.category)}</span>{' '}
               <Badge tone={SEVERITY_TONES[f.severity]}>{SEVERITY_LABELS[f.severity]}</Badge>
               {f.note && <p className="break-words text-slate-600">{f.note}</p>}
             </li>

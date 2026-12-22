@@ -9,7 +9,9 @@
  */
 import { z } from 'zod';
 
-import type { Answer, BboxAnswer, FormAnswer, NerAnswer } from './answers';
+import type { Answer, BboxAnswer, ConversationAnswer, FormAnswer, NerAnswer } from './answers';
+import { ratingOf, turnsOf } from './conversation';
+import type { Dimension } from './conversation-schema';
 import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
 import { readOptionalNumber } from './form-fields';
 import { imageFields, type TaskSchema } from './task-schema';
@@ -354,10 +356,50 @@ function readableAnswer(schema: TaskSchema, data: Record<string, unknown>, answe
         }),
       };
     }
+    case 'conversation': {
+      const { turns, wrongTurn, overall } = answer as ConversationAnswer;
+      const named = (dimensions: readonly Dimension[], ratings: unknown) =>
+        dimensions.flatMap(({ key, label }) => {
+          const rating = ratingOf(ratings, key);
+          return rating === undefined ? [] : [{ rated_on: label, rating }];
+        });
+      return {
+        ratings_go_from_1_to: schema.scale,
+        turns: turns.map((t) => ({
+          turn: t.turn,
+          ratings: named(schema.dimensions, t.ratings),
+          ...(t.tags ? { tags: t.tags } : {}),
+          ...(t.rewrite ? { rewritten_as: t.rewrite } : {}),
+        })),
+        ...(wrongTurn === undefined
+          ? {}
+          : { went_wrong_at: wrongTurn === null ? 'nowhere' : `turn ${wrongTurn}` }),
+        whole_conversation: named(schema.overall, overall),
+      };
+    }
     case 'text_classification':
     case 'image_classification':
     case 'pairwise':
       return answer;
+  }
+}
+
+/** The task's columns the way they are sent: the turns of a conversation carry their numbers. */
+function readableTask(schema: TaskSchema, data: Record<string, unknown>): Record<string, unknown> {
+  switch (schema.kind) {
+    case 'conversation': {
+      const read = turnsOf(schema, data);
+      if (!read.ok) return { ...data };
+      const turns = read.turns.map((turn, i) => ({ turn: i + 1, ...turn }));
+      return { ...data, [schema.turnsField]: turns };
+    }
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+    case 'form':
+      return { ...data };
   }
 }
 
@@ -374,7 +416,7 @@ export function checkContent(
   answer: Answer,
   instructions: string,
 ): Record<string, unknown> {
-  const task = { ...data };
+  const task = readableTask(schema, data);
   for (const field of imageFields(schema)) delete task[field];
   return {
     task,

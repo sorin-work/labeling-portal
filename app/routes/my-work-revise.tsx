@@ -4,10 +4,12 @@ import { data, Form, Link, redirect, useNavigation } from 'react-router';
 
 import { CommentPanel } from '~/components/comment-panel';
 import { DisputePanel } from '~/components/dispute-panel';
+import { WhatChangedLink } from '~/components/instructions/what-changed-link';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { LabelingInterface } from '~/components/labeling';
 import { HAND_IN_ANYWAY, SubmissionChecks } from '~/components/submission-checks';
+import { PickedCategories } from '~/components/review/category-picker';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
 import { Alert, Button, Card } from '~/components/ui';
 import { useActiveTime } from '~/components/use-active-time';
@@ -26,16 +28,20 @@ import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
 import { parseConfirmed } from '~/domain/checks';
 import { annotatorDisputeState, DISPUTE_REFUSALS, parseDisputeReason } from '~/domain/disputes';
 import { droppedNote, fitDraft } from '~/domain/drafts';
+import { shownCategories } from '~/domain/error-categories';
 import { describeGoldAnswer, formatGoldScore, goldFeedback } from '~/domain/gold';
 import { withoutImportId } from '~/domain/import';
 import { renderMarkdown } from '~/domain/markdown';
+import { decidingReview } from '~/domain/outcome';
 import { requireUser } from '~/lib/auth.server';
 import { userTag } from '~/lib/user-tag.server';
 import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
 import { checksForPage } from '~/models/checks.server';
-import { countResolvers, openDispute, withdrawDispute } from '~/models/disputes.server';
-import { projectSchema } from '~/models/projects.server';
+import { disputeTerms, openDispute, withdrawDispute } from '~/models/disputes.server';
+import { projectCategories } from '~/models/error-categories.server';
+import { instructionsNews } from '~/models/instructions.server';
+import { mayOpenProject, projectSchema } from '~/models/projects.server';
 import { resubmitAssignment } from '~/models/queue.server';
 import { workView } from '~/models/work-layout.server';
 
@@ -55,7 +61,6 @@ async function loadReturned(assignmentId: string, userId: string) {
         // the decision that sent it back or fixed it; a spot check is neither
         where: { spotCheck: false },
         orderBy: { createdAt: 'desc' },
-        take: 1,
         include: { dispute: { include: { resolvedBy: { select: { name: true } } } } },
       },
     },
@@ -65,7 +70,8 @@ async function loadReturned(assignmentId: string, userId: string) {
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const { user } = await requireUser(request);
+  const current = await requireUser(request);
+  const { user } = current;
   const assignment = await loadReturned(params.assignmentId, user.id);
   const schema = projectSchema(assignment.project);
   // their own gold submission, compared with the expected answer
@@ -73,22 +79,24 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   if (!gold && assignment.reviewStatus !== 'SENT_BACK' && assignment.reviewStatus !== 'FIXED') {
     throw redirect('/my-work');
   }
-  const fix = assignment.reviews.find((r) => r.decision === 'FIX');
+  // the latest one; with review stages not what one stage told another
+  const decision = decidingReview(assignment.reviewStatus, assignment.reviews) ?? null;
+  const fix = decision?.decision === 'FIX' ? decision : null;
   // changes that were under way before a reload
   const draft = fitDraft(schema, assignment.task.data, assignment.draft);
-  const decision = assignment.reviews.at(0) ?? null;
+  const terms = decision ? await disputeTerms(assignment.project, assignment, decision) : null;
   const disputes = annotatorDisputeState(
     {
       reviewStatus: assignment.reviewStatus,
       annotatorId: user.id,
-      review: decision,
+      review: decision && { ...decision, createdAt: terms?.decidedAt ?? decision.createdAt },
       windowDays: assignment.project.disputeWindowDays,
-      resolvers: decision
-        ? await countResolvers(assignment.project, [decision.reviewerId, user.id])
-        : 0,
+      resolvers: terms?.resolvers ?? 0,
+      staged: terms?.staged,
     },
     new Date(),
   );
+  const instructionsChanged = await instructionsNews(assignment.project, user.id, assignment);
   const mode = gold
     ? ('gold' as const)
     : assignment.reviewStatus === 'FIXED'
@@ -108,11 +116,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     view: await workView(assignment.project, user.id),
     instructionsHtml: renderMarkdown(assignment.project.instructions),
     // since they handed it in: the revision has to follow the new ones
-    instructionsChanged: Boolean(
-      assignment.project.instructionsUpdatedAt &&
-      assignment.submittedAt &&
-      assignment.project.instructionsUpdatedAt > assignment.submittedAt,
-    ),
+    instructionsChanged,
+    // the page that says what is new is part of the project, which may be closed to them by now
+    ...(instructionsChanged && (await mayOpenProject(current, assignment.projectId))
+      ? { whatChanged: `/projects/${assignment.projectId}/instructions?for=${assignment.id}` }
+      : {}),
     schema,
     checks: checksForPage(assignment),
     data: withoutImportId(assignment.task.data as Record<string, unknown>),
@@ -120,7 +128,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     draft: draft.answer,
     draftNote: droppedNote(schema, draft.dropped),
     draftSeconds: assignment.draftSeconds,
-    feedback: assignment.reviews[0]?.feedback ?? '',
+    feedback: decision?.feedback ?? '',
+    categories: shownCategories(decision, projectCategories(assignment.project)),
     // the annotator took it back themselves, right after handing it in
     takenBack: assignment.takenBackAt !== null && assignment.reviewStatus === 'SENT_BACK',
     ...disputes,
@@ -262,6 +271,7 @@ function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { v
             {goldCheck.expected}. Gold tasks are paid like any other task, whatever the score.
           </p>
         )}
+        <PickedCategories labels={loaderData.categories} />
         {feedback && (
           <p className="rounded-md bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">
             {feedback}
@@ -325,6 +335,7 @@ function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { v
         {feedback && (
           <div className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
             <div className="font-medium">Reviewer feedback</div>
+            <PickedCategories labels={loaderData.categories} className="mt-1" />
             <p className="mt-1 whitespace-pre-wrap">{feedback}</p>
           </div>
         )}
@@ -335,6 +346,7 @@ function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { v
           <Alert tone="info">
             <p>The instructions were updated since you handed this in. Please read them again.</p>
             <ReadInstructions instructions={instructions} />
+            {loaderData.whatChanged && <WhatChangedLink to={loaderData.whatChanged} />}
           </Alert>
         )}
         <Card className="task-card">

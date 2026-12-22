@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Form } from 'react-router';
 
 import { agreementExplained, MAX_EXTRA_ANNOTATORS } from '~/domain/adjudication';
@@ -11,6 +11,7 @@ import type { SchemaUsage } from '~/domain/schema-diff';
 import { SCHEMA_TEMPLATES } from '~/domain/task-schema';
 import type { WorkLayout } from '~/domain/work-layout';
 
+import { InstructionChangeFields } from './instructions/change-fields';
 import type { PreviewTask } from './builder/preview';
 import { TaskBuilder } from './builder/task-builder';
 import { useTaskBuilder, type TaskBuilderState } from './builder/use-task-builder';
@@ -80,6 +81,8 @@ type ProjectFormProps = {
   allowTemplates: boolean;
   /** Tasks of the project that the builder's preview can be tried on. */
   tasks?: PreviewTask[];
+  /** more of the form, shown before its button: what a template brings along */
+  extras?: ReactNode;
 };
 
 /**
@@ -108,7 +111,13 @@ export function ProjectForm({ allowTemplates, tasks, usage, ...props }: ProjectF
         </Field>
       </div>
       <TaskBuilder builder={builder} errors={errors} pickKind={allowTemplates} tasks={tasks} />
-      <ProjectSettingsFields {...props} formId={formId} builder={builder} />
+      <ProjectSettingsFields
+        {...props}
+        formId={formId}
+        builder={builder}
+        // a new project has no earlier text that people could have read
+        saved={usage ? defaults.instructions : null}
+      />
     </div>
   );
 }
@@ -117,11 +126,15 @@ function ProjectSettingsFields({
   defaults,
   errors,
   submitLabel,
+  extras,
   formId,
   builder,
-}: Pick<ProjectFormProps, 'defaults' | 'errors' | 'submitLabel'> & {
+  saved,
+}: Pick<ProjectFormProps, 'defaults' | 'errors' | 'submitLabel' | 'extras'> & {
   formId: string;
   builder: TaskBuilderState;
+  /** the instructions as they are saved; null for a new project */
+  saved: string | null;
 }) {
   const [instructions, setInstructions] = useState(defaults.instructions);
   const { checked, text } = builder;
@@ -156,6 +169,7 @@ function ProjectSettingsFields({
           </div>
         </div>
       </Field>
+      <InstructionChangeFields saved={saved} text={instructions} />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
@@ -374,6 +388,8 @@ function ProjectSettingsFields({
         locked={defaults.workLayoutLocked}
         error={errors?.workLayout}
       />
+
+      {extras}
 
       <div className="flex justify-end">
         <Button type="submit">{submitLabel}</Button>

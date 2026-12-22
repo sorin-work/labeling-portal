@@ -10,6 +10,7 @@ import { countOpenThreads } from '~/models/comments.server';
 import { countOpenDisputes } from '~/models/disputes.server';
 import { requireProject } from '~/models/projects.server';
 import { qualityAuditTab } from '~/models/quality-audits.server';
+import { stageAccess, stageCounts } from '~/models/review-stages.server';
 import { countPendingReviews } from '~/models/reviews.server';
 
 import type { Route } from './+types/project-layout';
@@ -18,12 +19,24 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId);
   const role = current.membership.role;
-  const pendingReviews = can(role, 'review') ? await countPendingReviews(project.id) : 0;
+  // with review stages: what waits for this reviewer, and where everything is
+  const stages = can(role, 'review') ? await stageCounts(project, current.user.id) : null;
+  const pendingReviews = !can(role, 'review')
+    ? 0
+    : stages
+      ? await countPendingReviews(
+          project.id,
+          {},
+          current.user.id,
+          await stageAccess(project.id, current.user.id),
+        )
+      : await countPendingReviews(project.id);
   const openDisputes = can(role, 'review') ? await countOpenDisputes(project.id) : 0;
   const adjudication = can(role, 'review') ? await countAdjudication(project.id) : 0;
   const openThreads = can(role, 'review') ? await countOpenThreads(current, project) : 0;
   return {
     pendingReviews,
+    ...(stages ? { reviewStages: stages.map(({ name, waiting }) => ({ name, waiting })) } : {}),
     openDisputes,
     openThreads,
     adjudication,
@@ -51,7 +64,14 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
   const tabs = [
     { to: base, label: 'Overview', show: true },
     { to: `${base}/progress`, label: 'Progress', show: can.quality },
-    { to: `${base}/review`, label: 'Review', show: can.review, count: loaderData.pendingReviews },
+    {
+      to: `${base}/review`,
+      label: 'Review',
+      show: can.review,
+      count: loaderData.pendingReviews,
+      // where the work is, stage by stage
+      title: loaderData.reviewStages?.map((s) => `${s.name}: ${s.waiting} waiting`).join(', '),
+    },
     {
       to: `${base}/disputes`,
       label: 'Disputes',
@@ -116,6 +136,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
               key={tab.to}
               to={tab.to}
               end={tab.to === base}
+              title={'title' in tab ? tab.title : undefined}
               className={({ isActive }) =>
                 cx(
                   '-mb-px shrink-0 border-b-2 px-2 py-2 text-sm font-medium whitespace-nowrap',

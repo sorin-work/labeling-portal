@@ -7,6 +7,7 @@
 import { PrismaClient, type Prisma, type Role, type TaskKind } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+import { seedInstructionVersions } from './seed-instructions';
 import { seedLayouts } from './seed-layouts';
 import {
   seedBoxActivity,
@@ -15,14 +16,23 @@ import {
   seedSentimentActivity,
 } from './seed-activity';
 import { seedReviewRounds } from './seed-review';
+import { seedAutomations } from './seed-automations';
 import { seedChecks } from './seed-checks';
 import { seedLlmCheck } from './seed-llm-check';
+import { seedLlmSuggest } from './seed-llm-suggest';
 import { seedProgressProject } from './seed-progress';
 import { seedQualityAudits } from './seed-quality-audits';
 import { seedComments } from './seed-comments';
+import { seedErrorCategories } from './seed-error-categories';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
 
+import {
+  CHAT_INSTRUCTIONS,
+  CHAT_SCHEMA,
+  chatRows,
+  seedConversationActivity,
+} from './seed-conversation';
 import { seedFormActivity, SUPPORT_FORM, SUPPORT_INSTRUCTIONS, supportRows } from './seed-form';
 import {
   INSTRUCTIONS,
@@ -33,7 +43,10 @@ import {
   sceneRows,
   streetRows,
 } from './seed-data';
+import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
+import { seedTeams } from './seed-teams';
+import { seedTemplates } from './seed-templates';
 
 const prisma = new PrismaClient();
 
@@ -198,6 +211,18 @@ async function main() {
       rateCents: 14,
       rows: supportRows,
     },
+    {
+      name: 'Assistant conversations',
+      description: 'Rate every answer of a support assistant, and say where a chat went wrong.',
+      instructions: CHAT_INSTRUCTIONS,
+      kind: 'CONVERSATION',
+      schema: CHAT_SCHEMA,
+      overlap: 2,
+      timeLimitMinutes: 45,
+      payMode: 'PER_TASK',
+      rateCents: 60,
+      rows: chatRows,
+    },
   ];
 
   for (const spec of projects) {
@@ -259,16 +284,20 @@ async function main() {
     if (spec.kind === 'TEXT_CLASSIFICATION') await seedSentimentActivity(prisma, project.id, ids);
     if (spec.kind === 'TEXT_CLASSIFICATION') {
       await seedLlmCheck(prisma, project.id);
+      await seedLlmSuggest(prisma, project.id);
       const [admin, manager, reviewer] = users;
       await seedQualityAudits(prisma, project.id, { admin, manager, reviewer });
       await seedTaskViews(prisma, project.id, manager.id);
+      await seedAutomations(prisma, project.id, manager);
     }
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'PAIRWISE') await seedChecks(prisma, project.id);
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);
     if (spec.kind === 'FORM') await seedFormActivity(prisma, project.id, ids);
+    if (spec.kind === 'CONVERSATION') await seedConversationActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
     await seedReviewRounds(prisma, project.id, spec.kind, ids);
+    await seedErrorCategories(prisma, project.id, spec.kind);
     await seedComments(prisma, project.id, {
       ...ids,
       manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
@@ -280,9 +309,26 @@ async function main() {
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
   await seedLayouts(prisma, org.id);
+  await seedTemplates(
+    prisma,
+    org.id,
+    users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
+  );
+  await seedInstructionVersions(prisma, org.id, {
+    manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedTeams(prisma, org.id, {
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedStages(prisma, org.id, {
+    manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
 
   console.log(
-    `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 1} projects (password: ${DEMO_PASSWORD})`,
+    `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 2} projects (password: ${DEMO_PASSWORD})`,
   );
 }
 

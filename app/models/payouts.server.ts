@@ -1,7 +1,9 @@
-import type { Prisma, PrismaClient, ReviewStatus } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { computePayouts, type PaidWork } from '~/domain/payouts';
 import { prisma } from '~/lib/db.server';
+
+import { SENT_BACK, UNDECIDED, WAITING } from './review-state.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -97,8 +99,7 @@ export async function payoutReport(
     db.assignment.count({
       where: {
         ...scope,
-        status: 'SUBMITTED',
-        reviewStatus: { in: ['PENDING', 'SENT_BACK'] },
+        ...UNDECIDED,
         submittedAt: bounds(range),
       },
     }),
@@ -126,15 +127,15 @@ function ownBlocks(work: PaidWork[]) {
  */
 export async function earningsReport(orgId: string, userId: string, range: PayoutRange) {
   const scope: Prisma.AssignmentWhereInput = { project: { orgId }, userId };
-  const notPayable = (reviewStatus: ReviewStatus) =>
+  const notPayable = (state: typeof WAITING | typeof SENT_BACK) =>
     prisma.assignment.findMany({
-      where: { ...scope, status: 'SUBMITTED', reviewStatus },
+      where: { ...scope, ...state },
       select: WORK_SELECT,
     });
   const [payable, waiting, sentBack] = await Promise.all([
     payableWork(prisma, scope, range),
-    notPayable('PENDING'),
-    notPayable('SENT_BACK'),
+    notPayable(WAITING),
+    notPayable(SENT_BACK),
   ]);
   return {
     payable: ownBlocks(payable),
@@ -208,11 +209,10 @@ export async function projectCost(projectId: string, db: Db = prisma) {
         count: row._count._all,
       })),
     ).totalCents;
-  const notPayable = (reviewStatus: ReviewStatus) => blocks({ status: 'SUBMITTED', reviewStatus });
   const [payable, waiting, sentBack] = await Promise.all([
     blocks({ ...PAYABLE, payableAt: { not: null } }),
-    notPayable('PENDING'),
-    notPayable('SENT_BACK'),
+    blocks(WAITING),
+    blocks(SENT_BACK),
   ]);
   return {
     soFarCents: priced(payable),

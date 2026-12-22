@@ -2,14 +2,22 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { BarChart } from '~/components/bar-chart';
+import { CategoryCounts } from '~/components/category-counts';
 import { CheckCounts } from '~/components/check-counts';
+import { QualityByVersion } from '~/components/instructions/quality-by-version';
 import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { describeKappa } from '~/domain/agreement';
+import { categoryTable } from '~/domain/error-categories';
+import { SuggestionComparison } from '~/components/suggestion-comparison';
+import { LLM_SOURCE } from '~/domain/llm-suggest';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { checkCounts } from '~/models/checks.server';
+import { categoryCounts, projectCategories } from '~/models/error-categories.server';
 import { lowestGoldTasks } from '~/models/gold.server';
+import { qualityByVersion } from '~/models/instructions.server';
+import { suggestionGroups } from '~/models/llm-suggest.server';
 import { requireProject } from '~/models/projects.server';
 import { suggestionQuality } from '~/models/prelabel.server';
 import { dailyThroughput, projectQuality } from '~/models/quality.server';
@@ -23,14 +31,28 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions, checks] = await Promise.all([
-    projectQuality(project),
-    dailyThroughput(project.id),
-    lowestGoldTasks(project),
-    suggestionQuality(project),
-    checkCounts(project),
-  ]);
-  return { ...quality, daily, lowestGold, suggestions, checks, projectId: project.id };
+  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }, byVersion, groups] =
+    await Promise.all([
+      projectQuality(project),
+      dailyThroughput(project.id),
+      lowestGoldTasks(project),
+      suggestionQuality(project),
+      checkCounts(project),
+      categoryCounts(project.id),
+      qualityByVersion(project.id),
+      suggestionGroups(project.id),
+    ]);
+  return {
+    ...quality,
+    daily,
+    lowestGold,
+    suggestions,
+    checks,
+    groups,
+    wrong: { ...found, table: categoryTable(counts, projectCategories(project), new Date()) },
+    projectId: project.id,
+    ...(byVersion.length > 0 ? { byVersion } : {}),
+  };
 }
 
 function pct(value: number | null): string {
@@ -98,20 +120,16 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
             label="Fleiss' kappa"
             value={agreement.fleiss === null ? '–' : agreement.fleiss.toFixed(2)}
             hint={
-              agreement.form?.mainQuestion
-                ? `${describeKappa(agreement.fleiss)}, on “${agreement.form.mainQuestion}”`
+              agreement.words.about
+                ? `${describeKappa(agreement.fleiss)}, on ${agreement.words.about}`
                 : describeKappa(agreement.fleiss)
             }
           />
         ) : (
           <Stat
-            label={agreement.form ? 'Mean task agreement' : 'Mean task agreement (F1)'}
+            label={agreement.words.mean}
             value={pct(agreement.meanTaskAgreement)}
-            hint={
-              agreement.form
-                ? 'Across completed tasks. A form with a main question gets kappa too'
-                : 'Across completed tasks'
-            }
+            hint={agreement.words.meanHint}
           />
         )}
         <Stat
@@ -232,6 +250,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
         </div>
       </section>
 
+      <CategoryCounts {...loaderData.wrong} projectId={projectId} />
+
       {lowestGold.length > 0 && (
         <section>
           <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-slate-500">
@@ -305,6 +325,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
         </section>
       )}
 
+      <QualityByVersion rows={loaderData.byVersion} />
+
       <CheckCounts counts={checks} />
 
       {suggestions.tasks > 0 && (
@@ -331,7 +353,9 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
                 <li key={g.source}>
                   {g.source === 'file'
                     ? 'Suggestions from the import file'
-                    : `The ${g.source} rule`}{' '}
+                    : g.source === LLM_SOURCE
+                      ? 'What the language model suggested'
+                      : `The ${g.source} rule`}{' '}
                   scores <span className="font-medium">{pct(g.score)}</span> against the gold
                   answers on {g.tasks} gold task{g.tasks === 1 ? '' : 's'}.
                 </li>
@@ -368,6 +392,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           )}
         </section>
       )}
+
+      {loaderData.groups && <SuggestionComparison {...loaderData.groups} />}
     </div>
   );
 }

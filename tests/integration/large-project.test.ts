@@ -18,6 +18,7 @@ import { payoutReport } from '~/models/payouts.server';
 import { openDispute, resolveDispute } from '~/models/disputes.server';
 import { recordReview } from '~/models/reviews.server';
 import { taskPage, taskPageSql, taskWhere } from '~/models/task-query.server';
+import { boardSql, taskBoard } from '~/models/task-stage.server';
 import { readTaskView } from '~/domain/task-filters';
 
 import {
@@ -282,6 +283,30 @@ describe('a project with 20,000 tasks', () => {
     });
   });
 
+  it('passes over batches for other people as a whole, not task by task', async () => {
+    const mine = `${fx.project.id}-b10`;
+    await prisma.batch.updateMany({
+      where: { projectId: fx.project.id, id: { not: mine } },
+      data: { audience: 'CHOSEN' },
+    });
+    const secret = await prisma.$transaction((tx) => queueSecretFor(tx, fx.project.id));
+    const userId = fx.users[1];
+    const all = await plan(nextTaskSql({ project: fx.project, userId, now: new Date(), secret }));
+    // 18,000 tasks are in the nine others; only the batch that is left is looked into
+    expect(rowsRead(all, 'Task')).toBeLessThan(2_100);
+    const claim = await claimNextTask(fx.project, userId);
+    expect(claim.ok).toBe(true);
+    const task = await prisma.task.findUniqueOrThrow({
+      where: { id: claim.ok ? claim.assignment.taskId : '' },
+    });
+    expect(task.batchId).toBe(mine);
+    if (claim.ok) await releaseAssignment(claim.assignment.id, userId);
+    await prisma.batch.updateMany({
+      where: { projectId: fx.project.id },
+      data: { audience: 'EVERYONE' },
+    });
+  });
+
   it('takes apart each different answer once when it counts what the schema uses', async () => {
     const all = await plan(schemaUsageSql(fx.project.id));
     const unnested = all
@@ -354,5 +379,26 @@ describe('a project with 20,000 tasks', () => {
       const all = await plan(taskPageSql(where, sort, { after }, 50));
       expect(rowsRead(all, 'Task')).toBeLessThan(200);
     }
+  });
+
+  it('counts the board in one statement that reads the answers of open tasks only', async () => {
+    const where = (query: string) =>
+      taskWhere(fx.project, readTaskView(new URLSearchParams(query)).filter);
+    const all = await plan(boardSql(fx.project, where(''), 5, new Date()));
+    expect(rowsRead(all, 'Task')).toBeLessThanOrEqual(20_000);
+    // 37,000 answers and skips, of which about 20,000 are on open tasks (gold is always open)
+    expect(rowsRead(all, 'Assignment')).toBeLessThan(22_000);
+
+    const board = await taskBoard(fx.project, where(''), 5);
+    expect(board.columns.map((c) => c.count)).toEqual([1_960, 0, 7_840, 0, 0, 9_800]);
+    expect(board.unstaged).toBe(400);
+    expect(board.columns.map((c) => c.first.length)).toEqual([5, 0, 5, 0, 0, 5]);
+
+    // the table behind "Show all" may look at every open task (how many it
+    // needs for a page is a guess of the planner), but never at the finished half
+    const sort = { key: 'position' as const, desc: false };
+    const page = await plan(taskPageSql(where('stage=in_review'), sort, {}, 50));
+    expect(rowsRead(page, 'Task')).toBeLessThanOrEqual(20_000 - 9_800);
+    expect(rowsRead(page, 'Assignment')).toBeLessThan(22_000);
   });
 });

@@ -45,6 +45,14 @@ body {
   overflow-y: auto;
 }
 
+/* A chat scrolls in an area of its own, so that the ratings of a turn stay
+   where they are. On a split page the whole left side does that already. */
+.conversation {
+  max-height: max(45vh, 16rem);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 /* The score table of a comparison needs three columns. Where the answer is
    narrow (a phone, a split page at 1024 px) a dimension gets a line of its
    own over its two groups of scores. */
@@ -192,7 +200,22 @@ body:has(.work-view:is([data-layout='SPLIT'], [data-layout='WIDE'])) .page-width
   .work-view[data-layout='SPLIT'] .task-response {
     max-height: none;
   }
+  .work-view[data-layout='SPLIT'] .conversation {
+    max-height: none;
+    overflow-y: visible;
+  }
   .work-view[data-layout='SPLIT'] .task-picture {
     max-height: calc(64vh - 2rem);
+  }
+}
+
+/*
+ * What is only for screen readers is positioned, and without this it hangs on
+ * the page instead of the table it is in: the page then scrolls sideways on a
+ * phone, although the table scrolls by itself.
+ */
+@layer base {
+  .overflow-x-auto {
+    position: relative;
   }
 }

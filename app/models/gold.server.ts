@@ -3,9 +3,11 @@ import { createHash } from 'node:crypto';
 import { Prisma, type Project } from '@prisma/client';
 
 import type { Answer } from '~/domain/answers';
+import { describeAudience } from '~/domain/audience';
 import {
   describeGoldAnswer,
   goldImpact,
+  goldFromConsensus,
   parseGold,
   rescore,
   sameAnswer,
@@ -13,11 +15,14 @@ import {
   type GoldImpact,
   type ScoreChange,
 } from '~/domain/gold';
+import { LLM_SOURCE } from '~/domain/llm-suggest';
 import { taskPreview } from '~/domain/preview';
 import { parseTaskSchema } from '~/domain/task-schema';
 import { prisma, retryOnLockConflict } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
+import { audiencesOf } from './audience.server';
+import { goldScoresChanged } from './automation-events.server';
 import { notify } from './notifications.server';
 import { projectSchema } from './projects.server';
 
@@ -185,6 +190,17 @@ export async function setGoldRetired(
       detail: { taskId, position: changed[0].position, reason: input.reason },
       createdAt: now,
     });
+    // its scores stopped or started to count for everyone who answered it
+    const scored = await tx.assignment.findMany({
+      where: { taskId, status: 'SUBMITTED', goldScore: { not: null } },
+      select: { userId: true },
+    });
+    await goldScoresChanged(
+      tx,
+      project.id,
+      scored.map((s) => s.userId),
+      now,
+    );
     return { ok: true };
   });
 }
@@ -364,6 +380,12 @@ export async function applyRescore(
           actorId,
         );
       }
+      await goldScoresChanged(
+        tx,
+        project.id,
+        plan.changes.map((change) => change.userId),
+        now,
+      );
     }
     return { ok: true, plan };
   });
@@ -406,12 +428,32 @@ const openRegular = { status: 'OPEN', isGold: false, isQualification: false } as
  * and are not paused, the most recently imported first. A gold task in a
  * batch that is otherwise finished would be the only task an annotator still
  * gets from it.
+ *
+ * `audience` says who a batch is for when that is not everyone. With the
+ * batches the tasks come from in `from`, batches for the same people come
+ * first: a text for French speakers among tasks for everyone would stand out,
+ * and be handed to people who cannot read it.
  */
-export function openBatches(projectId: string, db: Db = prisma) {
-  return db.batch.findMany({
+export async function openBatches(
+  projectId: string,
+  db: Db = prisma,
+  from: string[] = [],
+): Promise<Array<{ id: string; name: string; audience: string | null }>> {
+  const batches = await db.batch.findMany({
     where: { projectId, pausedAt: null, tasks: { some: openRegular } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, name: true },
+    select: { id: true, name: true, audience: true },
+  });
+  const sources = await db.batch.findMany({
+    where: { id: { in: from }, projectId },
+    select: { id: true, audience: true },
+  });
+  const audiences = await audiencesOf([...batches, ...sources], db);
+  const wanted = new Set(sources.map((s) => audiences.get(s.id)?.key));
+  const same = (b: { id: string }) => wanted.has(audiences.get(b.id)?.key);
+  return [...batches.filter(same), ...batches.filter((b) => !same(b))].map(({ id, name }) => {
+    const names = audiences.get(id)?.names ?? null;
+    return { id, name, audience: names && describeAudience(names, 3) };
   });
 }
 
@@ -425,7 +467,8 @@ export function openBatches(projectId: string, db: Db = prisma) {
  *
  * A copy must look like any other task to the annotator who gets it. So it
  * goes into a batch that still has open tasks (the one chosen, or the most
- * recent), at the position of one of that batch's open tasks picked at
+ * recent, one for the same people first), and so to the people that batch is
+ * for, at the position of one of that batch's open tasks picked at
  * random, and it does not take the original's external id. An original has
  * at most one live copy.
  */
@@ -448,7 +491,12 @@ export async function promoteToGold(
       WHERE id IN (${Prisma.join(ids)}) AND "projectId" = ${project.id}
       ORDER BY id FOR NO KEY UPDATE`;
 
-      const batches = await openBatches(project.id, tx);
+      const sources = await tx.task.findMany({
+        where: { id: { in: ids }, projectId: project.id },
+        include: { goldCopies: { where: { goldRetiredAt: null }, select: { id: true } } },
+      });
+      const from = [...new Set(sources.map((s) => s.batchId))];
+      const batches = await openBatches(project.id, tx, from);
       const batch = options.batchId ? batches.find((b) => b.id === options.batchId) : batches.at(0);
       if (!batch) {
         return {
@@ -459,15 +507,17 @@ export async function promoteToGold(
             : 'no batch has open tasks to put a gold task among; import tasks first',
         };
       }
-      const sources = await tx.task.findMany({
-        where: { id: { in: ids }, projectId: project.id },
-        include: { goldCopies: { where: { goldRetiredAt: null }, select: { id: true } } },
-      });
       const open = await tx.task.findMany({
         where: { batchId: batch.id, ...openRegular },
         orderBy: { position: 'asc' },
         select: { position: true },
       });
+
+      // whether a language model has suggested answers in the target batch
+      const modelThere =
+        (await tx.task.count({
+          where: { batchId: batch.id, suggestionHeldOut: { not: null } },
+        })) > 0;
 
       const outcome: PromoteOutcome = { created: [], skipped: [] };
       for (const id of ids) {
@@ -490,9 +540,25 @@ export async function promoteToGold(
           continue;
         }
         const data = source.data as Record<string, unknown>;
-        const parsed = parseGold(schema, data, source.consensus);
+        const parsed = goldFromConsensus(schema, data, source.consensus);
+        if (!parsed) {
+          skip('nothing in its consensus can be scored');
+          continue;
+        }
         if (!parsed.ok) {
           skip(`its consensus is not a valid answer any more: ${parsed.error}`);
+          continue;
+        }
+        const fromModel = source.suggestionSource === LLM_SOURCE;
+        const byRule =
+          source.suggestion !== null &&
+          source.suggestionSource !== null &&
+          source.suggestionSource !== 'file' &&
+          !fromModel;
+        if (modelThere && !fromModel && !byRule) {
+          skip(
+            `a language model suggested answers in “${batch.name}” and not for this task, so its copy would stand out as gold there`,
+          );
           continue;
         }
         const answer = parsed.answer as Prisma.InputJsonValue;
@@ -508,13 +574,17 @@ export async function promoteToGold(
             goldSourceId: source.id,
             // The copy shows what the task showed when the rule suggested it, so
             // a missing suggestion does not mark it as gold. A file's
-            // prediction is not copied: gold tasks only show the rule's.
-            ...(source.suggestion !== null &&
-            source.suggestionSource !== null &&
-            source.suggestionSource !== 'file'
+            // prediction is not copied: gold tasks only show the rule's, or a
+            // language model's among tasks that have such suggestions too. A
+            // task that was drawn to have none stays one of those.
+            ...(byRule || (fromModel && modelThere)
               ? {
-                  suggestion: source.suggestion as Prisma.InputJsonValue,
+                  suggestion:
+                    source.suggestion === null
+                      ? undefined
+                      : (source.suggestion as Prisma.InputJsonValue),
                   suggestionSource: source.suggestionSource,
+                  suggestionHeldOut: source.suggestionHeldOut,
                 }
               : {}),
             createdAt: now,

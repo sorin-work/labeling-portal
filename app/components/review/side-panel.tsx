@@ -9,6 +9,7 @@ import type { AnnotatorRecord } from '~/models/review-view.server';
 import { MarkdownBody } from '../markdown';
 import { Card, cx } from '../ui';
 import { formatDuration } from '../use-active-time';
+import { PickedCategories } from './category-picker';
 
 /**
  * What is known about a submission, one section under the other. A feature
@@ -87,6 +88,7 @@ const DECISION_STYLE: Record<ReviewDecision, string> = {
   APPROVE: 'text-emerald-700',
   SEND_BACK: 'text-amber-700',
   FIX: 'text-sky-700',
+  RETURN: 'text-amber-700',
 };
 
 export type Round = {
@@ -95,9 +97,13 @@ export type Round = {
   decision: ReviewDecision;
   qaScore: number | null;
   feedback: string;
+  /** the names of what was picked as wrong */
+  categories: string[];
   createdAt: Date | string;
   overturned: boolean;
   spotCheck: boolean;
+  /** the review stage it was decided in, by its name at the time */
+  stage?: string;
   /** `compare` value of the version this round sent back; null when there is none to compare */
   compare: string | null;
   /** it was replaced before earlier versions were kept */
@@ -127,11 +133,13 @@ export function EarlierRounds({
                   : DECISION_WORDS[r.decision]}
               </span>{' '}
               by {r.reviewer}
+              {r.stage && <span className="text-slate-500"> in {r.stage}</span>}
               {r.overturned && (
                 <span className="text-slate-500"> · overturned after a dispute</span>
               )}
               {r.qaScore !== null && <span className="text-slate-500"> · score {r.qaScore}</span>}
             </div>
+            <PickedCategories labels={r.categories} className="mt-0.5" />
             {r.feedback && (
               <p className="mt-0.5 whitespace-pre-wrap break-words text-slate-600">{r.feedback}</p>
             )}

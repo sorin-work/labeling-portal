@@ -5,10 +5,11 @@ import { Prisma, type Project } from '@prisma/client';
 import { consensusSource } from '~/domain/adjudication';
 import type { Answer } from '~/domain/answers';
 import type { ExportTask } from '~/domain/export';
-import { ACCEPTED_STATUSES, finalAnswer, standingReviews } from '~/domain/outcome';
+import { finalAnswer, standingReviews } from '~/domain/outcome';
 import type { TaskCursor, TaskSelection } from '~/domain/task-filters';
 import { prisma } from '~/lib/db.server';
 
+import { ACCEPTED } from './review-state.server';
 import { countTasks, selectionWhere, taskPage, type TaskPage } from './task-query.server';
 
 export type ExportScope = 'complete' | 'all';
@@ -24,6 +25,8 @@ export type ExportOptions = {
   annotators: 'pseudonym' | 'email';
   /** "labels" formats only use the answers; the rest is not read for them */
   needs: 'annotations' | 'labels';
+  /** with the versions of the instructions each annotation was made under */
+  versions?: boolean;
   /** only these tasks of the project (the task table); gold and qualification tasks still stay out */
   selection?: TaskSelection | null;
 };
@@ -82,6 +85,7 @@ function exportPage(
   cursor: Cursor | null,
   detailed: boolean,
   withEmail: boolean,
+  withVersions: boolean,
 ) {
   return prisma.task.findMany({
     where: cursor
@@ -112,7 +116,7 @@ function exportPage(
       suggestionSource: true,
       batch: { select: { name: true } },
       assignments: {
-        where: { status: 'SUBMITTED', reviewStatus: { in: [...ACCEPTED_STATUSES] } },
+        where: ACCEPTED,
         orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
         select: {
           answer: true,
@@ -122,6 +126,8 @@ function exportPage(
           submittedAt: detailed,
           fromSuggestion: detailed,
           suggestionUnchanged: detailed,
+          instructionsAtClaim: withVersions,
+          instructionsAtHandIn: withVersions,
           user: withEmail ? { select: { email: true } } : false,
           reviews: {
             // a spot check is picked, not drawn, and never corrects: its
@@ -154,6 +160,7 @@ export async function* exportTasks(
 ): AsyncGenerator<ExportTask> {
   const detailed = options.needs === 'annotations';
   const withEmail = detailed && options.annotators === 'email';
+  const withVersions = detailed && options.versions === true;
   const where = exportWhere(project.id, options.scope, options.batchId);
   const { selection } = options;
   let cursor: Cursor | null = null;
@@ -172,6 +179,7 @@ export async function* exportTasks(
       chosen ? null : cursor,
       detailed,
       withEmail,
+      withVersions,
     );
     for (const task of tasks) {
       yield {
@@ -199,6 +207,14 @@ export async function* exportTasks(
             submittedAt: a.submittedAt?.toISOString() ?? null,
             fromSuggestion: a.fromSuggestion ?? false,
             suggestionUnchanged: a.suggestionUnchanged ?? null,
+            ...(withVersions
+              ? {
+                  versions: {
+                    claimed: a.instructionsAtClaim ?? null,
+                    handedIn: a.instructionsAtHandIn ?? null,
+                  },
+                }
+              : {}),
           };
         }),
       };

@@ -50,6 +50,22 @@ describe('describeNotification', () => {
     );
   });
 
+  it('says what an automation saw and proposes, without a measured number', () => {
+    const about = { projectName: 'Sentiment', name: 'Gold', userName: 'Ann' };
+    expect(
+      describeNotification('automation.message', {
+        ...about,
+        what: 'the batch “March” is done',
+        message: 'Export it.',
+      }),
+    ).toBe('In “Sentiment”, the batch “March” is done. Export it.');
+    expect(
+      describeNotification('automation.proposal', { ...about, proposal: 'take_off_queue' }),
+    ).toBe(
+      'The automation “Gold” in “Sentiment” proposes to give Ann no new tasks. It needs a decision.',
+    );
+  });
+
   it('reads an unknown kind as its name, and has a sentence for every kind', () => {
     expect(describeNotification('something.new', {})).toBe('something.new');
     for (const kind of Object.keys(NOTIFICATION_KINDS)) {

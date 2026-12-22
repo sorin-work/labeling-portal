@@ -1,10 +1,4 @@
-import {
-  Prisma,
-  type LlmCheck,
-  type LlmCheckResult,
-  type Project,
-  type ReviewDecision,
-} from '@prisma/client';
+import { Prisma, type LlmCheck, type LlmCheckResult, type Project } from '@prisma/client';
 
 import type { Answer } from '~/domain/answers';
 import { nextUtcDay, startOfUtcDay } from '~/domain/daily-limit';
@@ -29,13 +23,16 @@ import {
   type RuleVerdict,
 } from '~/domain/llm-check';
 import { describeGoldAnswer } from '~/domain/gold';
+import { countedDecisions, isAcceptedUnseen } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
+import type { ReviewChoice } from '~/domain/review-form';
 import { parseTaskSchema } from '~/domain/task-schema';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 import { enqueueJob, type JobHandler, type JobRun } from '~/lib/jobs.server';
 import { llmProvider, type LlmUsage } from '~/lib/llm.server';
 
 import { logActivity } from './activity.server';
+import { UNSEEN_SQL } from './review-state.server';
 
 /**
  * The language model check of submissions (docs/architecture.md, "Language
@@ -104,6 +101,15 @@ export async function saveCheckSettings(
   });
 }
 
+/** A new project made from a template gets its rules, switched off as in a copy. */
+export async function addCheckSettings(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  settings: Omit<CheckSettings, 'enabled'>,
+): Promise<void> {
+  await tx.llmCheck.create({ data: { ...settings, enabled: false, projectId } });
+}
+
 /** A copied project gets the rules, switched off: sending data out is decided per project. */
 export async function copyCheckSettings(
   tx: Prisma.TransactionClient,
@@ -155,6 +161,26 @@ async function addCheck(
 }
 
 /**
+ * Who a call is counted for. Checks and suggestions each have their own count
+ * and limit on the project's row of the day: a run over a large batch would
+ * otherwise use up the calls that the checks of that day need.
+ */
+const COUNTED = {
+  check: {
+    calls: Prisma.sql`calls`,
+    input: Prisma.sql`"inputTokens"`,
+    output: Prisma.sql`"outputTokens"`,
+  },
+  suggest: {
+    calls: Prisma.sql`"suggestCalls"`,
+    input: Prisma.sql`"suggestInputTokens"`,
+    output: Prisma.sql`"suggestOutputTokens"`,
+  },
+} as const;
+
+export type LlmUse = keyof typeof COUNTED;
+
+/**
  * Takes one call out of the project's budget of the day, before the call.
  * One statement, so two workers that ask at once are counted one after the
  * other and the last free call goes to one of them.
@@ -164,30 +190,34 @@ export async function reserveCall(
   projectId: string,
   dailyLimit: number,
   now: Date,
+  use: LlmUse = 'check',
 ): Promise<boolean> {
   if (dailyLimit < 1) return false;
-  const rows = await db.$queryRaw<Array<{ calls: number }>>`
-    INSERT INTO "LlmUsageDay" ("projectId", day, calls)
+  const { calls } = COUNTED[use];
+  const rows = await db.$queryRaw<Array<{ projectId: string }>>`
+    INSERT INTO "LlmUsageDay" ("projectId", day, ${calls})
     VALUES (${projectId}, ${utc(startOfUtcDay(now))}, 1)
-    ON CONFLICT ("projectId", day) DO UPDATE SET calls = "LlmUsageDay".calls + 1
-      WHERE "LlmUsageDay".calls < ${dailyLimit}
-    RETURNING calls`;
+    ON CONFLICT ("projectId", day) DO UPDATE SET ${calls} = "LlmUsageDay".${calls} + 1
+      WHERE "LlmUsageDay".${calls} < ${dailyLimit}
+    RETURNING "projectId"`;
   return rows.length > 0;
 }
 
 /** Adds what a call used to its day, and gives the call back when the service never ran it. */
-async function recordUsage(
+export async function recordUsage(
   db: Db,
   projectId: string,
   day: Date,
   usage: LlmUsage,
   giveBack: boolean,
+  use: LlmUse = 'check',
 ): Promise<void> {
+  const { calls, input, output } = COUNTED[use];
   await db.$executeRaw`
     UPDATE "LlmUsageDay"
-    SET "inputTokens" = "inputTokens" + ${usage.inputTokens},
-      "outputTokens" = "outputTokens" + ${usage.outputTokens},
-      calls = GREATEST(calls - ${giveBack ? 1 : 0}::int, 0)
+    SET ${input} = ${input} + ${usage.inputTokens},
+      ${output} = ${output} + ${usage.outputTokens},
+      ${calls} = GREATEST(${calls} - ${giveBack ? 1 : 0}::int, 0)
     WHERE "projectId" = ${projectId} AND day = ${utc(startOfUtcDay(day))}`;
 }
 
@@ -325,7 +355,7 @@ export const llmCheckJob: JobHandler = {
                       flagged:
                         !row.trial &&
                         settings.onFail === 'SPOT_CHECK' &&
-                        answer.reviewStatus === 'NOT_REQUIRED' &&
+                        isAcceptedUnseen(answer.reviewStatus) &&
                         anyFailed(verdicts),
                       finishedAt: new Date(),
                     }
@@ -458,7 +488,7 @@ export async function flaggedForSpotCheck(projectId: string, viewerId: string) {
     JOIN "Task" t ON t.id = a."taskId"
     JOIN "User" u ON u.id = a."userId"
     WHERE r."projectId" = ${projectId} AND r.flagged AND r."trialId" IS NULL
-      AND a.status = 'SUBMITTED' AND a."reviewStatus" = 'NOT_REQUIRED'
+      AND ${UNSEEN_SQL}
       AND a."userId" <> ${viewerId}
       AND NOT t."isGold" AND NOT t."isQualification"
       AND NOT EXISTS (SELECT 1 FROM "Review" v WHERE v."assignmentId" = a.id)
@@ -567,7 +597,13 @@ export async function trialView(project: Pick<Project, 'id' | 'schema'>) {
               reviews: {
                 where: { spotCheck: false },
                 orderBy: { createdAt: 'desc' },
-                select: { decision: true, feedback: true, createdAt: true },
+                select: {
+                  decision: true,
+                  feedback: true,
+                  createdAt: true,
+                  overturnedAt: true,
+                  stage: true,
+                },
               },
             },
           },
@@ -584,7 +620,11 @@ export async function trialView(project: Pick<Project, 'id' | 'schema'>) {
     running: trial.results.some((r) => r.state === 'WAITING'),
     rows: trial.results.map((r) => {
       // the decision on the answer the check read; a later one may be on another
-      const review = r.assignment.reviews.findLast((v) => v.createdAt >= r.submittedAt);
+      const since = r.assignment.reviews.filter(
+        (v) => v.createdAt >= r.submittedAt && v.decision !== 'RETURN',
+      );
+      // several review stages may have decided on it: what came of it in the end
+      const review = countedDecisions(since).at(0) ?? since.at(-1);
       return {
         id: r.id,
         taskId: r.assignment.task.id,
@@ -595,7 +635,7 @@ export async function trialView(project: Pick<Project, 'id' | 'schema'>) {
           schema.ok && r.assignment.submittedAt?.getTime() === r.submittedAt.getTime()
             ? describeGoldAnswer(schema.schema, r.assignment.answer)
             : null,
-        reviewer: (review?.decision ?? 'APPROVE') satisfies ReviewDecision,
+        reviewer: (review?.decision ?? 'APPROVE') as ReviewChoice,
         feedback: review?.feedback ?? '',
         check: viewOf(r),
       };

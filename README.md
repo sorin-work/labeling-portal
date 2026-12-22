@@ -12,16 +12,35 @@ or fix the work.
   sampled share or of nothing, pay rate. The schema can still be edited once
   work exists: edits that would break stored answers are refused, and the
   form says why before the save
+- **Versions of the instructions**: every change is kept, with who, when and a
+  line on what changed, and any two versions can be compared line by line. A
+  manager can ask annotators to confirm a change; they get no new task before
+  they have, while tasks they hold and work that was sent back go on. Every
+  submission keeps the version it was made under, reviewers see when that is an
+  older one, and the export can carry it
 - **Visual task builder**: put the page annotators work on together without
   JSON. For custom forms a palette, a page and the properties of each part,
   by drag and drop, buttons or keys; for the other kinds lists of labels,
-  entity types with colours and rubric dimensions. A preview beside it can be
-  tried out on an example or on a task of the project, with undo and redo and
-  the JSON one tab away
-- **Six labeling interfaces**: text and image classification (single or multi-label),
-  named-entity span highlighting, pairwise response comparison with a rubric
-  (A vs B preference, 1-5 scores per dimension for both sides, written
-  rationale), bounding boxes on images and custom forms
+  entity types with colours, rubric dimensions and what to ask about a
+  conversation. A preview beside it can be tried out on an example or on a
+  task of the project, with undo and redo and the JSON one tab away
+- **Project templates**: save a project's setup (task page, instructions,
+  settings, checks, review stages and rate) and start the next one from it. Nine come with
+  the app, from chat response rating to objects in street scenes, each with
+  instructions and an example to try. Picking one fills the form of a new
+  project and creates nothing yet. Templates go to another organisation as a
+  JSON file, which never holds rates, people, dates or budgets and is checked
+  like the form when it comes in
+- **Seven labeling interfaces**: text and image classification (single or
+  multi-label), named-entity span highlighting, pairwise response comparison
+  with a rubric (A vs B preference, 1-5 scores per dimension for both sides,
+  written rationale), bounding boxes on images, rated conversations and custom
+  forms
+- **Rated conversations**: chats with a model, with system prompts, tool calls
+  and code. Every answer of the assistant gets ratings and tags and can be
+  rewritten; the chat as a whole gets the turn where it went wrong and ratings
+  of its own. Each part can be left out. Consensus and agreement are worked
+  out turn by turn
 - **Custom forms**: a page put together from texts, Markdown, code and
   pictures of the task and from questions (single and multiple choice, rating,
   yes/no, text, number), in sections of one or two columns. A question can
@@ -53,10 +72,20 @@ or fix the work.
   each annotator, can space gold tasks out ("about one in every N"), can set
   a daily task limit per person and can release a claim someone walked away
   from
+- **Teams and tags**: a batch is for everyone on the project, or only for
+  certain teams, people with a tag ("french", "medical") or people by name.
+  Managers see which batches the people they are for cannot finish, and why.
+  Work that was started is finished and paid, whoever the batch is for by then
 - **Suggested answers**: a `_prediction` column in an import, or a project
   rule (keyword or phrase lists) that runs after the import, suggests an
   answer. Annotators see it as a suggestion and take it or not; it never
   counts as an answer
+- **Suggestions from a language model**, off by default: Claude reads the
+  tasks of a batch and suggests an answer for each. A manager sees the number
+  of tasks, the tokens and the price beforehand and sets a limit at which the
+  run stops. A share of the tasks gets no suggestion on purpose, and the
+  quality page compares the two groups. See
+  [Language model](#language-model)
 - **Checks before a submission**: simple rules a manager sets without writing
   JSON (working time, length of a text, words that must not be used, repeated
   text, the same text as last time, a label that needs something else, the
@@ -80,16 +109,27 @@ or fix the work.
   answer, which stays closed until the reviewer opens it. The queue is a strip
   on the same page, with filters for annotator, batch and why the work was
   picked
+- **Categories for what was wrong**: when a reviewer sends work back, fixes it
+  or finds something in a spot check, they can pick from a short list, with
+  keys. Each project has its own list, and a setting to require a category.
+  Annotators see them with the feedback and added up on "My work"; the
+  quality page counts them by annotator and by week. Quality audits use the
+  same list
 - **Review sampling**: review a share of the work instead of all of it. New
   annotators and annotators with low gold accuracy are always reviewed.
   Reviewers can spot check work that was accepted unseen: a score, a verdict
   and feedback, counted apart and changing nothing about the work
+- **Review stages**: up to three reviews in order, each with a name, the people
+  who do it, the share of the work it looks at, and where it sends work back:
+  to the annotator or to the stage before. Nobody reviews the same work twice,
+  and it is accepted and payable when it leaves the last stage. Changing the
+  stages shows first what happens to the work that is in them
 - **Language model check**, off by default: a manager writes rules in plain
   words, and Claude holds each submission (or a share of them) against them.
   Reviewers see a verdict and a reason per rule. A verdict never approves,
   sends back or changes pay; at most it lists work accepted unseen for a spot
   check. With a daily limit, token totals, and "Try it" on reviewed work. See
-  [Language model check](#language-model-check)
+  [Language model](#language-model)
 - **Disputes**: an annotator can contest a send-back or a correction within a
   time limit set on the project. Someone other than the reviewer upholds or
   overturns the decision, and an overturned decision is undone everywhere it
@@ -117,7 +157,11 @@ or fix the work.
   text and the fields of the imported row), sorting and views that can be
   saved and shared. Managers move the ticked tasks, or everything the filters
   find, to another batch, use them as gold or export them, after seeing how
-  many that is
+  many that is. The same tasks can be shown as a **board** with a column per
+  stage (open, in progress, in review, sent back, adjudication, complete),
+  with the number of tasks, the longest wait and the tasks that wait longest,
+  or, for projects with pictures, as a **gallery** with the boxes of the
+  result drawn in
 - **Gold tasks** scored automatically and a **qualification test** before an
   annotator may work on a project. Managers can correct a gold answer (with a
   history of who changed it and why), rescore the stored answers against it
@@ -152,6 +196,16 @@ or fix the work.
 - **JSON API** under `/api/v1/` with tokens made on the account page:
   projects, batch upload with an `Idempotency-Key`, label export and task
   lookup. See [docs/api.md](docs/api.md)
+- **Webhooks** per project: a signed request to an address of yours when a
+  task is complete, is opened again or a batch is done, tried again for a day
+  when it does not arrive, with every attempt on a page. Public addresses only
+- **Automations** per project, each a sentence: "When a batch is done, then
+  tell the managers". They start with a finished batch, a task in
+  adjudication, a submission sent back, a gold accuracy under a value, a queue
+  that is nearly empty or a time of day, and tell people, call a webhook, pause
+  a batch or change its priority. What is about a person (review all of their
+  work, give them no new tasks) is only proposed: a manager sees the numbers
+  and decides
 - **Two-step sign-in** with an authenticator app (six-digit codes) and ten
   one-time recovery codes, set up on the account page. An admin can require
   it for admins and project managers (their API tokens too), and reset
@@ -184,8 +238,9 @@ docker compose up --build
 Open http://localhost:4421. On first start the database is migrated and a demo
 organisation, _Harbor Data Labs_, is created with six projects (one per
 labeling kind), a few weeks of reviewed work, gold tasks and a qualification
-test, and a seventh, _Support ticket topics_, in the middle of its run for the
-Progress tab. Every demo account uses the password `labeling-demo`:
+test, a seventh, _Support ticket topics_, in the middle of its run for the
+Progress tab, and an eighth, _Incident report severity_, with two review
+stages. Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -218,27 +273,30 @@ npm run dev              # http://localhost:4421
 
 ## Configuration
 
-| Variable               | Default               | Purpose                                                               |
-| ---------------------- | --------------------- | --------------------------------------------------------------------- |
-| `DATABASE_URL`         | (required)            | PostgreSQL connection string                                          |
-| `SESSION_SECRET`       | dev-only value        | Signs the session cookie; 16+ characters in production (see below)    |
-| `COOKIE_SECURE`        | `true` in production  | Set `false` when serving over plain http                              |
-| `SEED_DEMO`            | `false`               | Docker only: create the demo organisation on start                    |
-| `SHOW_DEMO_LOGINS`     | `false`               | List the demo accounts on the sign-in page                            |
-| `INTERNAL_IMAGE_HOSTS` | (empty)               | Internal hosts that box project images may come from, comma separated |
-| `TEST_DATABASE_URL`    | local `labeling_test` | Database for integration tests (it is truncated between tests)        |
-| `WEB_PORT`             | `4421`                | Host port for the compose setup                                       |
-| `TOTP_KEY`             | dev-only value        | Encrypts the two-step secrets; required (16+) in production to use it |
-| `TRUST_PROXY`          | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket |
-| `JOBS_IN_WEB`          | `true`                | `false` leaves the background jobs to the `worker` service            |
-| `ANTHROPIC_API_KEY`    | (empty)               | Claude API key for the language model check; empty: nothing is sent   |
+| Variable                 | Default               | Purpose                                                                 |
+| ------------------------ | --------------------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`           | (required)            | PostgreSQL connection string                                            |
+| `SESSION_SECRET`         | dev-only value        | Signs the session cookie; 16+ characters in production (see below)      |
+| `COOKIE_SECURE`          | `true` in production  | Set `false` when serving over plain http                                |
+| `SEED_DEMO`              | `false`               | Docker only: create the demo organisation on start                      |
+| `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page                              |
+| `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
+| `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
+| `WEB_PORT`               | `4421`                | Host port for the compose setup                                         |
+| `TOTP_KEY`               | dev-only value        | Encrypts two-step and webhook secrets; both need it (16+) in production |
+| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
+| `JOBS_IN_WEB`            | `true`                | `false` leaves the background jobs to the `worker` service              |
+| `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model features; empty: nothing is sent  |
+| `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks                   |
+| `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
 
 ## Background jobs
 
-Work that runs after a request, today the suggestion rule over an imported
-batch and the language model check of a submission, is a row in the `Job`
-table, so a restart does not lose it and several processes can share it. The app runs the job loop itself. To run it
-in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
+Work that runs after a request, today the suggestion rule or the language
+model over a batch, the language model check of a submission, the webhooks and
+the automations, is a row in
+the `Job` table, so a restart does not lose it and several processes can share
+it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
 
 ```bash
@@ -250,31 +308,70 @@ A job that fails is tried again later, with a longer wait each time, and
 after its last attempt it stays in the table with the error. On a stop the
 loop takes no more jobs and lets the one it runs finish.
 
-## Language model check
+## Language model
 
-The check sends data to an outside service, the Claude API of Anthropic, so
-it takes two decisions: whoever runs the server sets `ANTHROPIC_API_KEY`, for
-the app and for the `worker` service, and a manager switches the check on for
-a project ("Settings", then "Open the rule check"). The switch is in the
-audit trail. The key stays in the environment: it is never stored, logged or
-shown.
+Two features send data to an outside service, the Claude API of Anthropic: the
+check of submissions and the suggestions for a batch. Each takes two
+decisions: whoever runs the server sets `ANTHROPIC_API_KEY`, for the app and
+for the `worker` service, and a manager switches the feature on for a project
+under "Settings". The switches are in the audit trail. The key stays in the
+environment: it is never stored, logged or shown.
 
-Sent are the task's columns, the answer, the labels, the instructions and the
+The default model, Claude Opus 5.6, needs an Anthropic account with 30-day
+data retention. An account with zero data retention picks Claude Opus 5.5 in
+the settings. When the model declines, the service asks the model it
+recommends for that case within the same call.
+
+### The check of submissions
+
+"Open the rule check" in the settings. Sent are the task's columns, the answer, the labels, the instructions and the
 rules. Not sent are the names, addresses and ids of people, gold answers, and
 for image projects the picture and its address. Text inside a task goes out
 as it is, so do not switch the check on for data that may not leave.
 
-- The default model, Claude Opus 5.6, needs an Anthropic account with 30-day
-  data retention. An account with zero data retention picks Claude Opus 5.5
-  in the settings.
-- When the model declines a submission, the service asks the model it
-  recommends for that case within the same call. The verdict names the model
-  that answered. If no model answers, the submission is "not checked".
+- The verdict names the model that answered. If every model declined, the
+  submission is "not checked".
 - Every call costs money. The limit per project and day counts tries and
   repeats too; what is over it is not checked later. Token totals are on the
   settings page. No price is shown.
 - A submission without verdicts always says why: still waiting, outside the
   share, over the limit, timed out, declined, cut off, malformed, no key.
+
+### Suggestions for a batch
+
+"Open the model's suggestions" in the settings, then choose a batch. Sent are
+the columns of each task, the labels or the form, the instructions and what
+the manager adds. Not sent are the id column, answers, which tasks are gold
+and their expected answers, and anything about people. Projects with pictures
+cannot use it, since neither the picture nor its address is sent.
+
+- Nothing is sent before a manager starts a run. The page shows how many tasks
+  go out and a rough number of tokens, with a price from the dated list in
+  `app/domain/llm-prices.ts`. Making the estimate sends nothing either.
+- The run stops at the token limit the manager sets, at the project's limit of
+  requests per day, and after ten tasks in a row without a usable answer. It
+  can be stopped and go on later, and a restart does not lose it.
+- The batch is paused while the run goes and handed out again when it is done.
+- An answer the schema refuses is counted with its reason and not suggested.
+- By default 10% of the tasks get no suggestion, drawn at random. Annotators
+  are not told. Without that share nobody can say whether people check the
+  suggestions or only agree with them.
+
+## Webhooks
+
+A project can tell another system when a task is complete or a batch is done
+("Settings", then "Open the webhooks"). The payloads, how to check their
+signature and when a request is tried again are in [docs/api.md](docs/api.md#webhooks).
+For whoever runs the server:
+
+- Requests go to addresses that managers type, so only public https addresses
+  are reached. For a receiver inside your network, list its host without the
+  port in `WEBHOOK_INTERNAL_HOSTS`, for example `hooks.internal,10.0.0.5`.
+- Secrets are encrypted with `TOTP_KEY`. Without it no webhook can be made in
+  production. After a change of the key, each webhook needs a new secret.
+- The `worker` service sends them when it runs the jobs, so it needs the same
+  `TOTP_KEY`, `PUBLIC_URL` and `WEBHOOK_INTERNAL_HOSTS` as the app. The compose
+  file passes them to both.
 
 ## Backup and restore
 

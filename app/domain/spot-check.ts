@@ -8,6 +8,7 @@
  * work: they stay out of the approval rate, the reviewed share and the QA
  * average, and cannot be disputed.
  */
+import { isAcceptedUnseen } from './outcome';
 
 export type SpotCheckVerdict = 'APPROVE' | 'SEND_BACK';
 
@@ -31,7 +32,7 @@ export function spotCheckRefusal(input: {
   if (input.ownWork) return 'own_work';
   // gold is scored against its known answer, and is NOT_REQUIRED too
   if (input.isGold || input.isQualification) return 'gold';
-  if (input.status !== 'SUBMITTED' || input.reviewStatus !== 'NOT_REQUIRED') return 'not_unseen';
+  if (input.status !== 'SUBMITTED' || !isAcceptedUnseen(input.reviewStatus)) return 'not_unseen';
   if (input.reviews > 0) return 'not_unseen';
   return null;
 }

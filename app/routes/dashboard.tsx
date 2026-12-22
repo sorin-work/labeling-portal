@@ -8,6 +8,7 @@ import { formatDateTime, KIND_NAMES, STATUS_TONES, titleCase } from '~/lib/forma
 import { can } from '~/lib/permissions';
 import { myStats, reviewerStats } from '~/models/annotator-stats.server';
 import { backupStatus, needsAttention } from '~/models/attention.server';
+import { waitingToRead } from '~/models/instructions.server';
 import { listProjects } from '~/models/projects.server';
 import { countAvailable } from '~/models/queue.server';
 
@@ -24,13 +25,10 @@ export async function loader({ request }: Route.LoaderArgs) {
   const canAnnotate = can(membership.role, 'annotate');
   const now = new Date();
 
-  const [available, submittedToday, active] = await Promise.all([
+  const activeIds = projects.filter((p) => p.status === 'ACTIVE').map((p) => p.id);
+  const [available, submittedToday, active, toRead] = await Promise.all([
     canAnnotate
-      ? countAvailable(
-          projects.filter((p) => p.status === 'ACTIVE').map((p) => p.id),
-          user.id,
-          now,
-        )
+      ? countAvailable(activeIds, user.id, now)
       : Promise.resolve(new Map<string, number>()),
     prisma.assignment.count({
       where: { userId: user.id, status: 'SUBMITTED', submittedAt: { gte: startOfUtcDay(now) } },
@@ -39,6 +37,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       where: { userId: user.id, status: 'ACTIVE', expiresAt: { gt: now } },
       select: { id: true, project: { select: { name: true } } },
     }),
+    canAnnotate ? waitingToRead(activeIds, user.id) : Promise.resolve(new Set<string>()),
   ]);
 
   const stats = canAnnotate ? await myStats(user.id, 30, now) : null;
@@ -61,7 +60,12 @@ export async function loader({ request }: Route.LoaderArgs) {
     active: active.map((a) => ({ id: a.id, projectName: a.project.name })),
     projects: projects
       .filter((p) => p.status !== 'ARCHIVED')
-      .map((p) => ({ ...p, available: available.get(p.id) ?? 0 })),
+      .map((p) => ({
+        ...p,
+        available: available.get(p.id) ?? 0,
+        // why there is no work: new instructions to confirm first
+        readFirst: toRead.has(p.id),
+      })),
   };
 }
 
@@ -137,12 +141,26 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
           </h2>
           {attention.length === 0 ? (
             <p className="text-sm text-slate-500">
-              Nothing right now. Reviews are on time and gold scores look fine.
+              Nothing right now. Reviews are on time, gold scores look fine and every batch has the
+              people it needs.
             </p>
           ) : (
             <ul className="space-y-1.5 text-sm">
               {attention.map((item) => {
                 switch (item.kind) {
+                  case 'proposals':
+                    return (
+                      <li key={`p-${item.projectId}`}>
+                        <Link
+                          to={`/projects/${item.projectId}/automations`}
+                          className="text-indigo-700 hover:underline"
+                        >
+                          {item.projectName}
+                        </Link>
+                        : {item.count} proposal{item.count === 1 ? '' : 's'} of an automation
+                        waiting for your decision
+                      </li>
+                    );
                   case 'stale-reviews':
                     return (
                       <li key={`s-${item.projectId}`}>
@@ -167,6 +185,18 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                         </Link>
                         : {item.userName} matches gold answers {Math.round(item.accuracy * 100)}% of
                         the time ({item.attempts} gold tasks)
+                      </li>
+                    );
+                  case 'stuck-batch':
+                    return (
+                      <li key={`b-${item.batchId}`}>
+                        <Link
+                          to={`/projects/${item.projectId}/batches/${item.batchId}`}
+                          className="text-indigo-700 hover:underline"
+                        >
+                          {item.projectName}, “{item.batchName}”
+                        </Link>
+                        : {item.problem}
                       </li>
                     );
                   case 'backup-failed':
@@ -239,7 +269,21 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                   <Badge tone={STATUS_TONES[project.status]}>{titleCase(project.status)}</Badge>
                 </div>
                 <p className="text-sm text-slate-500">{KIND_NAMES[project.kind]}</p>
-                {canAnnotate && project.status === 'ACTIVE' && (
+                {canAnnotate && project.status === 'ACTIVE' && project.readFirst && (
+                  <div className="mt-auto flex items-center justify-between gap-2">
+                    <span className="text-sm text-slate-600">
+                      No new tasks until you have read the new instructions
+                    </span>
+                    <Link
+                      to={`/projects/${project.id}/instructions`}
+                      className="inline-flex rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500"
+                    >
+                      Read
+                      <span className="sr-only"> the instructions of {project.name}</span>
+                    </Link>
+                  </div>
+                )}
+                {canAnnotate && project.status === 'ACTIVE' && !project.readFirst && (
                   <div className="mt-auto flex items-center justify-between">
                     <span className="text-sm text-slate-600">
                       {project.available} task{project.available === 1 ? '' : 's'} available

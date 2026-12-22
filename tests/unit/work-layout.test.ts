@@ -42,7 +42,14 @@ describe('which layout wins', () => {
       expect(shownLayout('SPLIT', kind)).toBe(canSplit(kind) ? 'SPLIT' : 'STANDARD');
       for (const layout of WORK_LAYOUTS) expect(describeLayout(layout, kind)).toMatch(/\.$/);
     }
-    for (const kind of ['text_classification', 'image_classification', 'ner', 'pairwise', 'bbox']) {
+    for (const kind of [
+      'text_classification',
+      'image_classification',
+      'ner',
+      'pairwise',
+      'bbox',
+      'conversation',
+    ]) {
       expect(canSplit(kind), kind).toBe(true);
     }
     expect(shownLayout('SPLIT', 'something_new')).toBe('STANDARD');
@@ -95,7 +102,11 @@ describe('the stylesheet', () => {
     const css = readFileSync('app/app.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).toContain('.work-view');
     expect(css).not.toMatch(/(^|[\s;{])order\s*:/);
-    expect(css).not.toMatch(/-reverse|\bdense\b|direction\s*:\s*rtl|position\s*:|float\s*:/);
+    // `relative` alone moves nothing; with an offset it would
+    expect(css).not.toMatch(/-reverse|\bdense\b|direction\s*:\s*rtl|float\s*:/);
+    expect(css).not.toMatch(
+      /position\s*:(?!\s*relative;)|(^|[\s;{])(top|right|bottom|left|inset)\s*:/,
+    );
     expect(css).not.toMatch(/grid-(area|row|template-areas)\s*:/);
   });
 });

@@ -19,6 +19,7 @@ write the same schema.
 | `pairwise`             | `promptField`, `responseAField`, `responseBField` | `dimensions` (rubric, scored 1-5), `allowTie`, `minRationaleLength` |
 | `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels)                                     |
 | `form`                 | the `field` of every `field` component            | `components`, `mainInput` (see below)                               |
+| `conversation`         | `turnsField` (a list of turns)                    | what to ask, see below                                              |
 
 ### Custom forms
 
@@ -49,6 +50,59 @@ The last four rows are questions. They also have a `label`, a `hint` and
   A question nobody answered has no key. `false` is the answer No.
 - A schema is data. Nothing in it is run, and Markdown is cleaned the way
   instructions are.
+
+### Conversations
+
+A `conversation` shows a chat and asks about it. Everything but `turnsField`
+can be left out, but not all of it:
+
+| Setting         | What it asks                                                                    |
+| --------------- | ------------------------------------------------------------------------------- |
+| `dimensions`    | Up to 6 ratings of every answer of the assistant: `key`, `label`, `description` |
+| `tags`          | Up to 12 names; an answer can have any number of them                           |
+| `markWrongTurn` | The answer where the conversation went wrong, or that it did not                |
+| `rewrite`       | Lets annotators write a better answer; always optional                          |
+| `overall`       | Up to 6 ratings of the conversation as a whole, like `dimensions`               |
+| `scale`         | The highest rating, 2 to 10 (5 when left out). All ratings start at 1           |
+
+The field of the row is a list of turns:
+
+```json
+[
+  { "role": "system", "text": "Be brief." },
+  { "role": "user", "text": "Can I freeze bread?" },
+  { "role": "assistant", "text": "Yes." }
+]
+```
+
+- A turn has a `role` (`system`, `user`, `assistant` or `tool`) and a `text`;
+  `content` works too. `developer` counts as system, `human` as user, `model`
+  and `ai` as assistant, `function` as tool. A `name` is shown beside the
+  role. Whatever else a turn holds, such as `tool_calls`, is kept and shown as
+  JSON under its text, and an assistant turn with nothing but that needs no
+  text. A `content` that is a list of parts is refused.
+- In a CSV or TSV file the cell holds the same list as JSON text. It is stored
+  as a list, so both kinds of file give the same task.
+- At most 200 turns, 20,000 characters in a turn and 100,000 in all, and at
+  least one turn of the assistant. A conversation that breaks a rule stops the
+  import, with its line and the turn: `Turn 3: it has no role`.
+- Turns are numbered from 1, over all of them, on the page as in the answers.
+  Only the turns of the assistant are judged.
+
+An answer looks like this:
+
+```json
+{
+  "turns": [{ "turn": 3, "ratings": { "helpfulness": 2 }, "tags": ["made up"], "rewrite": "…" }],
+  "wrongTurn": 3,
+  "overall": { "overall": 2 }
+}
+```
+
+`wrongTurn` is `null` when the conversation did not go wrong, and missing when
+nobody said. An empty list of `tags` says that none fits. A rewrite that says
+the same as the answer is not stored; the rewrites of one answer have at most
+50,000 characters together.
 
 ## Import files
 
@@ -100,7 +154,8 @@ more there are.
 Nothing from an import is ever shown as HTML. Text, context columns and
 labels are stored as they were written and shown as plain text. Only a
 project's instructions, which a manager writes, are rendered as Markdown, and
-in a custom form its notes and the fields it shows with the format `markdown`.
+in a custom form its notes and the fields it shows with the format `markdown`,
+and in a conversation what the assistant says.
 Raw HTML in them is shown as text, and a picture in a field of the row becomes
 a link, so a text somebody else wrote loads nothing in an annotator's browser.
 
@@ -151,7 +206,8 @@ way; a prediction the schema refuses fails the line. A gold row (one with
 apart from every answer and shown to annotators as a suggestion (see
 "Suggested answers" in `docs/architecture.md`). A qualification test takes no
 `_prediction`. The JSON Lines export writes each task's `suggestion` (its
-answer and where it came from) and, for each annotation, `from_suggestion`
+answer and where it came from: `file`, the name of the rule, or `llm` for a
+language model) and, for each annotation, `from_suggestion`
 and `suggestion_unchanged`.
 
 ### Gold answers
@@ -163,6 +219,7 @@ and `suggestion_unchanged`.
 | Pairwise       | `A`, `B` or `tie`    | `{"preference": "A"}`                                               |
 | Boxes          |                      | `{"boxes": [{"x": 10, "y": 20, "w": 50, "h": 40, "label": "car"}]}` |
 | Custom form    | the main answer      | `{"values": {"verdict": "fix", "polite": 4}}`                       |
+| Conversation   | `7` or `none`        | `{"turns": [{"turn": 7, "ratings": {"helpfulness": 2}}]}`           |
 
 The short form of a custom form is the answer to its main question: the value
 of a choice, or `yes` or `no`. The full form may leave questions out, and they
@@ -170,6 +227,12 @@ are then not scored, but it needs at least one that can be: free text cannot.
 An id the form does not have, or a value for a question that would not be
 asked with these answers, fails the line. A `_prediction` for a form may be
 free text alone.
+
+The short form of a conversation is the turn where it went wrong, or `none`,
+in a project that asks for it. The full form may leave out turns, ratings and
+tags, and they are then not scored. A turn that is not the assistant's, a
+rating or a tag the project does not have, or nothing but rewrites fails the
+line. A `_prediction` may be a rewrite alone.
 
 Span offsets count UTF-16 code units, like JavaScript strings. For boxes the
 image size is taken from `width`/`height` columns when the gold answer does not
@@ -191,7 +254,7 @@ Only accepted work is exported (approved, fixed by a reviewer, or accepted
 without review). Gold and qualification tasks are left out. Choose completed
 tasks only or every task, and optionally a single batch.
 
-`GET /projects/:id/download?format=&scope=&batch=&annotators=`
+`GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=`
 
 | Parameter    | Values                                         | Default     |
 | ------------ | ---------------------------------------------- | ----------- |
@@ -199,6 +262,7 @@ tasks only or every task, and optionally a single batch.
 | `scope`      | `complete`, `all`                              | `complete`  |
 | `batch`      | a batch id of the project                      | all batches |
 | `annotators` | `pseudonym`, `email`                           | `pseudonym` |
+| `versions`   | `yes`                                          | left out    |
 
 | Format  | Kinds    | File         | What it holds                                        |
 | ------- | -------- | ------------ | ---------------------------------------------------- |
@@ -220,6 +284,9 @@ column is not renamed or removed, and new ones are added at the end.
   which is the same in every export of the project and differs between
   projects. Exports get passed around. `annotators=email` gives the email
   address instead.
+- `versions=yes` adds the version of the instructions to each annotation, in
+  `jsonl` and `csv`. Without it the files are what they were. The other formats
+  hold one label per task, made by several people, and ignore it.
 - `coco`, `yolo`, `voc` and `conll` hold one label per task: the consensus, or
   the single accepted answer when there is no consensus. A task with neither
   has no label yet. `conll`, `yolo` and `voc` leave such a task without
@@ -264,6 +331,13 @@ and `submitted_at`. An answer has the shape of a gold answer above; entity
 spans also carry the covered `text`, and a pairwise answer has `scores` and
 `rationale`.
 
+With `versions=yes` each annotation also has `claimed_under_version`, the
+version of the instructions when the annotator took the task, and
+`handed_in_under_version`, the one when the answer was last handed in. The same
+number twice means the answer was made under that version; two numbers mean the
+text changed in between. Both are `null` for work from before versions were
+kept, and the first alone for a task that was claimed before then.
+
 ### CSV
 
 One row per accepted annotation, then one row with `consensus` as the
@@ -271,19 +345,28 @@ annotator for a task that has a consensus. Columns, in this order:
 
 `task_id`, `external_id`, `batch`, `annotator`, `review_status`, `qa_score`,
 `active_seconds`, the answer columns, `submitted_at`, `answer`, `data`,
-`task_status` (`open`, `adjudication` or `complete`).
+`task_status` (`open`, `adjudication` or `complete`). With `versions=yes`,
+`claimed_under_version` and `handed_in_under_version` follow, empty where the
+version is not known and on the consensus row.
 
-| Kind           | Answer columns                                                            |
-| -------------- | ------------------------------------------------------------------------- |
-| Classification | `labels` (joined with `\|`)                                               |
-| Entities       | `entities` (`TYPE:text; TYPE:text`)                                       |
-| Pairwise       | `preference`, `a_<dimension>` and `b_<dimension>` per rubric, `rationale` |
-| Boxes          | `boxes` (JSON list)                                                       |
-| Custom form    | `input_<id>` per question, in page order                                  |
+| Kind           | Answer columns                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| Classification | `labels` (joined with `\|`)                                                                      |
+| Entities       | `entities` (`TYPE:text; TYPE:text`)                                                              |
+| Pairwise       | `preference`, `a_<dimension>` and `b_<dimension>` per rubric, `rationale`                        |
+| Boxes          | `boxes` (JSON list)                                                                              |
+| Custom form    | `input_<id>` per question, in page order                                                         |
+| Conversation   | `turn_<key>` per rating of a turn, `turn_tags`, `rewritten_turns`, `wrong_turn`, `overall_<key>` |
 
 In the columns of a custom form a multiple choice is joined with `|`, yes/no
 is `yes` or `no`, choices are their `value`, and an empty cell is a question
 without an answer.
+
+In the columns of a conversation `3=4; 5=2` says that turn 3 got a 4 and turn
+5 a 2. Tags are joined with `|` (`5=made up|unsafe`), `rewritten_turns` lists
+the turns, and `wrong_turn` is a turn, `none`, or empty when nobody said. The
+rewrites themselves are in `answer`. A column is there when the project asks
+for it.
 
 `answer` holds the whole answer as JSON and `data` the imported row as JSON.
 A task without accepted work has no row. A task waiting for adjudication has
@@ -370,6 +453,6 @@ test" ticked) and the others as ordinary tasks.
   consensus are not part of it.
 - A multi-label consensus without any label is not an answer, so that task
   comes back without one. So does a custom form whose consensus is free text
-  only, which cannot be scored.
+  only, or a conversation with nothing but a rewrite, which cannot be scored.
 - The CSV export has no row for a task without accepted work, so such tasks
   are only in the JSON Lines file.

@@ -10,6 +10,7 @@
  * about no one's work in particular is for reviewers and managers.
  */
 import type { Answer, BboxAnswer, Box, NerAnswer, Span } from './answers';
+import { turnName, turnsOf, type Role } from './conversation';
 import { iou, round } from './geometry';
 import { withoutImportId } from './import';
 import type { TaskSchema } from './task-schema';
@@ -303,13 +304,14 @@ export function matchNames<P extends { name: string }>(
 
 /**
  * Kept with its words: the start of the field, the text of the span, the
- * label of the box. So it still reads when the answer has changed since.
+ * label of the box, the start of the turn. So it still reads when the answer has changed since.
  */
 export type Anchor =
   | { on: 'task' }
   | { on: 'field'; field: string; quote: string }
   | { on: 'span'; field: string; start: number; end: number; label: string; quote: string }
-  | { on: 'box'; x: number; y: number; w: number; h: number; label: string };
+  | { on: 'box'; x: number; y: number; w: number; h: number; label: string }
+  | { on: 'turn'; turn: number; role: Role; quote: string };
 
 const QUOTE_LENGTH = 160;
 
@@ -389,6 +391,21 @@ export function parseAnchor(
         anchor: { on: 'box', x: round(x), y: round(y), w: round(w), h: round(h), label },
       };
     }
+    case 'turn': {
+      if (schema.kind !== 'conversation') return bad;
+      const read = turnsOf(schema, data);
+      const turn = read.ok && whole(input.turn) ? read.turns[input.turn - 1] : undefined;
+      if (!turn) return bad;
+      return {
+        ok: true,
+        anchor: {
+          on: 'turn',
+          turn: input.turn as number,
+          role: turn.role,
+          quote: cut(turn.text),
+        },
+      };
+    }
     default:
       return bad;
   }
@@ -397,7 +414,9 @@ export function parseAnchor(
 /** The stored anchor of a thread. Anything this does not know points at the whole task. */
 export function readAnchor(value: unknown): Anchor {
   const anchor = value as Anchor | null;
-  return anchor && typeof anchor === 'object' && ['field', 'span', 'box'].includes(anchor.on)
+  return anchor &&
+    typeof anchor === 'object' &&
+    ['field', 'span', 'box', 'turn'].includes(anchor.on)
     ? anchor
     : { on: 'task' };
 }
@@ -416,6 +435,10 @@ export function describeAnchor(anchor: Anchor): string {
       return `${anchor.label} “${anchor.quote}”`;
     case 'box':
       return boxText(anchor);
+    case 'turn': {
+      const place = `Turn ${anchor.turn}, ${anchor.role}`;
+      return anchor.quote ? `${place}: “${anchor.quote}”` : `${place} (empty)`;
+    }
   }
 }
 
@@ -425,7 +448,8 @@ const SAME_BOX_IOU = 0.5;
 /**
  * What to say when the answer no longer has what a thread points at the way
  * it was: a sentence, or null when it is still there. `answer` is the answer
- * as it is now, null when there is none to compare with.
+ * as it is now, null when there is none to compare with. Fields and turns are
+ * parts of the task, which no answer changes.
  */
 export function anchorChange(
   anchor: Anchor,
@@ -466,7 +490,7 @@ export function anchorChange(
 
 export type AnchorChoice = { value: string; label: string };
 
-/** What a new thread can point at: the task, its fields, and what the answer marks. */
+/** What a new thread can point at: the task, its fields, and its turns or what the answer marks. */
 export function anchorChoices(
   schema: TaskSchema,
   rowData: Record<string, unknown>,
@@ -496,5 +520,50 @@ export function anchorChoices(
       })),
     };
   }
+  if (schema.kind === 'conversation') {
+    const read = turnsOf(schema, data);
+    if (!read.ok) return { fields, marks: [] };
+    return {
+      // turn by turn, not as one field
+      fields: fields.filter((f) => f.label !== schema.turnsField),
+      marks: read.turns.map((turn, i) => ({
+        value: JSON.stringify({ on: 'turn', turn: i + 1 }),
+        label: `${turnName(turn, i + 1)}: “${cut(turn.text, 40)}”`,
+      })),
+    };
+  }
   return { fields, marks: [] };
+}
+
+/** Spans and boxes are part of the answer they were picked from; the rest is part of the task. */
+export function isOfAnswer(choice: string): boolean {
+  if (choice === '') return false;
+  const { on } = JSON.parse(choice) as { on: Anchor['on'] };
+  switch (on) {
+    case 'span':
+    case 'box':
+      return true;
+    case 'task':
+    case 'field':
+    case 'turn':
+      return false;
+  }
+}
+
+/** What the marks of `anchorChoices` are called as a group. */
+export function marksName(schema: TaskSchema): string {
+  switch (schema.kind) {
+    case 'bbox':
+      return 'Boxes';
+    case 'conversation':
+      return 'Turns';
+    case 'ner':
+      return 'Marked text';
+    // these kinds mark nothing, so no group is shown
+    case 'text_classification':
+    case 'image_classification':
+    case 'pairwise':
+    case 'form':
+      return 'Parts';
+  }
 }

@@ -80,6 +80,8 @@ const SPLIT_MEANS: Partial<Record<string, string>> = {
   image_classification: 'The picture on the left, the labels on the right.',
   pairwise: 'The prompt and both responses on the left, the scores and the rationale on the right.',
   ner: 'You mark the text itself, so it stays on the left. What you marked is listed on the right.',
+  conversation:
+    'The conversation on the left, the ratings of the turn you are at on the right, so both stay in sight.',
   bbox: 'You draw on the picture itself, so it stays on the left. Your boxes are listed on the right.',
 };
 

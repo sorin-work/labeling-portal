@@ -10,16 +10,24 @@ import { Alert, Badge, Button, Card, EmptyState, PageHeader } from '~/components
 import { formatDuration } from '~/components/use-active-time';
 import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
 import { parseAnswerJson, type Answer } from '~/domain/answers';
+import { pickedLabels } from '~/domain/error-categories';
 import { formatGoldScore, parseGoldReason } from '~/domain/gold';
-import { finalAnswer, isAccepted } from '~/domain/outcome';
+import { finalAnswer, isAccepted, isWaitingForReview, standingFix } from '~/domain/outcome';
 import { assignmentRef } from '~/domain/reference';
 import { releaseConfirmation, spokenDuration } from '~/domain/release-claim';
 import { SPOT_CHECK_VERDICTS, spotCheckRefusal } from '~/domain/spot-check';
 import { activeHold } from '~/domain/review-hold';
 import { SAMPLE_LABELS } from '~/domain/review-sampling';
+import { readStages, stageAt } from '~/domain/review-stages';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
-import { formatDateTime, REVIEW_BADGES, TASK_STATUS_BADGES, titleCase } from '~/lib/format';
+import {
+  DECISION_WORDS,
+  formatDateTime,
+  REVIEW_BADGES,
+  TASK_STATUS_BADGES,
+  titleCase,
+} from '~/lib/format';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { badRequest, notFound } from '~/lib/http';
 import { can } from '~/lib/permissions';
@@ -30,6 +38,7 @@ import {
   type AdjudicationChoice,
   type AdjudicationRefusal,
 } from '~/models/adjudication.server';
+import { projectCategories } from '~/models/error-categories.server';
 import {
   applyRescore,
   editGoldAnswer,
@@ -97,14 +106,18 @@ export async function loader({ request, params }: Route.LoaderArgs) {
               : null,
         }
       : null;
+  const stages = readStages(project.reviewStages);
   const checks = await checksOf(project.id, task, task.assignments, current.user.id);
+  const errorCategories = projectCategories(project);
 
   return {
     projectId: project.id,
     schema: projectSchema(project),
     gold,
+    // the batch page is for managers; a reviewer reads only its name
+    canOpenBatch: canManage,
     // where a gold copy of this task could go: batches that still have open tasks
-    openBatches: canManage ? await openBatches(project.id) : [],
+    openBatches: canManage ? await openBatches(project.id, undefined, [task.batchId]) : [],
     canUseAsGold:
       canManage &&
       !task.isGold &&
@@ -145,10 +158,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       // what the annotator sees on the work page and quotes when reporting a problem
       ref: assignmentRef(a.id),
       sampleNote: a.reviewSample ? SAMPLE_LABELS[a.reviewSample] : null,
-      heldBy:
-        a.reviewStatus === 'PENDING'
-          ? (activeHold(a, current.user.id, now)?.reviewer ?? null)
-          : null,
+      ...(stages && isWaitingForReview(a.reviewStatus)
+        ? { stage: stageAt(stages, a.reviewStage).name }
+        : {}),
+      heldBy: isWaitingForReview(a.reviewStatus)
+        ? (activeHold(a, current.user.id, now)?.reviewer ?? null)
+        : null,
       claimedAt: a.claimedAt,
       submittedAt: a.submittedAt,
       activeSeconds: a.activeSeconds,
@@ -168,7 +183,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
             })
           : null,
       answer: a.answer ? finalAnswer<Answer>(a.answer, a.reviews) : null,
-      corrected: a.reviews.some((r) => r.decision === 'FIX' && !r.overturnedAt),
+      corrected: standingFix(a.reviews) !== null,
       // accepted work that no reviewer has seen can be pulled in for a look
       spotCheckable:
         can(role, 'review') &&
@@ -186,7 +201,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         decision: r.decision,
         qaScore: r.qaScore,
         feedback: r.feedback,
+        categories: pickedLabels(r.categories, errorCategories),
         overturned: r.overturnedAt !== null,
+        ...(r.stageName ? { stage: r.stageName } : {}),
         spotCheck: r.spotCheck,
       })),
     })),
@@ -392,6 +409,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
     gold,
     canUseAsGold,
     openBatches,
+    canOpenBatch,
     adjudication,
     canEscalate,
   } = loaderData;
@@ -416,12 +434,16 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
         }
         subtitle={
           <span>
-            <Link
-              to={`/projects/${projectId}/batches/${task.batch.id}`}
-              className="text-indigo-700 hover:underline"
-            >
-              {task.batch.name}
-            </Link>{' '}
+            {canOpenBatch ? (
+              <Link
+                to={`/projects/${projectId}/batches/${task.batch.id}`}
+                className="text-indigo-700 hover:underline"
+              >
+                {task.batch.name}
+              </Link>
+            ) : (
+              task.batch.name
+            )}{' '}
             ·{' '}
             <Badge tone={TASK_STATUS_BADGES[task.status].tone}>
               {TASK_STATUS_BADGES[task.status].label}
@@ -515,6 +537,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                     {openBatches.map((batch) => (
                       <option key={batch.id} value={batch.id}>
                         {batch.name}
+                        {batch.audience ? `, for ${batch.audience}` : ''}
                       </option>
                     ))}
                   </select>
@@ -560,6 +583,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium">{a.annotator}</span>
                 {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
+                {a.stage && <Badge tone="slate">{a.stage}</Badge>}
                 {a.corrected && <Badge tone="sky">Showing reviewer correction</Badge>}
                 {a.heldBy && <Badge tone="indigo">With {a.heldBy}</Badge>}
                 {a.spotCheckable && (
@@ -594,8 +618,12 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                       <span className="font-medium">{r.reviewer}</span>:{' '}
                       {r.spotCheck
                         ? `spot check, ${(SPOT_CHECK_VERDICTS[r.decision as keyof typeof SPOT_CHECK_VERDICTS] ?? r.decision).toLowerCase()}`
-                        : r.decision.replace('_', ' ').toLowerCase()}
+                        : r.decision === 'RETURN'
+                          ? DECISION_WORDS.RETURN
+                          : r.decision.replace('_', ' ').toLowerCase()}
+                      {r.stage && ` in ${r.stage}`}
                       {r.qaScore !== null && ` (score ${r.qaScore})`}
+                      {r.categories.length > 0 && `, ${r.categories.join(', ')}`}
                       {r.feedback && ` - ${r.feedback}`}
                       {r.overturned && ' (overturned after a dispute)'}
                     </li>

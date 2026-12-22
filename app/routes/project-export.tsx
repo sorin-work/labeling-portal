@@ -133,6 +133,16 @@ export default function ProjectExport({ loaderData }: Route.ComponentProps) {
             </span>
           </label>
         </fieldset>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="versions" value="yes" className="mt-1" />
+          <span>
+            <span className="font-medium">With the version of the instructions</span>
+            <span className="block text-slate-500">
+              For each annotation, in JSON Lines and CSV: the version when the task was claimed and
+              the one when the answer was handed in.
+            </span>
+          </span>
+        </label>
         <p className="text-xs text-slate-500">
           Gold and qualification tasks are never exported. Text files are UTF-8 and dates are ISO
           8601 in UTC.

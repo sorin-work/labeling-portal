@@ -1,10 +1,13 @@
 import { Form, Link } from 'react-router';
 
+import { VersionsCard } from '~/components/instructions/versions-card';
 import { MarkdownBody } from '~/components/markdown';
 import { Alert, Button, Card, EmptyState } from '~/components/ui';
 import { formInputs } from '~/domain/form-answer';
+import { mustReadFirst, readComparison } from '~/domain/instructions';
 import { renderMarkdown } from '~/domain/markdown';
 import { describeReviewPolicy } from '~/domain/review-sampling';
+import { describeStages, readStages } from '~/domain/review-stages';
 import type { TaskSchema } from '~/domain/task-schema';
 
 function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
@@ -23,11 +26,29 @@ function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
       return { title: 'Box labels', items: schema.labels };
     case 'form':
       return { title: 'Questions', items: formInputs(schema).map((input) => input.label) };
+    case 'conversation':
+      return {
+        title: 'What to say about it',
+        items: [
+          ...schema.dimensions.map((d) => `${d.label}, each answer`),
+          ...schema.tags.map((tag) => `Tag: ${tag}`),
+          ...(schema.markWrongTurn ? ['Where it went wrong'] : []),
+          ...(schema.rewrite ? ['A better answer (optional)'] : []),
+          ...schema.overall.map((d) => `${d.label}, the whole conversation`),
+        ],
+      };
   }
 }
 import { requireUser } from '~/lib/auth.server';
 import { can } from '~/lib/permissions';
+import { prisma } from '~/lib/db.server';
 import { queueMessage } from '~/lib/queue-messages';
+import {
+  compareVersions,
+  confirmationCount,
+  listVersions,
+  standingOf,
+} from '~/models/instructions.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import { projectProgress } from '~/models/progress.server';
 import { qualificationStatus } from '~/models/qualification.server';
@@ -48,13 +69,23 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const seesProgress =
     can(current.membership.role, 'manageProjects') || can(current.membership.role, 'review');
   const progress = seesProgress ? await projectProgress(project.id) : null;
-  const queue = new URL(request.url).searchParams.get('queue');
+  const stages = readStages(project.reviewStages);
+  const search = new URL(request.url).searchParams;
+  const queue = search.get('queue');
+  const versions = await listVersions(project.id);
+  const pair = readComparison(search, versions.at(0)?.number ?? null);
   return {
     canAnnotate,
     activeAssignmentId: active?.id ?? null,
     queueMessage: queueMessage(queue, { dailyTaskLimit: project.dailyTaskLimit, now: new Date() }),
     needsQualification: qualification ? !qualification.qualified : false,
     progress,
+    mustRead: canAnnotate && mustReadFirst(await standingOf(prisma, project.id, current.user.id)),
+    versions,
+    comparison: pair && (await compareVersions(project.id, pair.from, pair.to)),
+    confirmations: can(current.membership.role, 'manageProjects')
+      ? await confirmationCount(project)
+      : null,
     project: {
       id: project.id,
       status: project.status,
@@ -64,6 +95,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       timeLimitMinutes: project.timeLimitMinutes,
       dailyTaskLimit: project.dailyTaskLimit,
       review: describeReviewPolicy(project.reviewRequired, project.reviewSamplePercent),
+      ...(project.reviewRequired && stages ? { stages: describeStages(stages) } : {}),
     },
     instructionsHtml: renderMarkdown(project.instructions),
     choices: schemaChoices(projectSchema(project)),
@@ -80,7 +112,10 @@ export default function ProjectOverview({ loaderData }: Route.ComponentProps) {
     needsQualification,
     progress,
     choices,
+    mustRead,
   } = loaderData;
+  // a task they hold goes on; only the next one waits
+  const readFirst = mustRead && !activeAssignmentId;
   const pct =
     progress && progress.tasks ? Math.round((progress.complete / progress.tasks) * 100) : 0;
   return (
@@ -133,7 +168,23 @@ export default function ProjectOverview({ loaderData }: Route.ComponentProps) {
           </Link>
         </Card>
       )}
-      {canAnnotate && project.status === 'ACTIVE' && !needsQualification && (
+      {canAnnotate && project.status === 'ACTIVE' && !needsQualification && readFirst && (
+        <Card className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="font-medium">New instructions to read</div>
+            <div className="text-sm text-slate-500">
+              Read them and confirm it, then you can take the next task.
+            </div>
+          </div>
+          <Link
+            to={`/projects/${project.id}/instructions`}
+            className="inline-flex rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500"
+          >
+            Read the instructions
+          </Link>
+        </Card>
+      )}
+      {canAnnotate && project.status === 'ACTIVE' && !needsQualification && !readFirst && (
         <Card className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="font-medium">
@@ -190,6 +241,12 @@ export default function ProjectOverview({ loaderData }: Route.ComponentProps) {
               <dt className="text-slate-500">Review</dt>
               <dd className="font-medium">{project.review}</dd>
             </div>
+            {project.stages && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Stages</dt>
+                <dd className="min-w-0 break-words text-right font-medium">{project.stages}</dd>
+              </div>
+            )}
           </dl>
           <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">
             {choices.title}
@@ -203,6 +260,12 @@ export default function ProjectOverview({ loaderData }: Route.ComponentProps) {
           </ul>
         </Card>
       </div>
+      <VersionsCard
+        projectId={project.id}
+        versions={loaderData.versions}
+        comparison={loaderData.comparison}
+        confirmations={loaderData.confirmations}
+      />
     </div>
   );
 }

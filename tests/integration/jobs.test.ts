@@ -6,6 +6,7 @@ import {
   processDueJobs,
   takeJobs,
   type JobHandlers,
+  JobLater,
 } from '~/lib/jobs.server';
 
 import { prisma, resetDb } from './helpers';
@@ -56,6 +57,29 @@ describe('background jobs', () => {
     expect((await processDueJobs(handlers, now)).taken).toBe(0);
     expect((await processDueJobs(handlers, later(60_000))).taken).toBe(1);
     expect(runs).toHaveLength(1);
+  });
+
+  it('puts a job back for as long as its handler says, without counting an attempt', async () => {
+    let runs = 0;
+    const handlers: JobHandlers = {
+      test: {
+        async run(_payload, run) {
+          runs += 1;
+          if (runs < 4) throw new JobLater(new Date(run.now().getTime() + 5000));
+        },
+      },
+    };
+    await enqueueJob(prisma, { kind: 'test', payload: {}, runAt: now, maxAttempts: 2 });
+    for (let i = 0; i < 4; i++) {
+      const at = later(i * 5000);
+      expect((await processDueJobs(handlers, at, { clock: () => at })).taken).toBe(1);
+      const job = await prisma.job.findFirstOrThrow();
+      expect(job).toMatchObject(
+        i < 3
+          ? { attempts: 0, runAt: later((i + 1) * 5000), lastError: null, lockedUntil: null }
+          : { attempts: 1, doneAt: at },
+      );
+    }
   });
 
   it('puts a failed job back with a growing delay and stops after its attempts', async () => {

@@ -6,29 +6,44 @@
  * whose. A settings change holds the instructions as two lengths. A review or
  * a gold edit names the task, not what was answered.
  */
+import { describeAudience, joinNames, readAudienceNames } from './audience';
+import { describeProposal, isPersonAction } from './automations';
 import { checkTitle } from './checks';
+import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
+import { describeRunEvent, describeSuggestChanges } from './llm-suggest';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
+import { sameText } from './text-diff';
 
 /** Every action the trail records, with how the filter on `/audit` names it. */
 export const ACTIVITY_ACTIONS = {
   'project.created': 'Project created',
   'project.settings': 'Project settings changed',
   'project.status': 'Project launched, paused or archived',
+  'project.instructions_lifted': 'Confirmation of the instructions lifted',
   'project.duplicated': 'Project copied',
   'project.prelabel': 'Suggestion rule changed',
   'project.checks': 'Rule checks changed',
   'project.llm_check': 'Language model check changed',
   'project.llm_trial': 'Language model check tried',
+  'project.llm_suggest': 'Suggestions from a language model changed',
   'project.limits': 'Due date or budget changed',
+  'template.saved': 'Project saved as a template',
+  'template.imported': 'Project template imported',
+  'template.changed': 'Project template renamed',
+  'template.removed': 'Project template removed',
+  'project.error_categories': 'Categories for what was wrong changed',
+  'project.stages': 'Review stages changed',
   'batch.prelabel': 'Suggestions run again',
+  'batch.llm_suggest': 'Language model run over a batch',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
   'batch.priority': 'Batch priority changed',
   'batch.paused': 'Batch paused',
   'batch.resumed': 'Batch resumed',
+  'batch.audience': 'Who a batch is for changed',
   'task.adjudicated': 'Task settled in adjudication',
   'task.escalated': 'Task sent to adjudication',
   'task.moved': 'Tasks moved to another batch',
@@ -36,6 +51,7 @@ export const ACTIVITY_ACTIONS = {
   'assignment.released': 'Claim released by a manager',
   'member.added': 'Added to a project',
   'member.removed': 'Removed from a project',
+  'member.tags': 'Tags on a project changed',
   'qualification.reset': 'Qualification reset',
   'gold.created': 'Gold tasks made',
   'gold.edited': 'Gold answer changed',
@@ -52,6 +68,10 @@ export const ACTIVITY_ACTIONS = {
   'person.password': 'Password set by an admin',
   'person.removed': 'Person removed',
   'person.sessions_ended': 'Sessions ended',
+  'team.created': 'Team made',
+  'team.renamed': 'Team renamed',
+  'team.members': 'People put in or taken out of a team',
+  'team.deleted': 'Team deleted',
   'account.password': 'Own password changed',
   'account.two_step': 'Two-step sign-in turned on or off',
   'person.two_step_reset': 'Two-step sign-in reset by an admin',
@@ -64,12 +84,28 @@ export const ACTIVITY_ACTIONS = {
   'export.labels': 'Labels downloaded',
   'export.quality': 'Quality table downloaded',
   'export.payouts': 'Pay report downloaded',
+  'export.template': 'Project template downloaded',
   'payrun.closed': 'Pay period closed as paid',
   'quality_audit.created': 'Quality audit made',
   'quality_audit.asked': 'Reviewer asked to audit',
   'quality_audit.unasked': 'Reviewer taken off an audit',
   'quality_audit.closed': 'Quality audit closed',
   'export.quality_audit': 'Quality audit downloaded',
+  'automation.created': 'Automation made',
+  'automation.changed': 'Automation changed',
+  'automation.switched': 'Automation turned on or off',
+  'automation.removed': 'Automation removed',
+  'automation.turned_off': 'Automation turned itself off',
+  'automation.told': 'Automation told people',
+  'automation.called': 'Automation called a webhook',
+  'automation.proposed': 'Automation proposed something about a person',
+  'automation.accepted': 'Proposal of an automation accepted',
+  'automation.declined': 'Proposal of an automation declined',
+  'hold.ended': 'Measure about a person ended',
+  'webhook.created': 'Webhook made',
+  'webhook.changed': 'Webhook changed',
+  'webhook.secret': 'New secret for a webhook',
+  'webhook.deleted': 'Webhook deleted',
 } as const;
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTIONS;
@@ -138,7 +174,7 @@ export function settingsChanges(before: ProjectSettings, after: ProjectSettings)
   for (const field of COMPARED) {
     if (before[field] !== after[field]) changes[field] = [before[field], after[field]];
   }
-  if (before.instructions.trim() !== after.instructions.trim()) {
+  if (!sameText(before.instructions, after.instructions)) {
     changes.instructions = [before.instructions.length, after.instructions.length];
   }
   return changes;
@@ -222,6 +258,7 @@ const DECISIONS: Record<string, string> = {
   APPROVE: 'approved',
   SEND_BACK: 'sent back',
   FIX: 'fixed',
+  RETURN: 'sent back to the stage before',
 };
 
 function plural(n: unknown, one: string, many = `${one}s`): string {
@@ -238,15 +275,23 @@ export function describeActivity(action: string, detail: unknown): string {
   const project = typeof d.projectName === 'string' ? ` “${d.projectName}”` : '';
   switch (action as ActivityAction) {
     case 'project.created':
-      return `created the project${project}`;
+      return `created the project${project}${
+        typeof d.template === 'string' ? ` from the template “${d.template}”` : ''
+      }`;
     case 'project.settings': {
       const parts = describeSettingsChanges(d.changes);
+      const confirm =
+        d.mustConfirm === true
+          ? `. Annotators have to confirm version ${String(d.instructionsVersion)} of the instructions`
+          : '';
       return parts.length
-        ? `changed ${parts.join('; ')}`
+        ? `changed ${parts.join('; ')}${confirm}`
         : 'saved the project settings without changes';
     }
     case 'project.status':
       return `changed the status from ${String(d.from).toLowerCase()} to ${String(d.to).toLowerCase()}`;
+    case 'project.instructions_lifted':
+      return 'stopped asking annotators to confirm the instructions';
     case 'project.duplicated':
       return 'made a copy of this project';
     case 'project.prelabel':
@@ -263,6 +308,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return describeCheckChanges(d.changes);
     case 'project.llm_trial':
       return `tried the language model check, which sent ${plural(d.submissions, 'reviewed submission')} to an outside service (${llmModelName(String(d.model))})`;
+    case 'project.llm_suggest':
+      return describeSuggestChanges(d.changes);
+    case 'batch.llm_suggest':
+      return describeRunEvent(d);
     case 'project.limits': {
       const day = (value: unknown) => (typeof value === 'string' ? value : 'none');
       const money = (value: unknown) =>
@@ -276,10 +325,30 @@ export function describeActivity(action: string, detail: unknown): string {
       }
       return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
     }
+    case 'template.saved':
+      return `saved the project${project} as the template “${String(d.name)}”`;
+    case 'template.imported':
+      return `imported the project template “${String(d.name)}” from a file`;
+    case 'template.changed':
+      return d.from === d.name
+        ? `changed the description of the project template “${String(d.name)}”`
+        : `renamed the project template “${String(d.from)}” to “${String(d.name)}”`;
+    case 'template.removed':
+      return `removed the project template “${String(d.name)}”`;
+    case 'project.error_categories':
+      return describeCategoryChanges(d);
+    case 'project.stages': {
+      const list = (value: unknown) => (typeof value === 'string' ? value : 'one review');
+      const moved =
+        typeof d.moved === 'number' && d.moved > 0
+          ? `, which moved ${plural(d.moved, 'unfinished submission')}`
+          : '';
+      return `changed the review stages from ${list(d.from)} to ${list(d.to)}${moved}`;
+    }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
-      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.via === 'api' ? ' through the API' : ''}`;
+      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}`;
     case 'batch.deleted':
       return `deleted ${typeof d.name === 'string' ? `the batch “${d.name}” of` : 'a batch of'} ${plural(d.tasks, 'task')}`;
     case 'batch.priority':
@@ -288,6 +357,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return `paused “${String(d.name)}”: nothing from it is handed out`;
     case 'batch.resumed':
       return `resumed “${String(d.name)}”`;
+    case 'batch.audience':
+      return `changed who “${String(d.name)}” is for, from ${describeAudience(readAudienceNames(d.from))} to ${describeAudience(readAudienceNames(d.to))}`;
     case 'task.adjudicated':
       return `settled task #${String(d.position)} in adjudication (${
         d.how === 'own'
@@ -323,6 +394,13 @@ export function describeActivity(action: string, detail: unknown): string {
       return `added ${who} to the project`;
     case 'member.removed':
       return `removed ${who} from the project`;
+    case 'member.tags': {
+      const tags = (value: unknown) =>
+        Array.isArray(value) && value.length > 0
+          ? joinNames(value.map((tag) => `“${String(tag)}”`))
+          : 'none';
+      return `changed the tags of ${who} on the project from ${tags(d.from)} to ${tags(d.to)}`;
+    }
     case 'qualification.reset':
       return `reset the qualification of ${who}, removing ${plural(d.attempts, 'attempt')}`;
     case 'gold.created':
@@ -342,7 +420,7 @@ export function describeActivity(action: string, detail: unknown): string {
       return `rescored gold task #${String(d.position)}: ${plural(d.scores, 'score')} changed for ${plural(d.annotators, 'annotator')}${flags.length ? ` (${flags.join(', ')})` : ''}`;
     }
     case 'review.decided':
-      return `${DECISIONS[String(d.decision)] ?? 'reviewed'} the work of ${who} on task #${String(d.position)} (QA ${String(d.qaScore)})`;
+      return `${DECISIONS[String(d.decision)] ?? 'reviewed'} the work of ${who} on task #${String(d.position)}${typeof d.stage === 'string' ? ` in “${d.stage}”` : ''} (QA ${String(d.qaScore)})`;
     case 'review.spot_checked':
       return `spot checked the work of ${who} on task #${String(d.position)}: ${
         d.decision === 'SEND_BACK' ? 'would have sent it back' : 'fine'
@@ -360,7 +438,31 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'person.password':
       return `set a new password for ${who}`;
     case 'person.removed':
-      return `removed ${who} from the organisation`;
+      return `removed ${who} from the organisation${
+        Array.isArray(d.teams) && d.teams.length > 0
+          ? ` and from ${d.teams.length === 1 ? 'the team' : 'the teams'} ${joinNames(d.teams.map((t) => `“${String(t)}”`))}`
+          : ''
+      }`;
+    case 'team.created':
+      return `made the team “${String(d.name)}”`;
+    case 'team.renamed':
+      return `renamed the team “${String(d.from)}” to “${String(d.to)}”`;
+    case 'team.members': {
+      const names = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+      const added = names(d.added);
+      const removed = names(d.removed);
+      const team = `the team “${String(d.name)}”`;
+      return (
+        [
+          added.length ? `added ${joinNames(added)} to ${team}` : '',
+          removed.length ? `took ${joinNames(removed)} out of ${team}` : '',
+        ]
+          .filter(Boolean)
+          .join(' and ') || `changed ${team}`
+      );
+    }
+    case 'team.deleted':
+      return `deleted the team “${String(d.name)}” of ${plural(d.members, 'person', 'people')}`;
     case 'person.sessions_ended':
       return d.own === true ? 'signed out everywhere' : `ended every session of ${who}`;
     case 'account.password':
@@ -391,6 +493,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
+    case 'export.template':
+      return `downloaded the project template “${String(d.name)}”`;
     case 'export.payouts':
       return d.runId
         ? `downloaded the closed pay run for ${String(d.from)} to ${String(d.to)}`
@@ -414,7 +518,58 @@ export function describeActivity(action: string, detail: unknown): string {
       }`;
     case 'export.quality_audit':
       return `downloaded the results of the quality audit “${String(d.name)}”${d.open === true ? ' while it was open' : ''}`;
+    // the rule is kept as its sentence, with the names as they were
+    case 'automation.created':
+      return `made the automation “${String(d.name)}”: ${String(d.rule)}`;
+    case 'automation.changed':
+      return `changed the automation “${String(d.name)}”: ${String(d.rule)}${
+        typeof d.before === 'string' ? ` It was: ${d.before}` : ''
+      }`;
+    case 'automation.switched':
+      return `turned the automation “${String(d.name)}” ${d.on === false ? 'off' : 'on'}`;
+    case 'automation.removed':
+      return `removed the automation “${String(d.name)}”: ${String(d.rule)}`;
+    case 'automation.turned_off':
+      return `turned itself off after ${plural(d.failures, 'failed run')} in a row: ${String(d.why)}`;
+    case 'automation.told':
+      return `told ${plural(d.people, 'person', 'people')} (${String(d.to)}) that ${String(d.what)}`;
+    case 'automation.called':
+      return `called the webhook to ${String(d.host)}, since ${String(d.what)}`;
+    case 'automation.proposed':
+      return `proposed to ${aboutPerson(d.kind, who)}`;
+    case 'automation.accepted':
+      return `accepted a proposal of the automation “${String(d.name)}”: ${aboutPerson(d.kind, who)}`;
+    case 'automation.declined':
+      return `declined a proposal of the automation “${String(d.name)}”: ${aboutPerson(d.kind, who)}`;
+    case 'hold.ended':
+      return d.kind === 'take_off_queue'
+        ? `put ${who} back on the queue`
+        : `ended the review of all of the work of ${who}`;
+    case 'webhook.created':
+      return `made a webhook to ${String(d.host)} for ${eventList(d.events)}`;
+    case 'webhook.changed': {
+      if (typeof d.on === 'boolean') {
+        return `turned the webhook to ${String(d.host)} ${d.on ? 'on' : 'off'}`;
+      }
+      const parts = [
+        d.address === true ? 'its address' : '',
+        Array.isArray(d.events) ? `its events to ${eventList(d.events)}` : '',
+      ].filter(Boolean);
+      return `changed the webhook to ${String(d.host)}: ${parts.join(' and ')}`;
+    }
+    case 'webhook.secret':
+      return `made a new secret for the webhook to ${String(d.host)}`;
+    case 'webhook.deleted':
+      return `deleted the webhook to ${String(d.host)}`;
     default:
       return action;
   }
+}
+
+function aboutPerson(kind: unknown, who: string): string {
+  return isPersonAction(kind) ? describeProposal(kind, who) : `do something about ${who}`;
+}
+
+function eventList(events: unknown): string {
+  return Array.isArray(events) ? events.map(String).join(', ') : 'no events';
 }

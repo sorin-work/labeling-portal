@@ -2,15 +2,23 @@ import type { ProjectStatus } from '@prisma/client';
 import { data, Form, useNavigation } from 'react-router';
 
 import { CheckEditor } from '~/components/check-editor';
+import { AutomationsLink } from '~/components/automation-form';
+import { ErrorCategoryEditor } from '~/components/error-category-editor';
 import { LlmCheckLink } from '~/components/llm-check-form';
+import { LlmSuggestLink } from '~/components/llm-suggest-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
+import { ReviewStagesForm } from '~/components/review-stages-form';
+import { SaveTemplateForm } from '~/components/templates/save-template-form';
 import { Alert, Button, Card } from '~/components/ui';
+import { WebhooksLink } from '~/components/webhooks';
 import { readChecks } from '~/domain/checks';
+import { parseInstructionChange } from '~/domain/instructions';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
 import { parseProjectLimits } from '~/domain/project-limits';
+import { readStages } from '~/domain/review-stages';
 import { refusalMessage } from '~/domain/schema-diff';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
@@ -18,6 +26,7 @@ import { redirectWithFlash } from '~/lib/flash.server';
 import { toDay } from '~/lib/dates';
 import { badRequest } from '~/lib/http';
 import { setProjectChecks } from '~/models/checks.server';
+import { projectCategories, setErrorCategories } from '~/models/error-categories.server';
 import { setProjectLimits } from '~/models/forecast.server';
 import { previewTasks } from '~/models/preview-tasks.server';
 import {
@@ -29,6 +38,8 @@ import {
   setProjectStatus,
   updateProject,
 } from '~/models/projects.server';
+import { saveStages, stageReviewers, stagesBase } from '~/models/review-stages.server';
+import { saveAsTemplate } from '~/models/templates.server';
 
 import type { Route } from './+types/project-settings';
 
@@ -78,6 +89,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       dueDate: project.dueDate ? toDay(project.dueDate) : '',
       budget: project.budgetCents === null ? '' : centsToDecimal(project.budgetCents),
     },
+    stages: {
+      saved: readStages(project.reviewStages),
+      base: stagesBase(readStages(project.reviewStages)),
+      people: await stageReviewers(project),
+    },
     // lets the form show what a schema edit would break before it is saved
     usage: await schemaUsage(project.id),
     checks: {
@@ -85,6 +101,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       list: all,
       idle: Object.fromEntries(idle.map(({ check, reason }) => [check.id, reason])),
     },
+    errorCategories: { list: projectCategories(project), required: project.errorCategoryRequired },
     // rows for the preview of the task builder
     previewTasks: await previewTasks(project.id),
     prelabel: {
@@ -116,6 +133,35 @@ export async function action({ request, params }: Route.ActionArgs) {
       request,
       `/projects/${copy.id}/settings`,
       'Created a copy as a draft.',
+    );
+  }
+
+  if (intent === 'template') {
+    const saved = await saveAsTemplate(
+      project,
+      { name: form.get('name'), description: form.get('description') },
+      current.user.id,
+    );
+    if (!saved.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          templateErrors: saved.errors,
+        },
+        { status: 400 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      `Saved as the template “${saved.name}”. It is offered for every new project.${
+        saved.left.length > 0
+          ? ` Left out, because it does not run in this project: ${saved.left.join(' and ')}.`
+          : ''
+      }`,
     );
   }
 
@@ -166,6 +212,34 @@ export async function action({ request, params }: Route.ActionArgs) {
       'Checks saved. They apply to everything handed in from now on.',
     );
   }
+  if (intent === 'error-categories') {
+    const result = await setErrorCategories(
+      project.id,
+      {
+        rows: String(form.get('categories') ?? ''),
+        seen: String(form.get('seen') ?? ''),
+        required: form.get('categoryRequired') === 'on',
+      },
+      current.user.id,
+    );
+    if (!result.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          categoryErrors: result.errors,
+        },
+        { status: result.status },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      result.changed ? 'Categories saved.' : 'The categories are as they were.',
+    );
+  }
   if (intent === 'limits') {
     const limits = parseProjectLimits(form);
     if (!limits.ok) {
@@ -185,6 +259,30 @@ export async function action({ request, params }: Route.ActionArgs) {
       request,
       `/projects/${project.id}/settings`,
       changed ? 'Due date and budget saved.' : 'The due date and budget are as they were.',
+    );
+  }
+  if (intent === 'stages') {
+    const result = await saveStages(project, form, current.user.id);
+    if (!result.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          stages: result,
+        },
+        { status: 'errors' in result ? 400 : 409 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      !result.changed
+        ? 'The review stages are as they were.'
+        : result.moved > 0
+          ? `Review stages saved. ${result.moved} unfinished submission${result.moved === 1 ? '' : 's'} moved.`
+          : 'Review stages saved.',
     );
   }
   if (intent in STATUS_ACTIONS) {
@@ -208,7 +306,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     );
   }
   // the save writes its entry in the audit trail itself, with what changed
-  const result = await updateProject(project.id, parsed.value, current.user.id);
+  const result = await updateProject(
+    project.id,
+    parsed.value,
+    current.user.id,
+    new Date(),
+    parseInstructionChange(form),
+  );
   if (!result.ok) {
     return data(
       {
@@ -225,7 +329,8 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, previewTasks, prelabel, checks, limits } = loaderData;
+  const { project, usage, previewTasks, prelabel, checks, limits, errorCategories, stages } =
+    loaderData;
   const navigation = useNavigation();
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -250,6 +355,19 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           idle={checks.idle}
           schema={checks.schema}
           result={actionData}
+          busy={navigation.state !== 'idle'}
+        />
+        <ErrorCategoryEditor
+          categories={errorCategories.list}
+          required={errorCategories.required}
+          result={actionData}
+          busy={navigation.state !== 'idle'}
+        />
+        <ReviewStagesForm
+          {...stages}
+          reviewRequired={project.reviewRequired}
+          samplePercent={project.reviewSamplePercent}
+          result={actionData && 'stages' in actionData ? actionData.stages : undefined}
           busy={navigation.state !== 'idle'}
         />
       </div>
@@ -329,7 +447,10 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             </>
           )}
         </Form>
+        <LlmSuggestLink projectId={project.id} />
         <LlmCheckLink projectId={project.id} />
+        <AutomationsLink projectId={project.id} />
+        <WebhooksLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">
             Start a new project with the same schema, instructions, rates and members.
@@ -338,6 +459,12 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             Duplicate project
           </Button>
         </Form>
+        <SaveTemplateForm
+          project={project}
+          errors={
+            actionData && 'templateErrors' in actionData ? actionData.templateErrors : undefined
+          }
+        />
       </Card>
     </div>
   );

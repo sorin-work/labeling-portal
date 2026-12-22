@@ -15,7 +15,9 @@ lists who can open each page.
 | `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
+| `/templates`                        | Templates: rename, remove, import        | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
+| `/projects/:id/instructions`        | What changed, the text; confirm it       | the same (confirm: annotators, admins)       |
 | `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget | reviewers, managers; the money: managers     |
 | `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
 | `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
@@ -32,14 +34,19 @@ lists who can open each page.
 | `/projects/:id/audits/new`          | Count what matches and draw a sample     | admin, project manager                       |
 | `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
 | `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
-| `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
-| `/projects/:id/tasks`               | Every task: filters, views, bulk actions | reviewers, managers (actions: managers)      |
+| `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, queue, audience    | admin, project manager                       |
+| `.../batches/:id/suggestions`       | A language model's run over the batch    | admin, project manager                       |
+| `/projects/:id/tasks`               | Every task: table, board, gallery        | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
-| `/projects/:id/members`             | Add people, reset qualification          | admin, project manager                       |
+| `/projects/:id/members`             | Add people, tags, reset qualification    | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
+| `/projects/:id/llm-suggestions`     | Model suggestions: settings, use         | admin, project manager                       |
+| `/projects/:id/webhooks[/:hookId]`  | Webhooks: add, test, follow, turn off    | admin, project manager                       |
+| `/projects/:id/automations[/new]`   | Rules, proposals about people, measures  | admin, project manager                       |
+| `.../automations/:automationId`     | One rule with its history                | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/comments`                         | Threads on your own work                 | signed in                                    |
@@ -47,8 +54,9 @@ lists who can open each page.
 | `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
 | `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
 | `/people`                           | Members, roles, passwords, sessions      | admin                                        |
+| `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
-| `/account`                          | Your password, sessions, API tokens      | signed in                                    |
+| `/account`                          | Password, sessions, tokens, teams        | signed in                                    |
 | `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
 
 The project's rule checks are saved on the settings page by a form of their
@@ -58,6 +66,15 @@ own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
 the list of findings, when a check stops it; nothing about the work has
 changed then. `intent=submit-anyway` with `seenWarnings` (the keys of the
 warnings on the page) hands it in over exactly those.
+
+`/projects/:id?from=1&to=3` opens the overview with those two versions of the
+instructions compared. `/projects/:id/instructions` takes `intent=confirm` with
+the `version` that was on the page, and answers with `error` when a newer one
+came meanwhile; `?for=<assignment>` starts the comparison at the version that
+piece of the person's own work was made under and leads back to it.
+`intent=stop-asking` lifts the confirmation (admins and project managers). The
+settings form takes `instructionsNote` and `instructionsConfirm=on`, which count
+only when the text changed.
 
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
@@ -73,8 +90,56 @@ was reviewed yet. The verdicts themselves are on `/review/:assignmentId` and
 the task page, for reviewers and managers and never on their own work; no page
 or answer an annotator gets mentions them.
 
+`/projects/:id/batches/:batchId/suggestions` takes `intent=start` with
+`tokenLimit` and `tasks`, the number of tasks the page showed, `intent=stop`
+with `runId`, and `intent=continue` with `runId` and a `tokenLimit` that counts
+from the start of the run. It answers 409 with the reason when a run cannot
+start: switched off, no key, a kind with pictures, a run that is going, more
+tasks than `tasks`, or gold tasks that were handed out without a suggestion.
+`?again=yes` plans a run that also asks again about what an earlier one
+suggested and nobody was handed.
+
+The review stages are saved with `intent=stages`: `stages` (how many),
+`base` (the list the form started from, as the loader gave it), and per stage
+`key.N`, `name.N`, `who.N` (`reviewers`, `managers` or `people`), `people.N`
+(repeated), `share.N` and `sendBack.N` (`annotator` or `previous`). It answers
+400 with errors per stage, and 409 with `stages.plan` when the save would move
+unfinished work or leave a stage without people: the same form with `agree`
+set to the plan's saves it. 409 with `stages.stale` means that someone else
+saved first. The review queue takes `?stage=`, a stage's key, and a decision
+posts `stage` and `sendBack` as the page showed them.
+
+`/projects/:id/webhooks` takes a POST with `url` and `events` and answers with
+`made`, which holds the secret, once. It answers 400 for an address or events
+that are not right, 409 at ten webhooks and 503 without `TOTP_KEY`. The page of
+one webhook takes `intent=save`, `on`, `off`, `test`, `secret`, `delete`, and
+`again` with a `messageId`, which answers 409 when that message is waiting or
+has arrived.
+
+`/projects/:id/automations` takes `intent=on` and `off` with an `automationId`,
+`accept` and `decline` with a `proposalId`, and `end-hold` with `userId` and
+`kind`. A decision that comes second changes nothing and says so. The form of an
+automation posts `name`, `enabled` and the rule as JSON in `rule`, and gets 400
+with `errors` by place when something in it is not right; the page of one also
+takes `intent=remove`. `?example=` on the page for a new one fills in a start.
+
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.
+
+`intent=template` with `name` and `description` saves the project's setup as a
+template of the organisation, or answers 400 with `templateErrors`.
+
+`/projects/new?template=` takes the id of a template, or the name of one that
+comes with the app (`app-chat-rating`), and fills the form from it. That is a
+GET and creates nothing. A template that is gone, or that is another
+organisation's, answers 404 with the empty form. The form posts `template`,
+`carried` (the settings it has no field for, as JSON) and `carry` (which of
+them to take); all three are read like any other input.
+
+`/templates` takes `intent=import` with a `file` of at most 2 MB and an
+optional `name`, `intent=change` with `templateId`, `name` and `description`,
+and `intent=remove` with `templateId`. A file with a problem answers 400 with
+all of its `problems` and stores nothing.
 
 `/projects/:id/progress` loads no amount, and not that there is a budget, for
 someone without the `viewPayouts` capability.
@@ -96,13 +161,15 @@ managers of the project.
 `/earnings` takes no person from the request. Whose earnings it shows comes
 from the session, so nobody can open someone else's.
 
-`/projects/:id/tasks` keeps all of its state in the address: `q`, `batch`,
-`status`, `purpose` (`regular`, `gold`, `retired`, `qualification`), `review`,
+`/projects/:id/tasks` keeps all of its state in the address: `show` (`board`
+or `gallery`, else the table), `q`, `batch`, `status`, `stage` (`open`,
+`in_progress`, `in_review`, `sent_back`, `adjudication`, `complete`), `purpose` (`regular`, `gold`, `retired`, `qualification`), `review`,
 `annotator` and `label` (each can be repeated), `min` and `max` agreement in
 percent, `date` (`changed`, `imported`, `submitted`, `completed`) with `from`
 and `to`, `field`/`op`/`value` for fields of the imported row, `sort`, `dir`,
 `col` for the columns, `after` or `before` for the page and `view` for the
-saved view it came from. Its POSTs are `view-create`, `view-update`,
+saved view it came from. A project without pictures has no gallery and shows
+the table for it. Its POSTs are `view-create`, `view-update`,
 `view-details` and `view-delete` for saved views, for everyone who may open
 the page by the rules in [architecture](architecture.md#the-task-table);
 `plan-move`, `move`, `plan-gold` and `gold` for managers; and `plan-export`
@@ -125,16 +192,17 @@ quotes from the work page, and so does the one on the task table.
 
 These are resource routes that return files or JSON instead of pages.
 
-| Path                                                           | Returns                                                                  |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /healthz`                                                 | `{"status":"ok","database":"ok"}` or 503                                 |
-| `GET /projects/:id/download?format=&scope=&batch=&annotators=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
-| `GET /projects/:id/example?format=csv\|jsonl`                  | Example import file for the project's schema                             |
-| `GET /projects/:id/quality.csv`                                | Annotator quality table                                                  |
-| `GET /projects/:id/audits/:auditId/results.csv`                | Quality audit, one row per item (admins, project managers)               |
-| `GET /payouts/export?from=&to=`                                | Payout CSV, one row per person, project, rate                            |
-| `GET /payouts/runs/:runId/export`                              | The CSV of a closed pay run, read from its copied lines                  |
-| `GET /audit/export?person=&action=&project=&from=&to=`         | Audit CSV with the filters of `/audit`, oldest first (admins)            |
+| Path                                                                     | Returns                                                                  |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                 |
+| `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
+| `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
+| `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
+| `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |
+| `GET /payouts/export?from=&to=`                                          | Payout CSV, one row per person, project, rate                            |
+| `GET /payouts/runs/:runId/export`                                        | The CSV of a closed pay run, read from its copied lines                  |
+| `GET /audit/export?person=&action=&project=&from=&to=`                   | Audit CSV with the filters of `/audit`, oldest first (admins)            |
+| `GET /templates/:templateId/export`                                      | A project template as a JSON file, without its rate (managers)           |
 
 Projects from another organisation answer 404, not 403, so their ids cannot
 be probed.

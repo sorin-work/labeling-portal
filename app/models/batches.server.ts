@@ -1,11 +1,20 @@
 import { Prisma, type Batch } from '@prisma/client';
 
+import type { AudienceChoice } from '~/domain/audience';
 import type { ImportFormat, ImportRow } from '~/domain/import';
 import { diffSchema } from '~/domain/schema-diff';
 import { parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
 import { prisma } from '~/lib/db.server';
 
-import { logActivity } from './activity.server';
+import { logActivity, type ActivityInput } from './activity.server';
+import {
+  audiencesOf,
+  batchCoverage,
+  QUALIFICATION_FOR_ALL,
+  resolveAudience,
+  writeAudience,
+} from './audience.server';
+import { queueMoved } from './automation-events.server';
 import { startPrelabel } from './prelabel.server';
 
 export type CreateBatchResult =
@@ -17,7 +26,9 @@ export type CreateBatchResult =
       /** an earlier upload with the same Idempotency-Key made it; nothing new was written */
       repeated: boolean;
     }
-  | { ok: false; error: 'schema_changed' | 'key_reused' };
+  | { ok: false; error: 'schema_changed' | 'key_reused' }
+  /** who the batch is for could not be used, and why */
+  | { ok: false; error: 'audience'; message: string };
 
 /**
  * The batch an earlier upload with this key made, as its first result said,
@@ -69,6 +80,11 @@ export async function createBatch(
     idempotencyHash?: string | null;
     /** for the audit trail: the import page or the API */
     via?: 'page' | 'api';
+    /**
+     * Who the batch is for; left out or null is everyone. It is written with
+     * the tasks, so nobody else gets one of them in between.
+     */
+    audience?: AudienceChoice;
   },
 ): Promise<CreateBatchResult> {
   const key = input.idempotencyKey ?? null;
@@ -95,12 +111,20 @@ async function writeBatch(
       const earlier = await earlierBatch(tx, projectId, key, input.idempotencyHash ?? null);
       if (earlier) return earlier;
     }
-    const [project] = await tx.$queryRaw<Array<{ schema: unknown; prelabel: unknown }>>`
-      SELECT schema, prelabel FROM "Project" WHERE id = ${projectId} FOR SHARE`;
+    const [project] = await tx.$queryRaw<
+      Array<{ orgId: string; schema: unknown; prelabel: unknown }>
+    >`
+      SELECT "orgId", schema, prelabel FROM "Project" WHERE id = ${projectId} FOR SHARE`;
     const saved = parseTaskSchema(project?.schema);
     if (!saved.ok || diffSchema(saved.schema, input.schema).length > 0) {
       return { ok: false, error: 'schema_changed' };
     }
+    const choice = input.audience ?? null;
+    if (choice && input.qualification) {
+      return { ok: false, error: 'audience', message: QUALIFICATION_FOR_ALL };
+    }
+    const resolved = await resolveAudience(tx, { id: projectId, orgId: project.orgId }, choice);
+    if (!resolved.ok) return { ok: false, error: 'audience', message: resolved.error };
 
     const last = await tx.task.aggregate({ where: { projectId }, _max: { position: true } });
     const start = (last._max.position ?? 0) + 1;
@@ -131,6 +155,7 @@ async function writeBatch(
         suggestionSource: row.suggestion === undefined ? undefined : 'file',
       })),
     });
+    if (choice) await writeAudience(tx, batch.id, choice);
     // the job commits with the batch, so a crash cannot leave one without the other
     if (batch.prelabelState === 'PENDING') await startPrelabel(tx, batch.id);
     await logActivity(tx, {
@@ -144,8 +169,10 @@ async function writeBatch(
         tasks: input.rows.length,
         qualification: input.qualification ?? false,
         ...(input.via === 'api' ? { via: 'api' } : {}),
+        ...(choice ? { audience: resolved.audience.names } : {}),
       },
     });
+    await queueMoved(tx, projectId);
     return { ok: true, batch, tasks: input.rows.length, repeated: false };
   });
 }
@@ -153,7 +180,8 @@ async function writeBatch(
 /**
  * A project's batches with their progress. Gold tasks and qualification
  * questions never complete, so they are counted apart (as `projectProgress`
- * does) and a batch that contains some can still read as done.
+ * does) and a batch that contains some can still read as done. Each comes with
+ * who it is for and whether they can finish it.
  */
 export async function listBatches(projectId: string) {
   const [batches, counts] = await Promise.all([
@@ -163,6 +191,10 @@ export async function listBatches(projectId: string) {
       where: { projectId },
       _count: { _all: true },
     }),
+  ]);
+  const [audiences, coverage] = await Promise.all([
+    audiencesOf(batches),
+    batchCoverage({ projectId }),
   ]);
   return batches.map((batch) => {
     const mine = counts.filter((c) => c.batchId === batch.id);
@@ -175,11 +207,16 @@ export async function listBatches(projectId: string) {
       adjudication: sum(regular.filter((c) => c.status === 'ADJUDICATION')),
       gold: sum(mine.filter((c) => c.isGold)),
       qualification: sum(mine.filter((c) => c.isQualification)),
+      audienceNames: audiences.get(batch.id)?.names ?? null,
+      coverage: coverage.get(batch.id) ?? null,
     };
   });
 }
 
 type QueueChange = { ok: true } | { ok: false; error: 'not_found' | 'unchanged' };
+
+/** Who changes a batch: a person, or an automation by its name. */
+export type BatchActor = Pick<ActivityInput, 'actorId' | 'actorName'>;
 
 /**
  * Sets how early a batch is handed out: batches with a higher number come
@@ -193,23 +230,34 @@ export async function setBatchPriority(
   priority: number,
   now = new Date(),
 ): Promise<QueueChange> {
-  return prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
-    if (!batch) return { ok: false, error: 'not_found' };
-    const changed = await tx.batch.updateMany({
-      where: { id: batchId, priority: { not: priority } },
-      data: { priority },
-    });
-    if (changed.count === 0) return { ok: false, error: 'unchanged' };
-    await logActivity(tx, {
-      projectId,
-      actorId,
-      action: 'batch.priority',
-      detail: { batchId, name: batch.name, from: batch.priority, to: priority },
-      createdAt: now,
-    });
-    return { ok: true };
+  return prisma.$transaction((tx) =>
+    changeBatchPriority(tx, projectId, batchId, { actorId }, priority, now),
+  );
+}
+
+export async function changeBatchPriority(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  batchId: string,
+  actor: BatchActor,
+  priority: number,
+  now: Date,
+): Promise<QueueChange> {
+  const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
+  if (!batch) return { ok: false, error: 'not_found' };
+  const changed = await tx.batch.updateMany({
+    where: { id: batchId, priority: { not: priority } },
+    data: { priority },
   });
+  if (changed.count === 0) return { ok: false, error: 'unchanged' };
+  await logActivity(tx, {
+    projectId,
+    ...actor,
+    action: 'batch.priority',
+    detail: { batchId, name: batch.name, from: batch.priority, to: priority },
+    createdAt: now,
+  });
+  return { ok: true };
 }
 
 /**
@@ -226,24 +274,37 @@ export async function setBatchPaused(
   now = new Date(),
 ): Promise<QueueChange> {
   return prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
-    if (!batch) return { ok: false, error: 'not_found' };
-    // the write names the state it expects, so two managers pressing the
-    // button at once leave one entry in the activity log
-    const changed = await tx.batch.updateMany({
-      where: { id: batchId, pausedAt: paused ? null : { not: null } },
-      data: { pausedAt: paused ? now : null },
-    });
-    if (changed.count === 0) return { ok: false, error: 'unchanged' };
-    await logActivity(tx, {
-      projectId,
-      actorId,
-      action: paused ? 'batch.paused' : 'batch.resumed',
-      detail: { batchId, name: batch.name },
-      createdAt: now,
-    });
-    return { ok: true };
+    const result = await changeBatchPaused(tx, projectId, batchId, { actorId }, paused, now);
+    if (result.ok) await queueMoved(tx, projectId, now);
+    return result;
   });
+}
+
+export async function changeBatchPaused(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  batchId: string,
+  actor: BatchActor,
+  paused: boolean,
+  now: Date,
+): Promise<QueueChange> {
+  const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
+  if (!batch) return { ok: false, error: 'not_found' };
+  // the write names the state it expects, so two managers pressing the
+  // button at once leave one entry in the activity log
+  const changed = await tx.batch.updateMany({
+    where: { id: batchId, pausedAt: paused ? null : { not: null } },
+    data: { pausedAt: paused ? now : null },
+  });
+  if (changed.count === 0) return { ok: false, error: 'unchanged' };
+  await logActivity(tx, {
+    projectId,
+    ...actor,
+    action: paused ? 'batch.paused' : 'batch.resumed',
+    detail: { batchId, name: batch.name },
+    createdAt: now,
+  });
+  return { ok: true };
 }
 
 /**

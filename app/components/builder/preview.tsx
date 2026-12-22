@@ -26,7 +26,11 @@ function namesOf(schema: TaskSchema): string {
       return '';
     case 'pairwise':
       return schema.dimensions.map((d) => d.key).join('\n');
-    default:
+    case 'conversation':
+      return '';
+    case 'text_classification':
+    case 'image_classification':
+    case 'bbox':
       return schema.labels.join('\n');
   }
 }

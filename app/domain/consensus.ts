@@ -3,11 +3,14 @@ import type {
   BboxAnswer,
   Box,
   ClassificationAnswer,
+  ConversationAnswer,
   NerAnswer,
   PairwiseAnswer,
   Preference,
   Span,
 } from './answers';
+import { asked, isEmpty, meanOfParts, ratingOf, turnAnswer } from './conversation';
+import type { ConversationSchema, Dimension, TurnAnswer } from './conversation-schema';
 import { formInputs, isFreeText, shownIds, shownValues, valueOf } from './form-answer';
 import type { FormAnswer, FormInput, FormSchema, FormValue } from './form-schema';
 import { iou, round } from './geometry';
@@ -18,7 +21,8 @@ export type Consensus = {
   answer: Answer | null;
   /**
    * 0..1, how strongly annotators agreed. Null when there was nothing to
-   * compare, which only a form can give: one with nothing but free text.
+   * compare, which only a form with nothing but free text can give, or a
+   * conversation that is only rewritten.
    */
   agreement: number | null;
   annotators: number;
@@ -333,6 +337,100 @@ export function formConsensus(schema: FormSchema, answers: FormAnswer[]): Consen
   };
 }
 
+/** How close ratings on a scale are, over every pair: next to each other is nearly the same. */
+function ratingAgreement(values: number[], scale: number): number {
+  return meanPairwise(values, (a, b) => 1 - Math.abs(a - b) / (scale - 1));
+}
+
+/**
+ * Merges what people said about a conversation, turn by turn.
+ *
+ * - A rating: the median, rounded down between two, when more than half gave
+ *   one.
+ * - Tags of a turn: those that more than half of the people chose there.
+ * - Where it went wrong: the turn most people named, "nowhere" included; none
+ *   on a tie.
+ * - Rewrites are never merged: two people do not write the same answer, and
+ *   picking one would call one person's words the group's.
+ *
+ * The answer is null when nothing comes of what people said. One answer
+ * alone is its own consensus, its rewrites included.
+ *
+ * Agreement is measured on every turn by itself, how close the ratings are
+ * and how far the tags are shared, and then averaged (`meanOfParts`).
+ */
+export function conversationConsensus(
+  schema: ConversationSchema,
+  answers: ConversationAnswer[],
+): Consensus {
+  const n = answers.length;
+  if (n === 0) return { answer: null, agreement: 0, annotators: 0 };
+  const given = answers.map((answer) => asked(schema, answer));
+  if (n === 1) return { answer: given[0], agreement: 1, annotators: 1 };
+
+  const merge = (dimensions: readonly Dimension[], all: Array<unknown>) => {
+    const ratings: Record<string, number> = {};
+    const agreements: number[] = [];
+    for (const { key } of dimensions) {
+      const values = all.flatMap((r) => ratingOf(r, key) ?? []);
+      if (values.length >= majority(n)) ratings[key] = median(values, true);
+      if (values.length >= 2) agreements.push(ratingAgreement(values, schema.scale));
+    }
+    return { ratings, agreements };
+  };
+
+  const turns: TurnAnswer[] = [];
+  const turnAgreements: number[][] = [];
+  const numbers = [...new Set(given.flatMap((a) => a.turns.map((t) => t.turn)))];
+  for (const turn of numbers.sort((a, b) => a - b)) {
+    const entries = given.map((a) => turnAnswer(a, turn));
+    const { ratings, agreements } = merge(
+      schema.dimensions,
+      entries.map((e) => e?.ratings),
+    );
+    // an answer from before the project had tags says nothing about them
+    const tagged = entries.flatMap((e) => (e?.tags ? [e.tags] : []));
+    const ranked = tally(tagged.flat());
+    if (tagged.length >= 2) {
+      // as for a classification with several labels
+      agreements.push(
+        ranked.length
+          ? ranked.reduce((sum, [, c]) => sum + c / tagged.length, 0) / ranked.length
+          : 1,
+      );
+    }
+    const kept = ranked.filter(([, c]) => c >= majority(tagged.length)).map(([tag]) => tag);
+    const tags = tagged.length > 0 ? schema.tags.filter((t) => kept.includes(t)) : undefined;
+    if (Object.keys(ratings).length > 0 || tags) {
+      turns.push({ turn, ratings, ...(tags ? { tags } : {}) });
+    }
+    turnAgreements.push(agreements);
+  }
+
+  const whole = merge(
+    schema.overall,
+    given.map((a) => a.overall),
+  );
+  const places = given.flatMap((a) => (a.wrongTurn === undefined ? [] : [String(a.wrongTurn)]));
+  const [top, next] = tally(places);
+  const merged: ConversationAnswer = { turns, overall: whole.ratings };
+  if (top && next?.[1] !== top[1]) {
+    merged.wrongTurn = top[0] === 'null' ? null : Number(top[0]);
+  }
+
+  const lost = isEmpty(merged) && !given.every(isEmpty);
+  const agreement = meanOfParts({
+    turns: turnAgreements,
+    overall: whole.agreements,
+    wrongTurn: places.length >= 2 ? top[1] / places.length : null,
+  });
+  return {
+    answer: lost ? null : merged,
+    agreement: agreement === null ? null : round(agreement, 4),
+    annotators: n,
+  };
+}
+
 /** Merges the accepted answers of one task into a single consensus answer. */
 export function consensus(schema: TaskSchema, answers: Answer[]): Consensus {
   switch (schema.kind) {
@@ -350,5 +448,7 @@ export function consensus(schema: TaskSchema, answers: Answer[]): Consensus {
       return bboxConsensus(answers as BboxAnswer[]);
     case 'form':
       return formConsensus(schema, answers as FormAnswer[]);
+    case 'conversation':
+      return conversationConsensus(schema, answers as ConversationAnswer[]);
   }
 }

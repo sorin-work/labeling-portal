@@ -2,14 +2,18 @@ import { createHash } from 'node:crypto';
 
 import { Prisma, type Project } from '@prisma/client';
 
-import { parseGold } from '~/domain/gold';
+import { describeAudience } from '~/domain/audience';
+import { goldFromConsensus } from '~/domain/gold';
 import { numberRanges, type TaskSelection } from '~/domain/task-filters';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
+import { audiencesOf } from './audience.server';
+import { queueMoved } from './automation-events.server';
 import { countExportSelection } from './export.server';
 import { openBatches, promoteToGold, type PromoteOutcome } from './gold.server';
 import { projectSchema } from './projects.server';
+import { batchesLosingOpenTasks, tasksLeftBatches } from './task-events.server';
 import { countTasks, selectionWhere } from './task-query.server';
 
 /**
@@ -63,12 +67,37 @@ export type MovePlan = {
 };
 
 /** The batches tasks can be moved to: all but those of the qualification test. */
-export function moveTargets(projectId: string) {
-  return prisma.batch.findMany({
+export async function moveTargets(projectId: string) {
+  const batches = await prisma.batch.findMany({
     where: { projectId, tasks: { none: { isQualification: true } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { id: true, name: true, pausedAt: true },
+    select: { id: true, name: true, pausedAt: true, audience: true },
   });
+  const audiences = await audiencesOf(batches);
+  return batches.map(({ audience: _, ...batch }) => {
+    const names = audiences.get(batch.id)?.names ?? null;
+    return { ...batch, audience: names && describeAudience(names, 3) };
+  });
+}
+
+/**
+ * Whether these batches are for other people than the target, and who the
+ * target is for. `key` stands for that in the digest: the audience of a batch
+ * may change between the question and the answer.
+ */
+async function audienceCheck(projectId: string, targetId: string, from: string[], db: Db) {
+  const rows = await db.batch.findMany({
+    where: { projectId, id: { in: [targetId, ...from] } },
+    select: { id: true, audience: true },
+  });
+  const audiences = await audiencesOf(rows, db);
+  const key = (id: string) => audiences.get(id)?.key;
+  const differs = new Set(from.filter((id) => key(id) !== key(targetId)));
+  return {
+    differs,
+    who: describeAudience(audiences.get(targetId)?.names ?? null),
+    key: [key(targetId), [...differs].sort()],
+  };
 }
 
 type MoveRow = {
@@ -91,8 +120,8 @@ type MoveRow = {
  * Everything on the task stays: answers, reviews, claims. What stays behind:
  *
  * - qualification questions, which are not in the queue at all;
- * - tasks of a batch the suggestion rule is still running over, or they would
- *   miss their suggestion;
+ * - tasks of a batch that a suggestion rule or a language model is still
+ *   running over, or they would miss their suggestion;
  * - gold tasks, when the target would have no open task to put them among.
  *   Annotators see the batch's name, and a batch that hands out nothing but
  *   gold tells them what they are looking at.
@@ -116,7 +145,9 @@ export async function planMove(
   const rows = await db.$queryRaw<MoveRow[]>`
     SELECT t.id, t.position, t."batchId", b.name AS "batchName",
            b."pausedAt" IS NOT NULL AS paused,
-           COALESCE(b."prelabelState" = 'PENDING', false) AS "ruleRunning",
+           (COALESCE(b."prelabelState" = 'PENDING', false) OR EXISTS (
+             SELECT 1 FROM "LlmSuggestionRun" r WHERE r."batchId" = b.id AND r.state = 'RUNNING'
+           )) AS "ruleRunning",
            (t.status = 'OPEN' AND NOT t."isGold" AND NOT t."isQualification") AS open,
            (t."isGold" AND t."goldRetiredAt" IS NULL) AS gold,
            t."isQualification"
@@ -162,6 +193,13 @@ export async function planMove(
       `${plural(released, 'open task')} from a paused batch will be handed out from now on.`,
     );
   }
+  const audience = await audienceCheck(project.id, target.id, [...from.keys()], db);
+  const otherPeople = openMoving.filter((r) => audience.differs.has(r.batchId)).length;
+  if (otherPeople > 0) {
+    notes.push(
+      `“${target.name}” is for ${audience.who}, unlike the batches ${plural(otherPeople, 'open task')} ${otherPeople === 1 ? 'comes' : 'come'} from. From now on ${otherPeople === 1 ? 'it goes' : 'they go'} to those people.`,
+    );
+  }
   if (ids.length > 0) {
     const [{ n: claims }] = await db.$queryRaw<Array<{ n: number }>>`
       SELECT count(*)::int AS n FROM "Assignment" a
@@ -198,14 +236,17 @@ export async function planMove(
       leftOut: leftOut([
         [there.length, `already in “${target.name}”`],
         [questions.length, 'qualification questions, which stay where they are'],
-        [waiting.length, 'in a batch the suggestion rule is still running over; try again shortly'],
+        [
+          waiting.length,
+          'in a batch whose suggestions are still being made; try again when that is done',
+        ],
         [
           free.length - moving.length,
           `gold tasks, which need open tasks around them, and “${target.name}” has none`,
         ],
       ]),
       notes,
-      digest: digestOf(['move', target.id, target.pausedAt !== null], ids),
+      digest: digestOf(['move', target.id, target.pausedAt !== null, audience.key], ids),
     },
   };
 }
@@ -253,6 +294,7 @@ export async function moveTasks(
           return { ok: false, error: 'changed', plan: locked.plan };
         }
         const { plan } = locked;
+        const losing = await batchesLosingOpenTasks(tx, project.id, plan.ids, targetId);
         await tx.$executeRaw`
           UPDATE "Task" SET "batchId" = ${targetId}
           WHERE id = ANY(${plan.ids}::text[]) AND "projectId" = ${project.id}`;
@@ -270,6 +312,9 @@ export async function moveTasks(
           },
           createdAt: now,
         });
+        // a batch whose last open tasks went elsewhere is done
+        await tasksLeftBatches(tx, project.id, losing, now);
+        await queueMoved(tx, project.id, now);
         return { ok: true, plan };
       },
       { timeout: 30_000 },
@@ -283,6 +328,7 @@ export type GoldPlan = {
   target: { id: string; name: string };
   ids: string[];
   leftOut: LeftOut[];
+  notes: string[];
   digest: string;
 };
 
@@ -312,8 +358,10 @@ export async function planGold(
              count(*) FILTER (WHERE ${regular} AND NOT ${done})::int AS unfinished,
              count(*) FILTER (WHERE ${regular} AND ${done} AND ${live})::int AS used
       FROM "Task" t WHERE ${where}`,
-    prisma.$queryRaw<Array<{ id: string; data: Record<string, unknown>; consensus: unknown }>>`
-      SELECT t.id, t.data, t.consensus FROM "Task" t
+    prisma.$queryRaw<
+      Array<{ id: string; batchId: string; data: Record<string, unknown>; consensus: unknown }>
+    >`
+      SELECT t.id, t."batchId", t.data, t.consensus FROM "Task" t
       WHERE ${where} AND ${regular} AND ${done} AND NOT ${live}
       ORDER BY t.position, t.id
       LIMIT ${MAX_GOLD_COPIES + 1}`,
@@ -324,19 +372,30 @@ export async function planGold(
     );
   }
   const schema = projectSchema(project);
-  const ids = candidates.filter((t) => parseGold(schema, t.data, t.consensus).ok).map((t) => t.id);
+  const usable = candidates.filter((t) => goldFromConsensus(schema, t.data, t.consensus)?.ok);
+  const ids = usable.map((t) => t.id);
+  const from = [...new Set(usable.map((t) => t.batchId))];
+  const audience = await audienceCheck(project.id, target.id, from, prisma);
+  const otherPeople = usable.filter((t) => audience.differs.has(t.batchId)).length;
   return {
     ok: true,
     plan: {
-      target,
+      target: { id: target.id, name: target.name },
       ids,
+      // a task that does not belong among the others tells people it is gold
+      notes:
+        otherPeople > 0
+          ? [
+              `“${target.name}” is for ${audience.who}, unlike the batches ${plural(otherPeople, 'of these tasks', 'of these tasks')} ${otherPeople === 1 ? 'comes' : 'come'} from. A task that does not fit in there stands out, and annotators could tell it is gold.`,
+            ]
+          : [],
       leftOut: leftOut([
         [counts.special, 'already gold, or qualification questions'],
         [counts.unfinished, 'not complete, or without a consensus'],
         [counts.used, 'used as gold already'],
         [candidates.length - ids.length, 'with a consensus today’s schema does not allow'],
       ]),
-      digest: digestOf(['gold', target.id], ids),
+      digest: digestOf(['gold', target.id, audience.key], ids),
     },
   };
 }

@@ -1,7 +1,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -88,7 +88,7 @@ export function useKeyScope() {
  */
 export function useKeyNeighbour() {
   const [token] = useState(() => ({}));
-  useEffect(() => {
+  useLayoutEffect(() => {
     shared.interfaces.push(token);
     changed();
     return () => {
@@ -120,14 +120,18 @@ export function focusTarget(target: EventTarget | null): FocusTarget | null {
   };
 }
 
-/** Calls `onKey` with the key-map name of each key press that is meant for the app. */
+/**
+ * Calls `onKey` with the key-map name of each key press that is meant for the
+ * app. Layout effects here and below: a page listens from the moment it is on
+ * the screen, so a key pressed right then is not lost.
+ */
 function useKeys(onKey: (key: string, context: KeyContext) => boolean | void, enabled = true) {
   const handler = useRef(onKey);
-  useEffect(() => {
+  useLayoutEffect(() => {
     handler.current = onKey;
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return;
     const listener = (event: KeyboardEvent) => {
       // One press, one action. A handler that acted has called
@@ -157,7 +161,7 @@ function useKeys(onKey: (key: string, context: KeyContext) => boolean | void, en
  * Pages without keys of their own do not call it.
  */
 export function useHotkeyPage(page: Page | null, mode: string) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!page) return;
     shared.page = { name: page, mode };
     return () => {
@@ -168,7 +172,7 @@ export function useHotkeyPage(page: Page | null, mode: string) {
 
 /** While `open`, only the keys of the cheat sheet work. */
 export function useHotkeyDialog(open: boolean) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     shared.dialogs += 1;
     return () => {
@@ -213,7 +217,7 @@ export function useInterfaceHotkeys(
     () => false,
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return;
     shared.interfaces.push(self);
     changed();

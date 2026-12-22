@@ -48,7 +48,7 @@ function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStream<Uint
  * check of who may have it. Only the project's own tasks are read: the
  * project comes from `requireProject`, which hides other organisations, and a
  * `batch` from another project matches nothing. Takes `format`, `scope`,
- * `batch` and `annotators` from the address. A HEAD request gets the headers
+ * `batch`, `annotators` and `versions` from the address. A HEAD request gets the headers
  * only, reads no labels and is not recorded as a download.
  *
  * With a `selection` from the task table the file holds those tasks, finished
@@ -74,6 +74,9 @@ export async function labelExport(
   const batchId = selection ? null : url.searchParams.get('batch') || null;
   // pseudonyms unless the address is asked for: exports get passed around
   const annotators = url.searchParams.get('annotators') === 'email' ? 'email' : 'pseudonym';
+
+  // only in the formats that say who answered what; the others hold one label per task
+  const versions = format.needs === 'annotations' && url.searchParams.get('versions') === 'yes';
 
   const count = () =>
     selection
@@ -107,16 +110,18 @@ export async function labelExport(
       batch: batchId,
       annotators,
       via,
+      ...(versions ? { versions } : {}),
       ...(selection ? { selection: selection.kind, tasks: await count() } : {}),
     },
   });
-  const context: ExportContext = { schema, projectName: project.name, now: new Date() };
+  const context: ExportContext = { schema, projectName: project.name, now: new Date(), versions };
   const tasks = exportTasks(project, {
     scope,
     batchId,
     annotators,
     needs: format.needs,
     selection,
+    versions,
   });
   return new Response(stream(format.write(context, tasks)), { headers });
 }

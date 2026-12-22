@@ -1,4 +1,10 @@
-import { Prisma, type Assignment, type PayMode, type Project } from '@prisma/client';
+import {
+  Prisma,
+  type Assignment,
+  type PayMode,
+  type Project,
+  type ReviewSample,
+} from '@prisma/client';
 
 import {
   clampActiveSeconds,
@@ -14,10 +20,13 @@ import {
 import type { Finding } from '~/domain/checks';
 import { startOfUtcDay, underLimit } from '~/domain/daily-limit';
 import { sameAnswer } from '~/domain/gold';
+import { isAccepted, isAcceptedUnseen } from '~/domain/outcome';
 import { payableSince } from '~/domain/payouts';
+import { mustReadFirst } from '~/domain/instructions';
 import { goldDraw, SESSION_GAP_MINUTES } from '~/domain/queue-order';
 import { holdCutoff } from '~/domain/review-hold';
 import { decideReview, type SamplingDecision } from '~/domain/review-sampling';
+import { nextStage, readStages, type ReviewStage } from '~/domain/review-stages';
 import { takeBackRefusal, type TakeBackRefusal, type TakeBackState } from '~/domain/take-back';
 import { extensionsLeft, inExtendWindow, MAX_EXTENSIONS } from '~/domain/time-limit';
 import {
@@ -30,17 +39,25 @@ import {
 import { wakeJobs } from '~/lib/jobs.server';
 
 import { logActivity } from './activity.server';
+import { heldOffQueue, reviewsAllOf } from './annotator-holds.server';
+import { batchIsFor } from './audience.server';
+import { goldScoresChanged, queueMoved } from './automation-events.server';
 import { checkBeforeStoring } from './checks.server';
 import { notify } from './notifications.server';
 import { blockedByDispute } from './disputes.server';
 import { scoreGoldSubmission } from './gold.server';
+import { newestVersion, standingOf, waitingToRead } from './instructions.server';
 import { startLlmCheck } from './llm-check.server';
 import { isAnnotatorFlagged } from './quality.server';
+import { SENT_BACK } from './review-state.server';
 import { refreshTaskStatus } from './tasks.server';
 
 export type ClaimResult =
   | { ok: true; assignment: Assignment; resumed: boolean }
-  | { ok: false; reason: 'inactive' | 'empty' | 'unqualified' | 'limit' };
+  | {
+      ok: false;
+      reason: 'inactive' | 'empty' | 'unqualified' | 'limit' | 'instructions' | 'held';
+    };
 
 const MAX_CLAIM_ATTEMPTS = 5;
 
@@ -61,8 +78,8 @@ export function findActiveAssignment(projectId: string, userId: string, now = ne
 
 /**
  * SQL condition on task `t`: open, not part of the qualification test, not a
- * retired gold task, not in a paused batch, not already claimed, done or
- * skipped by this annotator, and (unless it is a gold task) with fewer live
+ * retired gold task, not in a paused batch or one that is for other people
+ * (`batchIsFor`), not already claimed, done or skipped by this annotator, and (unless it is a gold task) with fewer live
  * claims and submissions than `overlap` plus the extra slots a task under the
  * agreement threshold was given. A completed task and the gold tasks
  * copied from it are one group: someone who has labeled, skipped or holds any
@@ -86,7 +103,10 @@ function eligibleFor(userId: string, overlap: Prisma.Sql): Prisma.Sql {
     AND NOT t."isQualification"
     AND t."goldRetiredAt" IS NULL
     AND NOT EXISTS (
-      SELECT 1 FROM "Batch" held WHERE held.id = t."batchId" AND held."pausedAt" IS NOT NULL
+      SELECT 1 FROM "Batch" held
+      WHERE held.id = t."batchId"
+        AND (held."pausedAt" IS NOT NULL
+          OR NOT ${batchIsFor(Prisma.sql`held`, Prisma.sql`${userId}`)})
     )
     AND NOT EXISTS (
       SELECT 1 FROM "Assignment" mine
@@ -197,8 +217,10 @@ function goldDueCtes(options: Omit<PickOptions, 'wait'>, goldEvery: number): Pri
  * 1. With gold spacing on, the kind of task that is wanted now (gold when one
  *    is due, a regular task otherwise) comes first and the other kind second,
  *    so the queue never runs dry while something eligible is left.
- * 2. Batches that are not paused, the highest priority first, then in the
- *    order they were imported.
+ * 2. Batches that are not paused and are for this annotator, the highest
+ *    priority first, then in the order they were imported. `eligibleFor` asks
+ *    the same of every task; asked here too, a batch for other people is
+ *    passed over once and not task by task.
  * 3. Inside a batch, by position or, in a shuffled project, by an HMAC of
  *    the annotator and the task keyed with the project's secret: an order of
  *    their own for everyone, always the same one for the same person, and
@@ -257,6 +279,7 @@ export function nextTaskSql(options: PickOptions): Prisma.Sql {
       SELECT b.id
       FROM "Batch" b
       WHERE b."projectId" = ${project.id} AND b."pausedAt" IS NULL
+        AND ${batchIsFor(Prisma.sql`b`, Prisma.sql`${userId}`)}
       ORDER BY
         b.priority DESC,
         -- when it was imported, and not its lowest task number: a task that is
@@ -363,7 +386,7 @@ export async function countAvailable(
   if (projectIds.length === 0) return new Map();
   // the slot counter counts a claim past its limit until it is marked expired
   await expireClaims(projectIds, now);
-  const [rows, atLimit] = await Promise.all([
+  const [rows, atLimit, toRead, held] = await Promise.all([
     prisma.$queryRaw<Array<{ projectId: string; count: bigint }>>`
       SELECT t."projectId", count(*) AS count
       FROM "Task" t
@@ -372,9 +395,13 @@ export async function countAvailable(
         AND ${eligibleFor(userId, Prisma.sql`p.overlap`)}
       GROUP BY t."projectId"`,
     projectsAtLimit(projectIds, userId, now),
+    waitingToRead(projectIds, userId),
+    heldOffQueue(projectIds, userId),
   ]);
-  // a claim refuses someone at the daily limit, so the dashboard offers nothing there
-  return new Map(rows.map((r) => [r.projectId, atLimit.has(r.projectId) ? 0 : Number(r.count)]));
+  // a claim refuses someone at the daily limit, off the queue, or who has to
+  // read the new instructions first, so the dashboard offers nothing there
+  const refused = (id: string) => atLimit.has(id) || toRead.has(id) || held.has(id);
+  return new Map(rows.map((r) => [r.projectId, refused(r.projectId) ? 0 : Number(r.count)]));
 }
 
 /**
@@ -449,6 +476,9 @@ export async function claimNextTask(
   const existing = await findActiveAssignment(project.id, userId, now);
   if (existing) return { ok: true, assignment: existing, resumed: true };
   if (project.status !== 'ACTIVE') return { ok: false, reason: 'inactive' };
+  if ((await heldOffQueue([project.id], userId)).has(project.id)) {
+    return { ok: false, reason: 'held' };
+  }
   if (project.qualificationRequired) {
     const member = await prisma.projectMember.findUnique({
       where: { projectId_userId: { projectId: project.id, userId } },
@@ -483,6 +513,11 @@ export async function claimNextTask(
           const { submittedToday, open } = await dailyCount(tx, project.id, userId, now);
           if (!underLimit(project.dailyTaskLimit, submittedToday, open)) return 'limit' as const;
         }
+        // Read here and not before the transaction: a save that asks for a
+        // confirmation holds from the moment it is committed, also for a page
+        // that was open. Claims they hold were returned above and never wait.
+        const instructions = await standingOf(tx, project.id, userId);
+        if (mustReadFirst(instructions)) return 'instructions' as const;
         const first = await pickWithKind(tx, pick);
         if (!first || (!first.wanted && !waitedForWanted)) {
           const next = await pickNextTask(tx, { ...pick, lock: 'none' });
@@ -497,19 +532,22 @@ export async function claimNextTask(
         SELECT ${eligibleFor(userId, Prisma.sql`${project.overlap}`)} AS eligible
         FROM "Task" t WHERE t.id = ${taskId}`;
         if (!check?.eligible) return null;
-        return tx.assignment.create({
+        const claim = await tx.assignment.create({
           data: {
             projectId: project.id,
             taskId,
             userId,
             claimedAt: now,
             expiresAt: addMinutes(now, project.timeLimitMinutes),
+            instructionsAtClaim: instructions.current,
           },
         });
+        await queueMoved(tx, project.id, now);
+        return claim;
       }),
     );
     if (outcome === 'empty') return { ok: false, reason: 'empty' };
-    if (outcome === 'limit') return { ok: false, reason: 'limit' };
+    if (outcome === 'limit' || outcome === 'instructions') return { ok: false, reason: outcome };
     if (outcome && 'resumed' in outcome && outcome.resumed) {
       return { ok: true, assignment: outcome.resumed, resumed: true };
     }
@@ -601,10 +639,14 @@ async function sampleForReview(
   projectId: string,
   userId: string,
   samplePercent: number,
+  reviewAll: boolean,
   random: () => number,
 ): Promise<SamplingDecision> {
-  if (samplePercent >= 100) {
-    return decideReview({ samplePercent, sentToReviewBefore: 0, flagged: false }, random);
+  if (samplePercent >= 100 || reviewAll) {
+    return decideReview(
+      { samplePercent, sentToReviewBefore: 0, flagged: false, reviewAll },
+      random,
+    );
   }
   const [sentToReviewBefore, flagged] = await Promise.all([
     prisma.assignment.count({
@@ -613,6 +655,35 @@ async function sampleForReview(
     isAnnotatorFlagged(projectId, userId),
   ]);
   return decideReview({ samplePercent, sentToReviewBefore, flagged }, random);
+}
+
+/** Review is off, or the task is gold: no stage of the project looks at it. */
+const NO_REVIEW: SamplingDecision = { review: false, sample: null };
+
+/**
+ * Where a new submission starts. What the project's sample draws goes to the
+ * first review stage, or to the one review of a project without stages. What
+ * it does not draw goes on to the stages after it, which draw their own share
+ * of it; only when none of them does is it accepted without a review.
+ */
+function placeSubmission(
+  stages: ReviewStage[] | null,
+  sampling: SamplingDecision,
+  random: () => number,
+): {
+  reviewStatus: 'PENDING' | 'NOT_REQUIRED';
+  reviewStage: string | null;
+  sample: ReviewSample | null;
+} {
+  const { sample } = sampling;
+  if (sampling.review) {
+    return { reviewStatus: 'PENDING', reviewStage: stages?.[0].key ?? null, sample };
+  }
+  const later =
+    stages && sampling !== NO_REVIEW ? nextStage(stages, stages[0], new Set(), random) : null;
+  return later
+    ? { reviewStatus: 'PENDING', reviewStage: later.key, sample: 'DRAWN' }
+    : { reviewStatus: 'NOT_REQUIRED', reviewStage: null, sample };
 }
 
 /**
@@ -712,18 +783,22 @@ export async function submitAssignment(
   });
 
   // The sample is drawn here, once, and the outcome is stored. Nothing that
-  // reads the submission later draws again.
-  const sampling: SamplingDecision =
-    input.reviewRequired && !task.isGold
-      ? await sampleForReview(
-          found.assignment.projectId,
-          userId,
-          input.reviewSamplePercent ?? 100,
-          random,
-        )
-      : { review: false, sample: null };
+  // reads the submission later draws again. Work of a person a manager wants
+  // reviewed goes to review also in a project that reviews nothing.
+  const reviewAll = !task.isGold && (await reviewsAllOf(found.assignment.projectId, userId));
+  let sampling: SamplingDecision = NO_REVIEW;
+  if (input.reviewRequired && !task.isGold) {
+    sampling = await sampleForReview(
+      found.assignment.projectId,
+      userId,
+      input.reviewSamplePercent ?? 100,
+      reviewAll,
+      random,
+    );
+  } else if (reviewAll) {
+    sampling = { review: true, sample: 'PERSON' };
+  }
 
-  const reviewStatus = sampling.review ? 'PENDING' : 'NOT_REQUIRED';
   const outcome = await retryOnLockConflict(() =>
     prisma.$transaction(async (tx) => {
       // The person's clock first, in every transaction that credits time: the
@@ -776,9 +851,18 @@ export async function submitAssignment(
       // The rate is frozen in the write that submits the work, and it is read
       // here, in the same transaction, holding the project row: a settings save
       // that changes the rate either waits for this submission or is seen by it.
-      const [pay] = await tx.$queryRaw<Array<{ rateCents: number; payMode: PayMode }>>`
-      SELECT "rateCents", "payMode" FROM "Project"
+      const [pay] = await tx.$queryRaw<
+        Array<{ rateCents: number; payMode: PayMode; reviewStages: unknown }>
+      >`
+      SELECT "rateCents", "payMode", "reviewStages" FROM "Project"
       WHERE id = ${found.assignment.projectId} FOR SHARE`;
+      // Which review it waits for, if any. The stages are read under the same
+      // lock, so a change of them is either waited for or moves this too.
+      const { reviewStatus, reviewStage, sample } = placeSubmission(
+        readStages(pay.reviewStages),
+        sampling,
+        random,
+      );
       // only a claim that is still active is written, so a form posted twice
       // cannot replace the first outcome with a second draw
       const [submitted] = await tx.assignment.updateManyAndReturn({
@@ -786,6 +870,9 @@ export async function submitAssignment(
         data: {
           status: 'SUBMITTED',
           submittedAt: now,
+          // the claim keeps the version it started under; this one says
+          // whether the text changed before the answer came in
+          instructionsAtHandIn: await newestVersion(tx, found.assignment.projectId),
           rateCents: pay.rateCents,
           payMode: pay.payMode,
           // work that needs no review is payable from this moment
@@ -798,7 +885,8 @@ export async function submitAssignment(
           ...suggestionUse(task.suggestion, input.answer, found.assignment.fromSuggestion),
           goldScore,
           reviewStatus,
-          reviewSample: sampling.sample,
+          reviewStage,
+          reviewSample: sample,
           ...warningsToKeep(checked.ignored),
           activeSeconds: credit.seconds,
           ...NO_DRAFT,
@@ -807,10 +895,13 @@ export async function submitAssignment(
       if (submitted) await recordCredit(tx, clock, credit, now);
       // work that no reviewer will see is accepted at once and can complete the
       // task, in the same transaction as the write that accepts it
-      if (submitted && !sampling.review && !task.isGold) {
+      if (submitted && isAccepted(reviewStatus) && !task.isGold) {
         await refreshTaskStatus(submitted.taskId, tx, now);
       }
       if (submitted && !task.isGold) await startLlmCheck(tx, submitted, now);
+      if (submitted && goldScore !== null) {
+        await goldScoresChanged(tx, submitted.projectId, [userId], now);
+      }
       return submitted ? { ok: true as const, assignment: submitted } : null;
     }),
   );
@@ -872,6 +963,8 @@ function limitSeconds(assignment: Revised): number {
  * while they dispute the decision: it is revise or dispute, never both. The
  * time spent revising is added to the active time through `creditTime`, held
  * to `revisionCap`. The rate stays the one frozen at the first submission.
+ * With review stages it goes back to the one that sent it, which
+ * `Assignment.reviewStage` still holds.
  */
 export async function resubmitAssignment(
   assignmentId: string,
@@ -902,8 +995,7 @@ export async function resubmitAssignment(
       const sentBack: Prisma.AssignmentWhereInput = {
         id: assignmentId,
         userId,
-        status: 'SUBMITTED',
-        reviewStatus: 'SENT_BACK',
+        ...SENT_BACK,
       };
       const current = await tx.assignment.findFirst({ where: sentBack, select: REVISION_FIELDS });
       // the page counts on from the time saved with the draft, so the form has
@@ -947,7 +1039,7 @@ export async function resubmitAssignment(
       // the review draw made at its first submission is kept, so taking back
       // is not a way to draw again. Work that needed no review is accepted
       // again at once, a gold task scored again.
-      const accepted = current?.takenBackFrom === 'NOT_REQUIRED';
+      const accepted = isAcceptedUnseen(current?.takenBackFrom);
       const gold =
         accepted && current?.task.isGold
           ? {
@@ -966,6 +1058,7 @@ export async function resubmitAssignment(
           answer: input.answer,
           reviewStatus: accepted ? 'NOT_REQUIRED' : 'PENDING',
           submittedAt: now,
+          instructionsAtHandIn: current ? await newestVersion(tx, current.projectId) : null,
           reviewedAt: null,
           // work that needed no review was payable from its first submission,
           // which this field still holds; that date stays, so a pay period
@@ -984,6 +1077,9 @@ export async function resubmitAssignment(
       }
       if (result.count > 0 && current && !current.task.isGold) {
         await startLlmCheck(tx, { id: assignmentId, projectId: current.projectId }, now);
+      }
+      if (result.count > 0 && accepted && current?.task.isGold) {
+        await goldScoresChanged(tx, current.projectId, [userId], now);
       }
       if (result.count === 0) {
         const exists = await tx.assignment.count({ where: { id: assignmentId, userId } });

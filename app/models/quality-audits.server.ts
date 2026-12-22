@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { Prisma, type Project, type QualityAudit } from '@prisma/client';
 
 import { validateAnswer, type Answer } from '~/domain/answers';
+import { activeCategories } from '~/domain/error-categories';
 import { finalAnswer } from '~/domain/outcome';
 import {
   changesSinceDraw,
@@ -26,7 +27,9 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, ROLES } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { projectCategories } from './error-categories.server';
 import { notify } from './notifications.server';
+import { ACCEPTED_SQL } from './review-state.server';
 
 /**
  * Quality audits: random samples of accepted work, looked at by people who
@@ -40,7 +43,7 @@ import { notify } from './notifications.server';
  */
 
 type Db = typeof prisma | Prisma.TransactionClient;
-type ProjectRef = Pick<Project, 'id' | 'orgId' | 'name' | 'schema'>;
+type ProjectRef = Pick<Project, 'id' | 'orgId' | 'name' | 'schema' | 'errorCategories'>;
 
 const REVIEWING = ROLES.filter((role) => can(role, 'review'));
 const MANAGING = REVIEWING.filter((role) => can(role, 'manageProjects'));
@@ -75,8 +78,7 @@ function poolSql(projectId: string, scope: AuditScope): Prisma.Sql {
     JOIN "Task" t ON t.id = a."taskId"
     ${ACCEPTED_BY}
     WHERE a."projectId" = ${projectId}
-      AND a.status = 'SUBMITTED'
-      AND a."reviewStatus" IN ('APPROVED', 'FIXED', 'NOT_REQUIRED')
+      AND ${ACCEPTED_SQL}
       AND a.answer IS NOT NULL
       AND NOT t."isGold" AND NOT t."isQualification"
       AND NOT EXISTS (
@@ -283,12 +285,17 @@ async function drawInto(
     where: { id: actorId },
     select: { name: true },
   });
+  // a finding needs a category: a project that took all of its own off the list
+  // gets the standard ones, which is what an audit without a list reads
+  const categories = activeCategories(projectCategories(project));
   const audit = await tx.qualityAudit.create({
     data: {
       projectId: project.id,
       name: input.name,
       scope,
       schema: project.schema as Prisma.InputJsonValue,
+      // the audit keeps its list, so a later edit of the project's changes nothing in it
+      categories: categories.length > 0 ? categories : undefined,
       seed,
       population: pool.length,
       requestedSize: input.size,
@@ -728,6 +735,7 @@ export async function auditItemView(audit: QualityAudit, itemId: string, schema:
       id: r.id,
       reviewer: r.reviewer.name,
       decision: r.decision,
+      stage: r.stageName,
       qaScore: r.qaScore,
       feedback: r.feedback,
       createdAt: r.createdAt,

@@ -1,11 +1,13 @@
 import { Prisma, type Project } from '@prisma/client';
 
 import { validateAnswer, type Answer } from '~/domain/answers';
-import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
+import { finalAnswer } from '~/domain/outcome';
 import { prisma } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
 import { projectSchema } from './projects.server';
+import { ACCEPTED } from './review-state.server';
+import { taskChanged } from './task-events.server';
 import { acceptedAnswers } from './tasks.server';
 
 /** What the adjudicator settles a task with. */
@@ -89,8 +91,7 @@ export async function adjudicateTask(
         where: {
           id: choice.assignmentId,
           taskId,
-          status: 'SUBMITTED',
-          reviewStatus: { in: [...ACCEPTED_STATUSES] },
+          ...ACCEPTED,
         },
         include: { reviews: true },
       });
@@ -102,7 +103,7 @@ export async function adjudicateTask(
       answer = checked.answer;
     }
 
-    const settled = await tx.task.updateMany({
+    const [settled] = await tx.task.updateManyAndReturn({
       where: { id: taskId, status: 'ADJUDICATION', adjudicatedAt: null },
       data: {
         status: 'COMPLETE',
@@ -114,7 +115,8 @@ export async function adjudicateTask(
         adjudicatedNote: note,
       },
     });
-    if (settled.count === 0) return { ok: false, error: 'not_waiting' };
+    if (!settled) return { ok: false, error: 'not_waiting' };
+    await taskChanged(tx, task, settled, now);
     await logActivity(tx, {
       orgId: project.orgId,
       projectId: project.id,
@@ -161,6 +163,8 @@ export async function sendToAdjudication(
       detail: { taskId, position: task.position },
       createdAt: now,
     });
+    const { agreement } = merged;
+    await taskChanged(tx, task, { ...task, status: 'ADJUDICATION', agreement }, now);
     return { ok: true };
   });
 }
@@ -173,7 +177,7 @@ export async function listAdjudication(projectId: string, userId: string) {
     include: {
       batch: { select: { name: true } },
       assignments: {
-        where: { status: 'SUBMITTED', reviewStatus: { in: [...ACCEPTED_STATUSES] } },
+        where: ACCEPTED,
         select: { userId: true },
       },
     },

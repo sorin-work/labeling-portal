@@ -404,6 +404,18 @@ describe('the api', () => {
     expect(found.json).toMatchObject({
       tasks: [{ externalId: 't1', status: 'OPEN', consensus: null, agreement: null }],
     });
+    // by its own id too, which is what the links of a webhook use
+    const [other] = await createTasks((await setup()).project.id, [{ text: 'not ours' }]);
+    const { id } = await prisma.task.findFirstOrThrow({ where: { projectId: project.id } });
+    const byId = (task: string) =>
+      call(
+        tasksLoader,
+        `/api/v1/projects/${project.id}/tasks?id=${task}`,
+        { token: read },
+        { projectId: project.id },
+      );
+    expect((await byId(id)).json).toMatchObject({ tasks: [{ id, externalId: 't1' }] });
+    expect((await byId(other.id)).status).toBe(404);
     const missing = await call(
       tasksLoader,
       `/api/v1/projects/${project.id}/tasks?externalId=zz`,
