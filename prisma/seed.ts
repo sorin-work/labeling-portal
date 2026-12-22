@@ -43,6 +43,7 @@ import {
   sceneRows,
   streetRows,
 } from './seed-data';
+import { seedModelResults } from './seed-model-results';
 import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
 import { seedTeams } from './seed-teams';
@@ -308,6 +309,10 @@ async function main() {
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
+  await seedModelResults(prisma, org.id, {
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
   await seedLayouts(prisma, org.id);
   await seedTemplates(
     prisma,
@@ -328,7 +333,7 @@ async function main() {
   });
 
   console.log(
-    `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 2} projects (password: ${DEMO_PASSWORD})`,
+    `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 3} projects (password: ${DEMO_PASSWORD})`,
   );
 }
 
