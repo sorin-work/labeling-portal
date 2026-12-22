@@ -55,3 +55,54 @@ jobs:
             -e PGHOST=localhost -e PGUSER=labeling -e PGPASSWORD=labeling -e PGDATABASE=labeling_test \
             -v "${{ github.workspace }}/docker:/scripts:ro" \
             postgres:17-alpine sh /scripts/check-backup.sh
+
+  # beside the job above, not after it, so neither waits for the other
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: labeling
+          POSTGRES_PASSWORD: labeling
+          POSTGRES_DB: labeling_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U labeling -d labeling_e2e"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # downloads nothing when the cache has the browser
+      - run: npx playwright install --with-deps --only-shell chromium
+
+      - run: npm run test:browser
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-tests
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
