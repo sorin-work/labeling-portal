@@ -4,6 +4,10 @@
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
 
+import { parseAnchor } from '../app/domain/comments';
+
+import { CHAT_SCHEMA } from './seed-conversation';
+
 type Ids = { reviewer: string; manager: string; annotators: string[] };
 type Say = [author: string, body: string, minutesAgo: number, mentions?: Prisma.InputJsonValue];
 
@@ -106,6 +110,23 @@ export async function seedComments(prisma: PrismaClient, projectId: string, ids:
           [{ id: ids.manager, text: 'Priya Natarajan' }],
         ],
       ]);
+    }
+  }
+
+  if (project.kind === 'CONVERSATION') {
+    const work = await handedIn(ana);
+    const anchor =
+      work && parseAnchor(CHAT_SCHEMA, work.task.data as never, '{"on":"turn","turn":2}');
+    if (work && anchor?.ok) {
+      await thread(
+        prisma,
+        { projectId, taskId: work.taskId, assignmentId: work.id },
+        [
+          [ana, 'It puts its mistake right later. Does this still count as gone wrong?', 95],
+          [ids.reviewer, 'Yes: the changes were gone by then. Mark the turn that did it.', 70],
+        ],
+        { anchor: anchor.anchor },
+      );
     }
   }
 }
