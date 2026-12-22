@@ -83,7 +83,7 @@ export async function seedModelResults(
     data: {
       orgId,
       name: 'Four assistants compared',
-      description: 'Which of two answers is better? The results page says which model wins.',
+      description: 'Which of two answers is the better one?',
       instructions:
         '# Which answer is better?\n\nRead the question first and both answers to the end. Choose the one you would rather have got. Length alone is no reason.\n',
       kind: 'PAIRWISE',
