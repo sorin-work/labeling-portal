@@ -58,6 +58,7 @@ lists who can open each page.
 | `/audit`                            | The organisation's audit trail           | admin                                        |
 | `/account`                          | Password, sessions, tokens, teams        | signed in                                    |
 | `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
+| `/files/:sealed`                    | A picture the portal keeps               | the person it was made for, with the task    |
 
 The project's rule checks are saved on the settings page by a form of their
 own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
@@ -122,6 +123,17 @@ has arrived.
 automation posts `name`, `enabled` and the rule as JSON in `rule`, and gets 400
 with `errors` by place when something in it is not right; the page of one also
 takes `intent=remove`. `?example=` on the page for a new one fills in a start.
+
+`/projects/:id/uploads` takes the files of an import, for managers and from a
+page of this site: POST `{ name, bytes }` as JSON answers `{ ok, id, address }`,
+the browser PUTs the file to `address`, and the import form posts the ids in
+`uploads`, separated by spaces. DELETE `{ id }` removes one. With a folder as
+storage the address is `/uploads/:id` with a date and a signature, which takes
+exactly the announced number of bytes; with a bucket it is the bucket's.
+`/files/:sealed` needs `until` and `sig` from the page that showed the task, and
+answers 410 once it has run out and 404 for everything else that is wrong.
+`/files/:sealed/again` answers `{ address }`, a new one, while the person may
+still see the task. See [files](files.md).
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.

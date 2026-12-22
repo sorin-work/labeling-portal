@@ -1292,6 +1292,54 @@ A rule of a project: "When ..., if ..., then ...". The code: `domain/automations
 - **Copies.** "Duplicate project" copies no automations: they name batches and
   webhooks that the copy does not have.
 
+## Pictures the portal keeps
+
+What users see of it is in [files](files.md). A task holds the name of a file in
+its row and nothing else; `StoredFile` ties the name to an object, per project.
+
+- **Storage** (`app/lib/file-storage.server.ts`): a folder or an S3-compatible
+  bucket behind one type, `FileStorage`. `fileStorage()` is null without
+  settings, and everything else asks it first. Requests to a bucket are signed
+  by `domain/s3-signature.ts`, tested against the examples Amazon publishes.
+  A key is made of ids from the database (`storageKey`) and checked again by the
+  storage. A name from outside is never part of a path.
+- **Upload.** `startUpload` writes a `FileUpload` row and gives out an address
+  for exactly the announced number of bytes: the bucket's own, or `/uploads/:id`
+  for a folder. What arrives is under `incoming/` and is shown to nobody. An
+  address for an upload still works after the file was looked at, so an upload
+  is never served or kept as it is: the import reads the bytes, checks those
+  bytes, and writes them as a new object.
+- **Zip files** are read by `domain/zip-read.ts` through ranges: the directory
+  first, then only what rows name, one file at a time in memory. The comment at
+  the top of that file lists what is refused.
+- **Import.** `importFiles` gives `importFile` three things: what is wrong with
+  a name (`ImportOptions.fileProblem`; the rows are read twice, first to collect
+  the names), `keep`, which stores what is new, and `done`. A `StoredFile` is
+  written before its object, without a name. `createBatch` gives the names in
+  the transaction that writes the tasks (`claimFiles`), so a file without a name
+  is one nobody uses, whatever stopped the import. Lock order: project `FOR
+SHARE`, the advisory lock on the project's file names, then the files used
+  again `FOR SHARE`.
+- **Showing.** Every loader that sends a task's data to the browser sends it
+  through `pageTaskData` or `pageData` (`app/models/files.server.ts`), after it
+  has decided that the person may see the task. Names become addresses there. A
+  new page with task data has to do the same; without it the picture does not
+  load, and nothing leaks.
+- **The address** (`app/lib/file-address.server.ts`) has a sealed part with file,
+  task and person, encrypted because ids are in the order of time and a gold
+  copy's picture is older than its neighbours, and a date with a signature.
+  `openFile` asks again at every request who the session is and whether the
+  task is theirs to see (`maySeeTask`). A new role or a new way to see a task
+  needs an answer there. The sealed part stays the same when the date changes,
+  so `useImageFailed` keeps the picture on screen when a loader runs again, and
+  asks for a new address once when one fails.
+- **The end.** `deleteBatch` adds a `files-unused` job when the project has
+  files. The job takes the name from every file that no task of the project has
+  in any field, holding the files `FOR UPDATE`, and then deletes the objects and
+  the rows. An import that wants one of them again at the same moment either has
+  its tasks counted or fails with `files_changed`. `files-cleanup` runs once a
+  day for uploads and nameless files that are left over.
+
 ## Background jobs
 
 `Job` rows hold work that runs off the request: a kind, a JSON payload, when
@@ -1299,8 +1347,9 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`llm-suggest`, `webhook`, `automation`, `automation-time`, and `forecast`,
-`webhook-cleanup` and `automation-day`, which run once a day.
+`llm-suggest`, `webhook`, `automation`, `automation-time`, `files-unused`, and
+`forecast`, `webhook-cleanup`, `automation-day` and `files-cleanup`, which run
+once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -2203,6 +2252,14 @@ breaking one of them loses backups:
 - A row is in the next dump, not its own, so a restored database lists the
   runs up to the dump before the restored one, and the dashboard says so.
   The script keeps the newest 500 rows.
+
+- Pictures the app keeps in a folder are copied after the dump, never before:
+  later ones are copied too much, earlier ones would be missing. The list of a
+  dump is written once all of its pictures are copied, and a copy is only
+  removed when every dump has a list and none names it. A copy that fails makes
+  the row of the dump a failure, so that admins hear of it, but does not count
+  as a failed dump for the loop: a new dump a minute later would push out an old
+  one each time.
 
 `docker/check-backup-loop.sh` checks the loop, the pruning and the restore
 with stand-ins for the database tools, a pretend set of databases and dump

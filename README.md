@@ -65,6 +65,10 @@ or fix the work.
 - **Import** CSV, TSV, JSON Lines or a JSON array into batches. A file goes
   in completely or not at all, with the lines that failed listed; example
   files and gold answers in a `_gold` column
+- **Private pictures**: with a folder or an S3-compatible bucket set up, an
+  import can bring its pictures in a zip. Only people who may see a task get
+  its picture, at an address that runs out after minutes, and the pictures go
+  with their batch ([docs/files.md](docs/files.md))
 - **Task queue**: claim the next task, time limits with automatic release of
   abandoned claims, up to three extensions per claim, skip with a reason,
   release.
@@ -289,6 +293,8 @@ npm run dev              # http://localhost:4421
 | `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model features; empty: nothing is sent  |
 | `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks                   |
 | `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
+| `FILES_DIR`              | (empty)               | Folder for pictures the app keeps itself; empty: off                    |
+| `S3_ENDPOINT`, `S3_...`  | (empty)               | Or a bucket for them, see [docs/files.md](docs/files.md)                |
 
 ## Background jobs
 
@@ -493,7 +499,10 @@ Good to know:
 - `docker compose down -v` removes the database volume, not the dumps.
 - The images of image classification and box projects are not in the
   database. A task only holds their URL, so the files stay wherever that
-  points.
+  points. Pictures the portal keeps itself in a folder (`FILES_DIR`) are copied
+  after each dump to `files/` next to the dumps, once each, with a list per
+  dump, and a restore puts back what is missing. Those in a bucket are not
+  copied. More in [docs/files.md](docs/files.md#backups).
 - With `SEED_DEMO` left on, the app adds the demo organisation on start when
   the restored data does not have it.
 - `docker-compose.dev.yml` is only a database for local development and has
@@ -544,6 +553,7 @@ docs/            architecture, routes, import/export formats, quality metrics
 More detail: [architecture](docs/architecture.md),
 [routes and permissions](docs/routes.md),
 [import and export formats](docs/import-export.md),
+[pictures the portal keeps](docs/files.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).
 

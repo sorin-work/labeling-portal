@@ -196,6 +196,12 @@ covered by that check:
   already imported with it. They keep their addresses and are still handed
   out; take such a batch out of the queue by pausing it, or remove it.
 
+Where the installation has a storage for files, such a field also takes the
+**name of a file** (`cat-01.jpg`, `night/cat-02.jpg`): one that is sent along
+with the import, in a zip or by itself, or one the project has already. The task
+keeps the name, and so does every export. [Pictures the portal keeps](files.md)
+has the rules and the limits. Without a storage a name is refused.
+
 ### Suggested answers (`_prediction`)
 
 A `_prediction` column holds a suggested answer for the task, for example the
@@ -380,7 +386,7 @@ the same way.
 ### COCO
 
 `info`, `categories` (in schema order, ids from 1), `images` (`id`,
-`file_name` with the image address, `width`, `height`, `task_id`) and
+`file_name` with the image address or the name of the file, `width`, `height`, `task_id`) and
 `annotations` (`bbox` as `[x, y, width, height]` in pixels, `area`,
 `category_id`, `image_id`).
 
@@ -396,7 +402,8 @@ A zip with:
   `height`, `boxes` for every exported task. `file` is empty for a task
   without a label.
 
-The images are not in the zip. The portal only knows their addresses.
+The images are not in the zip. The manifest has their addresses, or for
+[pictures the portal keeps](files.md) their names.
 
 ### Pascal VOC
 
