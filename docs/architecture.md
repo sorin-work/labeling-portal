@@ -148,7 +148,9 @@ them what comes next. The order:
    their first task and leave a regular slot unused. Without spacing, gold tasks
    stay where their position puts them, as before.
 2. **Batches**: not paused (`Batch.pausedAt`), the highest `Batch.priority`
-   first, then in import order (the batch's first position).
+   first, then in the order they were imported (`Batch.createdAt`). The
+   batch's lowest task number only settles ties: a task that is moved to
+   another batch keeps its number and must not pull that batch forward.
 3. **Inside a batch**: by position, or with `Project.queueOrder = SHUFFLED`
    by the HMAC of the annotator and the task: the order is the annotator's own
    and stays the same for them.
@@ -796,6 +798,94 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
   or is zoomed sets `touch-action: none`, so a finger draws and moves instead
   of scrolling the page. There is no pinch zoom.
 
+## The task table
+
+`/projects/:id/tasks` lists a project's tasks with columns the reader
+chooses, filters that combine, saved views and actions on many rows. It is
+open to who may open the single task page, managers and reviewers, and a row
+says no more than that page does: that a task is gold is shown, its expected
+answer and the scores are not.
+
+The parts are separate, so another way to show the same tasks can use all but
+the last:
+
+- `domain/task-filters.ts` reads an address into a `TaskView` (filter, sort,
+  columns) and writes it back in its shortest form. Page, saved views, bulk
+  actions and the download all go through it. What it does not know it drops,
+  and lists and texts have a maximum length.
+- `models/task-query.server.ts` turns a filter into SQL (`taskWhere`, values
+  only as parameters), and has the page (`taskPage`), the count
+  (`countTasks`, which stops at 10,000 and then says "more than") and what a
+  row shows (`taskRows`).
+- `models/task-bulk.server.ts` and `models/task-views.server.ts` are the
+  actions and the saved views.
+- `components/task-table/` draws it.
+
+**Filters** are joined with AND, the values inside one with OR. The ones about
+answers (review state, annotator, day it was answered) have to hold for one
+and the same answer. Agreement is compared as the whole percent the page
+shows. Days are in UTC. "Last change" is worked out from the dates of the task
+and its claims, answers and reviews; there is no column for it.
+
+**Pages** start after a task and not at an offset, so a page never skips or
+repeats a task because others came or went, and a late page costs what an
+early one costs. Every sort ends in the task's number and id. Empty values are
+last in both directions.
+
+Measured on 40,000 tasks with 1.5 KB of text and 74,000 assignments, median
+of five runs of the page's statement, on a machine that was busy with other
+work (so read them as sizes, not as exact times):
+
+| What                                        | Without the index | With it      |
+| ------------------------------------------- | ----------------- | ------------ |
+| No filter, first page and one far down      | 38, 34 ms         | 0.1, 0.1 ms  |
+| Label in the result                         | 33 ms             | 0.1 ms       |
+| Agreement range                             | 33 ms             | 0.3 ms       |
+| One annotator                               | 26 ms             | 1.7 ms       |
+| One batch                                   | 5 ms              | 15 ms        |
+| Answers waiting for review                  | 79 ms             | 53 ms        |
+| Sorted by external id, agreement, completed | 39 ms             | 22 to 30 ms  |
+| Sorted by last change                       | 335 ms            | 227 ms       |
+| Text that no task has                       | 207 ms            | 180 ms       |
+| Text that 111 tasks have                    | 0.2 to 1.2 s      | 0.2 to 1.2 s |
+
+The index is `Task(projectId, position)`, 3 MB next to a table of 102 MB, and
+an import of 5,000 rows took as long with it as without. `(projectId,
+position, id)` was as fast at nearly twice the size. Counting took up to
+40 ms, and about 200 ms with a text search. A text search and the last change
+read every task of the project. They have no index: one on the text would be
+large, and the last change is not stored.
+
+**Actions** work on ticked rows (200 at most) or on everything the filter
+finds. The server works out a plan: which tasks, which are left out and why,
+and a digest of exactly that. The page shows the plan with the number on the
+button and sends the digest back, and the server makes the plan again. When it
+is another one, nothing is done and the new plan is shown to confirm.
+
+- **Move to another batch**, 5,000 at most (`moveTasks`). A task keeps its
+  number, its answers, its reviews and its claims; whoever is working on it
+  hands it in as usual. Locks: the target batch (`FOR KEY SHARE`), then the
+  task rows in id order (`FOR NO KEY UPDATE`), and the plan is compared again
+  once they are held. No assignment row is locked or written. `deleteBatch`
+  locks its batch before it looks for work, so it either sees the tasks that
+  were moved in or the move finds the batch gone. Left out are qualification
+  questions, tasks of a batch the suggestion rule is still running over, and
+  gold tasks when the target would have no open task to put them among. The
+  plan also says when the target is paused, when tasks leave a paused batch
+  and when gold is left behind alone.
+- **Use as gold**, 200 at most, is `promoteToGold` with its own rules and
+  locks. The plan only says beforehand what those rules will take.
+- **Export** leads to the usual download with the selection and the confirmed
+  number (see [import-export](import-export.md#exporting-a-selection)).
+
+**Saved views** are an address with a name (`TaskView`). A private one is seen
+by its owner only, admins included. Sharing one with the project takes a
+manager, and a shared one can be changed or deleted by every manager and by
+nobody else, not even an owner who is no manager any more (`mayChangeView`).
+A change names the version the page showed, so two people saving over the same
+view do not undo each other unseen. Changes to shared views are in the audit
+trail.
+
 ## Quality
 
 - **Gold tasks** are mixed into the queue and scored against the known answer.
@@ -1014,7 +1104,8 @@ turns an entry into the sentence both pages show, and covers every action.
   archived; settings saves with what changed; batches imported, deleted,
   reprioritised, paused and resumed; people added to or removed from a
   project and qualification resets; gold tasks made, edited, retired, brought
-  back and rescored; review decisions (whose work, which task, the decision
+  back and rescored; tasks moved to another batch (how many, from where, which
+  numbers) and shared views of the task table; review decisions (whose work, which task, the decision
   and the QA score); settled disputes; people added to the organisation, role
   changes, passwords an admin set, people removed, own password changes,
   sessions ended (signing out everywhere, or an admin ending them);

@@ -117,7 +117,7 @@ On the page of a gold task a manager (admin or project manager) can:
   scores count for nobody. They are kept, so "Bring back" restores them. The
   page says beforehand whose accuracy moves.
 - **Use a completed task as gold**, from its page or for several ticked tasks
-  on the batch page. The task is copied with its consensus as the expected
+  on the batch page or in the task table. The task is copied with its consensus as the expected
   answer (if that is still a valid answer for today's schema). The original
   and its labels stay as they are and stay in the export; gold tasks never
   are. The copy goes into a batch that still has open tasks, the one the

@@ -65,6 +65,12 @@ or fix the work.
 - **Quality**: per-annotator reviewed share, approval rate, QA score, gold
   accuracy, speed and throughput; Cohen's and Fleiss' kappa; consensus answers
   per task
+- **Table of all tasks** in a project with columns to choose, filters that
+  combine (batch, status, review, annotator, label, agreement, dates, gold,
+  text and the fields of the imported row), sorting and views that can be
+  saved and shared. Managers move the ticked tasks, or everything the filters
+  find, to another batch, use them as gold or export them, after seeing how
+  many that is
 - **Gold tasks** scored automatically and a **qualification test** before an
   annotator may work on a project. Managers can correct a gold answer (with a
   history of who changed it and why), rescore the stored answers against it
