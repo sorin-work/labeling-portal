@@ -24,6 +24,15 @@ describe('describeNotification', () => {
     );
   });
 
+  it('names the due date that the forecast passed, and never an amount', () => {
+    expect(
+      describeNotification('forecast.due', { projectName: 'Sentiment', dueDate: '2027-01-10' }),
+    ).toBe('The forecast for “Sentiment” is past its due date (2027-01-10).');
+    expect(
+      describeNotification('forecast.budget', { projectName: 'Sentiment', budgetCents: 5000 }),
+    ).toBe('The cost of “Sentiment”, with the estimate for what is left, is over its budget.');
+  });
+
   it('reads an unknown kind as its name, and has a sentence for every kind', () => {
     expect(describeNotification('something.new', {})).toBe('something.new');
     for (const kind of Object.keys(NOTIFICATION_KINDS)) {

@@ -17,6 +17,7 @@ export const ACTIVITY_ACTIONS = {
   'project.status': 'Project launched, paused or archived',
   'project.duplicated': 'Project copied',
   'project.prelabel': 'Suggestion rule changed',
+  'project.limits': 'Due date or budget changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -232,6 +233,19 @@ export function describeActivity(action: string, detail: unknown): string {
       return typeof d.rule === 'string'
         ? `set the suggestion rule to ${d.rule} (${plural(d.terms, 'word or phrase', 'words and phrases')})`
         : 'turned the suggestion rule off';
+    case 'project.limits': {
+      const day = (value: unknown) => (typeof value === 'string' ? value : 'none');
+      const money = (value: unknown) =>
+        typeof value === 'number' ? `$${centsToDecimal(value)}` : 'none';
+      const parts: string[] = [];
+      if (Array.isArray(d.dueDate)) {
+        parts.push(`the due date from ${day(d.dueDate[0])} to ${day(d.dueDate[1])}`);
+      }
+      if (Array.isArray(d.budgetCents)) {
+        parts.push(`the budget from ${money(d.budgetCents[0])} to ${money(d.budgetCents[1])}`);
+      }
+      return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
+    }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':

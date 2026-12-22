@@ -177,3 +177,17 @@ describe('spot checks and released reservations in the trail', () => {
     ).toBe('released the reservation Rita had on the work of Ann on task #3');
   });
 });
+
+describe('the due date and the budget in the trail', () => {
+  it('names only what changed, with none for a limit that was not there', () => {
+    expect(
+      describeActivity('project.limits', {
+        dueDate: [null, '2027-01-10'],
+        budgetCents: [2000, null],
+      }),
+    ).toBe('changed the due date from none to 2027-01-10 and the budget from $20.00 to none');
+    expect(describeActivity('project.limits', { budgetCents: [null, 123_456] })).toBe(
+      'changed the budget from none to $1234.56',
+    );
+  });
+});
