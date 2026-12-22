@@ -33,6 +33,7 @@ export default [
     route('projects/:projectId/audits/:auditId/items/:itemId', 'routes/quality-audit-item.tsx'),
     route('my-work', 'routes/my-work.tsx'),
     route('payouts', 'routes/payouts.tsx'),
+    route('payouts/lines', 'routes/pay-lines.tsx'),
     route('earnings', 'routes/earnings.tsx'),
     route('people', 'routes/people.tsx'),
     route('teams', 'routes/teams.tsx'),

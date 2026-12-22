@@ -1,11 +1,10 @@
-import { toCsv } from '~/domain/csv';
-import { centsToDecimal } from '~/domain/payouts';
+import { payCsv } from '~/domain/pay-csv';
 import { requireRole } from '~/lib/auth.server';
 import { toDay } from '~/lib/dates';
 import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
 import { logActivity } from '~/models/activity.server';
-import { payRunWithLines } from '~/models/pay-runs.server';
+import { payRunRows, payRunWithLines } from '~/models/pay-runs.server';
 
 import type { Route } from './+types/payouts-run-export';
 
@@ -13,6 +12,7 @@ import type { Route } from './+types/payouts-run-export';
  * The CSV of a closed pay run, read from the lines copied when it was closed,
  * in the same columns as the live report. Nothing that happens later (a
  * renamed project, a removed person, work deleted with its batch) changes it.
+ * Pay for reviews, bonuses and corrections are rows of their own.
  */
 export async function loader({ request, params }: Route.LoaderArgs) {
   const { membership, user } = await requireRole(request, ['ADMIN', 'PROJECT_MANAGER']);
@@ -26,19 +26,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     action: 'export.payouts',
     detail: { from, to, runId: run.id },
   });
-  const csv = toCsv(
-    ['name', 'email', 'project', 'pay_mode', 'rate_usd', 'tasks', 'hours', 'amount_usd'],
-    run.lines.map((line) => [
-      line.name,
-      line.email,
-      line.projectName,
-      line.payMode === 'HOURLY' ? 'hourly' : 'per task',
-      centsToDecimal(line.rateCents),
-      line.tasks,
-      (line.seconds / 3600).toFixed(2),
-      centsToDecimal(line.amountCents),
-    ]),
-  );
+  const csv = payCsv(await payRunRows(run));
   return new Response(csv, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
