@@ -1,6 +1,7 @@
 import type { ProjectStatus } from '@prisma/client';
 import { data, Form } from 'react-router';
 
+import { LlmCheckLink } from '~/components/llm-check-form';
 import { ProjectForm } from '~/components/project-form';
 import { Alert, Button, Card } from '~/components/ui';
 import { centsToDecimal } from '~/domain/payouts';
@@ -246,6 +247,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             </>
           )}
         </Form>
+        <LlmCheckLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">
             Start a new project with the same schema, instructions, rates and members.

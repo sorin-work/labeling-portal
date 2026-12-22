@@ -36,6 +36,20 @@ const answers = {
 
 const at = new Date('2026-11-20T10:00:00Z');
 
+/** What the language model check said, with every verdict there is. */
+const check = {
+  state: 'DONE' as const,
+  note: null,
+  verdicts: [
+    { rule: 'Every person is marked', verdict: 'pass' as const, reason: 'Both are.' },
+    { rule: 'Titles are not marked', verdict: 'fail' as const, reason: '“Dr” is part of a mark.' },
+    { rule: 'Places are cities', verdict: 'unclear' as const, reason: 'No place is named.' },
+  ],
+  model: 'claude-opus-5-6',
+  finishedAt: at,
+  flagged: false,
+};
+
 function review(kind: Kind): Data<typeof reviewLoader> {
   return {
     project: { id: 'p1', name: 'Reviews' },
@@ -44,6 +58,7 @@ function review(kind: Kind): Data<typeof reviewLoader> {
     spotCheck: false,
     hold: { reviewer: 'Rita Reviewer', mine: true, until: new Date(at.getTime() + 15 * 60_000) },
     sampleNote: null,
+    llmCheck: check,
     assignment: {
       id: 'a1',
       annotator: 'Ann Annotator',
@@ -142,6 +157,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     claimedAt: at,
     submittedAt: at,
     activeSeconds: 80,
+    llmCheck: check,
     goldScore: null,
     skipReason: null,
     release: null,

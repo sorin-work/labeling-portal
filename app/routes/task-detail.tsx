@@ -4,6 +4,7 @@ import { AdjudicationPanel } from '~/components/adjudication-panel';
 import { CopyButton } from '~/components/copy-button';
 import { GoldPanel } from '~/components/gold-panel';
 import { LabelingInterface } from '~/components/labeling';
+import { LlmCheckPanel } from '~/components/llm-check-panel';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
@@ -37,6 +38,7 @@ import {
   setGoldRetired,
   type GoldRefusal,
 } from '~/models/gold.server';
+import { checksOf } from '~/models/llm-check.server';
 import { projectSchema, requireProject, requireTaskViewer } from '~/models/projects.server';
 import { releaseClaim } from '~/models/queue.server';
 
@@ -94,6 +96,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
               : null,
         }
       : null;
+  const checks = await checksOf(project.id, task, task.assignments, current.user.id);
 
   return {
     projectId: project.id,
@@ -148,6 +151,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       claimedAt: a.claimedAt,
       submittedAt: a.submittedAt,
       activeSeconds: a.activeSeconds,
+      llmCheck: checks.get(a.id) ?? null,
       goldScore: task.isGold ? a.goldScore : null,
       skipReason: a.skipReason,
       // a manager can take a claim back; the question says what the annotator loses
@@ -581,6 +585,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                 readOnly
                 viewKey={a.id}
               />
+              <LlmCheckPanel check={a.llmCheck} inCard />
               {a.reviews.length > 0 && (
                 <ul className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-sm text-slate-600">
                   {a.reviews.map((r) => (

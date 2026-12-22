@@ -1,5 +1,6 @@
 import { Form, Link, redirect } from 'react-router';
 
+import { FlaggedByCheck } from '~/components/llm-check-panel';
 import { Alert, Button, EmptyState } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { taskPreview } from '~/domain/preview';
@@ -11,6 +12,7 @@ import { paginate, readPage } from '~/lib/pagination';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { formatDateTime } from '~/lib/format';
 import { can } from '~/lib/permissions';
+import { flaggedForSpotCheck } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
   listPendingReviews,
@@ -47,6 +49,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     // managers can free a reservation a reviewer walked away from
     canRelease: can(current.membership.role, 'manageProjects'),
     done: url.searchParams.has('done'),
+    flagged: await flaggedForSpotCheck(project.id, current.user.id),
     page,
     annotator,
     annotators,
@@ -97,7 +100,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectReview({ loaderData }: Route.ComponentProps) {
-  const { pending, done, annotator, annotators, page, canRelease } = loaderData;
+  const { pending, done, annotator, annotators, page, canRelease, flagged } = loaderData;
   return (
     <div className="space-y-4">
       {done && (
@@ -206,6 +209,7 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
           <Pagination info={page} />
         </>
       )}
+      <FlaggedByCheck flagged={flagged} />
     </div>
   );
 }

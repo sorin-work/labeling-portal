@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { data, Form, Link, redirect, useFetcher, useNavigation } from 'react-router';
 
 import { LabelingInterface } from '~/components/labeling';
+import { LlmCheckPanel } from '~/components/llm-check-panel';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
 import { Alert, Button, Card, cx } from '~/components/ui';
@@ -29,6 +30,7 @@ import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { formatDateTime, formatRelative } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
+import { checksOf } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
   holdReview,
@@ -87,6 +89,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       reviews: assignment._count.reviews,
       ownWork: assignment.userId === current.user.id,
     }) === null;
+  const checks = await checksOf(project.id, assignment.task, [assignment], current.user.id);
 
   return {
     project: { id: project.id, name: project.name },
@@ -94,6 +97,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     ownWork: assignment.userId === current.user.id,
     spotCheck,
     hold: hold && { reviewer: hold.reviewer, mine: hold.mine, until: hold.until },
+    llmCheck: checks.get(assignment.id) ?? null,
     sampleNote: assignment.reviewSample ? SAMPLE_LABELS[assignment.reviewSample] : null,
     assignment: {
       id: assignment.id,
@@ -363,6 +367,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
             viewKey={assignment.id}
           />
         </Card>
+        <LlmCheckPanel check={loaderData.llmCheck} />
       </div>
       <aside className="space-y-4">
         {ownWork ? (
