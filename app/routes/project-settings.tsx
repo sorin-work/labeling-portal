@@ -19,6 +19,7 @@ import { toDay } from '~/lib/dates';
 import { badRequest } from '~/lib/http';
 import { setProjectChecks } from '~/models/checks.server';
 import { setProjectLimits } from '~/models/forecast.server';
+import { previewTasks } from '~/models/preview-tasks.server';
 import {
   duplicateProject,
   projectSchema,
@@ -84,6 +85,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       list: all,
       idle: Object.fromEntries(idle.map(({ check, reason }) => [check.id, reason])),
     },
+    // rows for the preview of the task builder
+    previewTasks: await previewTasks(project.id),
     prelabel: {
       text: project.prelabel === null ? '' : JSON.stringify(project.prelabel, null, 2),
       rules: rulesFor(projectSchema(project).kind).map((r) => ({
@@ -222,7 +225,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, prelabel, checks, limits } = loaderData;
+  const { project, usage, previewTasks, prelabel, checks, limits } = loaderData;
   const navigation = useNavigation();
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -237,6 +240,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           key={project.schema}
           defaults={project}
           usage={usage}
+          tasks={previewTasks}
           errors={actionData?.errors}
           submitLabel="Save changes"
           allowTemplates={false}

@@ -346,6 +346,75 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
   ],
 };
 
+/**
+ * Keys of the task builder on the project form. They belong to the builder and
+ * not to the page: they act while the focus is inside it, those with
+ * `when: 'canvas'` only while it is on a component of the canvas, and the one
+ * with `when: 'full'` only while the builder fills the window.
+ */
+export const BUILDER_KEYS: KeyBinding[] = [
+  {
+    action: 'step',
+    keys: ['ArrowUp', 'ArrowDown'],
+    label: 'Go to the component above or below',
+    when: 'canvas',
+    repeat: true,
+  },
+  {
+    action: 'ends',
+    keys: ['Home', 'End'],
+    label: 'Go to the first or the last component',
+    when: 'canvas',
+  },
+  {
+    action: 'move',
+    keys: ['Shift+ArrowUp', 'Shift+ArrowDown'],
+    label: 'Move the component up or down',
+    when: 'canvas',
+    repeat: true,
+  },
+  { action: 'properties', keys: ['Enter'], label: 'Go to its properties', when: 'canvas' },
+  { action: 'duplicate', keys: ['d'], label: 'Duplicate it', when: 'canvas' },
+  {
+    action: 'remove',
+    keys: ['Delete', 'Backspace'],
+    label: 'Remove it (undo brings it back)',
+    when: 'canvas',
+    destructive: true,
+  },
+  { action: 'undo', keys: ['Mod+z'], label: 'Undo' },
+  { action: 'redo', keys: ['Mod+Shift+z', 'Mod+y'], label: 'Redo' },
+  {
+    action: 'leaveFull',
+    keys: ['Escape'],
+    label: 'Leave the full size',
+    when: 'full',
+    typing: true,
+  },
+];
+
+/** The builder action a key stands for, or null. `index` is its place in the row. */
+export function builderAction(
+  key: string,
+  context: { canvas: boolean; full: boolean; typing: boolean; repeat?: boolean },
+): InterfaceHit | null {
+  for (const binding of BUILDER_KEYS) {
+    const index = binding.keys.indexOf(key);
+    if (index < 0) continue;
+    if (context.typing && !binding.typing) continue;
+    if (context.repeat && !binding.repeat) continue;
+    if (binding.when === 'canvas' && !context.canvas) continue;
+    if (binding.when === 'full' && !context.full) continue;
+    return { action: binding.action, index };
+  }
+  return null;
+}
+
+/** The builder's keys with their words, for the list under the canvas. */
+export function builderHelp(): HelpSection['rows'] {
+  return BUILDER_KEYS.map((b) => ({ keys: showKeys(b.keys), label: b.label }));
+}
+
 /** The keys of a page, with the cheat sheet's own. Pages without keys still have "?". */
 export function pageKeys(page: Page | null): KeyBinding[] {
   return [...(page ? PAGES[page].keys : []), ...HELP_KEYS];
@@ -615,6 +684,10 @@ const KEY_WORDS: Record<string, string> = {
   ArrowRight: '→',
   'Shift+ArrowLeft': 'Shift + ←',
   'Shift+ArrowRight': 'Shift + →',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  'Shift+ArrowUp': 'Shift + ↑',
+  'Shift+ArrowDown': 'Shift + ↓',
   Escape: 'Esc',
   [ANY_OTHER_KEY]: 'any other key',
 };

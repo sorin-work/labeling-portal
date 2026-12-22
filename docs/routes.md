@@ -62,6 +62,9 @@ warnings on the page) hands it in over exactly those.
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
 in [architecture](architecture.md#changing-the-schema-once-work-exists).
+The loader of the settings page also returns `previewTasks`, up to five rows
+of the project for the preview of the task builder. The preview itself posts
+nothing.
 
 `/projects/:id/llm-check` takes `intent=save` and `intent=try`. A try runs the
 rules in the form over up to ten reviewed submissions and saves none of the

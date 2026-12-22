@@ -7,7 +7,9 @@ another project or organisation.
 ## Task schemas
 
 A project's schema is JSON and decides the labeling interface and which fields
-of an imported row it reads.
+of an imported row it reads. The project form edits it with controls (the
+Builder tab, which calls these fields columns) or as text (the JSON tab); both
+write the same schema.
 
 | `kind`                 | Fields it reads                                   | Other settings                                                      |
 | ---------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
