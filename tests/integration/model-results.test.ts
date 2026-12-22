@@ -260,7 +260,8 @@ describe('the import', () => {
       importAction,
       makeRequest(`/projects/${s.project.id}/batches/new`, {
         cookie: await s.cookie(s.people.PROJECT_MANAGER),
-        form: { file: new File([text], 'rows.jsonl') },
+        // the rows are alike, which the page asks about
+        form: { file: new File([text], 'rows.jsonl'), duplicates: 'import' },
       }),
       { projectId: s.project.id },
     );

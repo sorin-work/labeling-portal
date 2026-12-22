@@ -177,6 +177,25 @@ enum ProposalState {
   DECLINED
 }
 
+enum WorkSignKind {
+  /// one answer far more often than other people gave it to comparable tasks
+  LABELS
+  /// one answer many times in a row
+  RUN
+  /// handed in faster than the text can be read
+  PACE
+  /// two people who gave the same wrong answers
+  PAIR
+}
+
+enum WorkSignState {
+  OPEN
+  /// a manager had all further work of the person reviewed (AnnotatorHold)
+  REVIEWS
+  /// a manager put it aside and said why
+  ASIDE
+}
+
 /// How the labeling page is laid out (see domain/work-layout.ts).
 enum WorkLayout {
   STANDARD
@@ -279,6 +298,9 @@ model User {
   proposalsAbout        AutomationProposal[]   @relation("ProposalAbout")
   proposalsDecided      AutomationProposal[]   @relation("ProposalDecidedBy")
   holds                 AnnotatorHold[]
+  signsAbout            WorkSign[]             @relation("SignAbout")
+  signsWith             WorkSign[]             @relation("SignWith")
+  signsDecided          WorkSign[]             @relation("SignDecidedBy")
   webhooksMade          Webhook[]
   /// invited by mail and has not set a password yet
   invitePending         Boolean                @default(false)
@@ -430,6 +452,7 @@ model Project {
   automations              Automation[]
   automationProposals      AutomationProposal[]
   annotatorHolds           AnnotatorHold[]
+  workSigns                WorkSign[]
   webhooks                 Webhook[]
   clients                  ProjectClient[]
   clientAliases            ClientAlias[]
@@ -1981,4 +2004,44 @@ model DatasetAnswer {
   project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, key])
+}
+
+/// Something odd in the work of a person in a project, found by the daily job
+/// (docs/architecture.md, "Signs of careless work"). It is no proof and does
+/// nothing by itself. Only what was found is kept, never the numbers of a
+/// person nothing was found about.
+model WorkSign {
+  id            String        @id @default(cuid())
+  projectId     String
+  kind          WorkSignKind
+  userId        String
+  /// the other person of a PAIR
+  otherId       String?
+  /// the numbers of the sentence (`SignFacts` in app/domain/sign-statistics.ts)
+  facts         Json
+  /// the tasks behind it, to look at
+  taskIds       String[]
+  /// how many tasks were looked at for it
+  tasks         Int
+  /// the claim of the newest work that was looked at. Once the sign is decided,
+  /// work up to here counts for no further sign of its sort
+  until         DateTime
+  state         WorkSignState @default(OPEN)
+  /// project, kind, people and answer while it is open, so there is one at a time
+  openKey       String?       @unique
+  foundAt       DateTime      @default(now())
+  decidedAt     DateTime?
+  decidedById   String?
+  decidedByName String?
+  /// why it was put aside
+  reason        String?
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user          User          @relation("SignAbout", fields: [userId], references: [id], onDelete: Cascade)
+  other         User?         @relation("SignWith", fields: [otherId], references: [id], onDelete: Cascade)
+  decidedBy     User?         @relation("SignDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, state])
+  @@index([userId])
+  @@index([otherId])
+  @@index([decidedById])
 }

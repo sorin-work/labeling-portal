@@ -16,6 +16,7 @@ export const PEOPLE = {
   PROJECT_MANAGER: { email: 'pm@example.com', name: 'Priya Natarajan' },
   REVIEWER: { email: 'reviewer@example.com', name: 'Rafael Costa' },
   ANNOTATOR: { email: 'annotator@example.com', name: 'Ana Lindqvist' },
+  CLIENT: { email: 'client@example.com', name: 'Carla Menezes' },
 } satisfies Record<Role, { email: string; name: string }>;
 
 export const PASSWORD = 'labeling-demo';

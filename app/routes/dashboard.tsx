@@ -47,7 +47,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   // a dump holds every organisation, so only admins hear about it
   const backups = membership.role === 'ADMIN' ? await backupStatus(now) : null;
   const attention = can(membership.role, 'manageProjects')
-    ? [...(await needsAttention(membership.orgId, now)), ...(backups?.items ?? [])]
+    ? [...(await needsAttention(membership.orgId, now, user.id)), ...(backups?.items ?? [])]
     : null;
 
   return {
@@ -199,6 +199,19 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                           {item.projectName}, “{item.batchName}”
                         </Link>
                         : {item.problem}
+                      </li>
+                    );
+                  case 'work-signs':
+                    return (
+                      <li key={`w-${item.projectId}-${item.names.join()}`}>
+                        <Link
+                          to={`/projects/${item.projectId}/annotators/${item.userId}`}
+                          className="text-indigo-700 hover:underline"
+                        >
+                          {item.projectName}
+                        </Link>
+                        : {item.count === 1 ? 'a sign' : `${item.count} signs`} in the work of{' '}
+                        {item.names.join(' and ')} to look at, which is no proof of anything
                       </li>
                     );
                   case 'backup-failed':

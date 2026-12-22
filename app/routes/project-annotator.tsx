@@ -1,19 +1,23 @@
-import { Link } from 'react-router';
+import { data, Link } from 'react-router';
 
 import { Pagination } from '~/components/pagination';
 import { Badge, EmptyState, PageHeader } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
+import { SignFilter, WorkSigns } from '~/components/work-signs';
 import { shownReview } from '~/domain/disputes';
 import { decidingReview } from '~/domain/outcome';
 import { spotCheckRefusal } from '~/domain/spot-check';
 import { taskPreview } from '~/domain/preview';
+import { parseSignReason } from '~/domain/work-signs';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
+import { redirectWithFlash } from '~/lib/flash.server';
 import { DISPUTE_BADGES, formatDateTime, REVIEW_BADGES } from '~/lib/format';
-import { notFound } from '~/lib/http';
+import { badRequest, notFound } from '~/lib/http';
 import { can } from '~/lib/permissions';
 import { paginate, readPage } from '~/lib/pagination';
 import { projectSchema, requireProject } from '~/models/projects.server';
+import { decideSign, signEvidence, signsAbout } from '~/models/work-signs.server';
 
 import type { Route } from './+types/project-annotator';
 
@@ -30,10 +34,19 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   });
   if (!annotator) throw notFound('Annotator not found');
 
+  // signs are for managers: a reviewer who saw one would review by it
+  const manages = can(current.membership.role, 'manageProjects');
+  const signId = manages ? new URL(request.url).searchParams.get('sign') : null;
+  const [signs, behind] = await Promise.all([
+    manages ? signsAbout(project.id, annotator.id, current.user.id) : null,
+    signId ? signEvidence(project.id, annotator.id, current.user.id, signId) : null,
+  ]);
+
   const where = {
     projectId: project.id,
     userId: annotator.id,
     status: { in: ['SUBMITTED' as const, 'SKIPPED' as const] },
+    ...(behind ? { taskId: { in: behind.taskIds } } : {}),
   };
   // the latest first, 50 to a page
   const page = paginate(
@@ -68,6 +81,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     projectId: project.id,
     annotator,
+    ...(signs ? { signs } : {}),
+    ...(behind ? { behind: { title: behind.title, tasks: behind.taskIds.length } } : {}),
     page,
     work: work.map((a) => ({
       id: a.id,
@@ -101,8 +116,40 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   };
 }
 
-export default function ProjectAnnotator({ loaderData }: Route.ComponentProps) {
-  const { projectId, annotator, work, page } = loaderData;
+export async function action({ request, params }: Route.ActionArgs) {
+  const current = await requireUser(request);
+  const project = await requireProject(current, params.projectId, 'manageProjects');
+  const form = await request.formData();
+  const intent = form.get('intent');
+  if (intent !== 'sign-reviews' && intent !== 'sign-aside') throw badRequest('Unknown action');
+  const signId = String(form.get('signId') ?? '');
+  const reason = parseSignReason(form.get('reason'));
+  if (intent === 'sign-aside' && !reason.ok) {
+    return data(
+      { signId, error: reason.error, reason: String(form.get('reason') ?? '') },
+      { status: 400 },
+    );
+  }
+  const done = await decideSign(
+    project,
+    signId,
+    intent === 'sign-aside' && reason.ok
+      ? { reviews: false, reason: reason.reason }
+      : { reviews: true },
+    current.user.id,
+  );
+  const message = !done.ok
+    ? done.error === 'decided'
+      ? 'Someone else has decided about that sign already.'
+      : 'That sign is not there any more.'
+    : intent === 'sign-aside'
+      ? 'Put aside.'
+      : `Everything ${done.names.join(' and ')} hand${done.names.length === 1 ? 's' : ''} in from now on goes to a reviewer.`;
+  return redirectWithFlash(request, `/projects/${project.id}/annotators/${params.userId}`, message);
+}
+
+export default function ProjectAnnotator({ loaderData, actionData }: Route.ComponentProps) {
+  const { projectId, annotator, work, page, signs, behind } = loaderData;
   return (
     <div>
       <PageHeader
@@ -116,6 +163,22 @@ export default function ProjectAnnotator({ loaderData }: Route.ComponentProps) {
           </span>
         }
       />
+      {signs && !behind && (
+        <WorkSigns
+          signs={signs}
+          projectId={projectId}
+          userId={annotator.id}
+          problem={actionData ?? null}
+        />
+      )}
+      {behind && (
+        <SignFilter
+          title={behind.title}
+          shown={page.total}
+          behind={behind.tasks}
+          all={`/projects/${projectId}/annotators/${annotator.id}`}
+        />
+      )}
       {work.length === 0 ? (
         <EmptyState title="No work in this project yet" />
       ) : (

@@ -120,6 +120,7 @@ export const PROJECT_PARTS = {
   automations: 'own',
   automationProposals: 'own',
   annotatorHolds: 'own',
+  workSigns: 'own',
   // an address outside, with a secret: decided per project
   webhooks: 'own',
   // who the labels are for, and what they may take along, is decided per project

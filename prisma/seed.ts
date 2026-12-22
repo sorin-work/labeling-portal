@@ -52,6 +52,7 @@ import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
 import { seedTeams } from './seed-teams';
 import { seedTemplates } from './seed-templates';
+import { seedWorkSigns } from './seed-work-signs';
 
 const prisma = new PrismaClient();
 
@@ -352,12 +353,17 @@ async function main() {
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
+  await seedWorkSigns(
+    prisma,
+    org.id,
+    users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  );
 
   // last: every task is there now
   await seedContentHashes(prisma, org.id);
 
   console.log(
-    `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 3} projects (password: ${DEMO_PASSWORD})`,
+    `seeded ${org.name}: ${PEOPLE.length} users, ${await prisma.project.count()} projects (password: ${DEMO_PASSWORD})`,
   );
 }
 
