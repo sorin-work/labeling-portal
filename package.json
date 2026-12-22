@@ -12,6 +12,8 @@
     "dev": "react-router dev",
     "build": "react-router build",
     "start": "node docker/server.mjs",
+    "site:dev": "cd site && react-router dev",
+    "site:build": "cd site && react-router build",
     "typecheck": "react-router typegen && tsc",
     "lint": "eslint .",
     "format": "prettier --write .",
