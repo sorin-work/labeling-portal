@@ -162,8 +162,8 @@ const OPEN_FOR_IT = Prisma.sql`t."isQualification" = false AND t.status = 'OPEN'
 /** What an earlier run left and a new one may take back: nobody was handed it. */
 const TAKES_BACK = Prisma.sql`t."suggestionSource" = ${LLM_SOURCE} AND ${NOBODY_HAS_IT}`;
 
-/** Gold that annotators have been handed without a suggestion, which no run can give it any more. */
-function goldLeftOut(batchId: string): Prisma.TaskWhereInput {
+/** Gold that annotators have been handed without a suggestion, which nothing can give it any more. */
+export function goldLeftOut(batchId: string): Prisma.TaskWhereInput {
   return {
     batchId,
     isGold: true,

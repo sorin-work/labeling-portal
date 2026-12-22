@@ -1,4 +1,4 @@
-import type { Membership, Role, User } from '@prisma/client';
+import type { ApiScope, Membership, Role, User } from '@prisma/client';
 import { redirect } from 'react-router';
 
 import { prisma } from './db.server';
@@ -13,7 +13,12 @@ export type CurrentUser = {
   membership: Pick<Membership, 'id' | 'orgId' | 'role'>;
   /** the organisation asks the second step of this role and it is not on yet */
   mustSetUpTwoStep?: boolean;
+  /** the token of a request to the JSON API, for the audit trail; never set on a page */
+  token?: TokenRef;
 };
+
+/** An API token by the name its owner gave it. */
+export type TokenRef = { id: string; name: string };
 
 /** The pages someone the two-step rule applies to can still open before setting it up. */
 const SETUP_PATHS = ['/account', '/logout'];
@@ -103,10 +108,7 @@ export async function requireRole(request: Request, roles: Role[]): Promise<Curr
   return current;
 }
 
-/** What a request to the JSON API needs: reading, or writing too. */
-export type ApiAccess = 'read' | 'write';
-
-export type ApiUser = CurrentUser & { token: { id: string; readOnly: boolean } };
+export type ApiUser = CurrentUser & { token: TokenRef & { scopes: ApiScope[] } };
 
 /** An error of the JSON API: always JSON, never a redirect or a page. */
 export function apiError(status: number, error: string, headers?: HeadersInit): Response {
@@ -125,7 +127,7 @@ const LAST_USED_EVERY_MS = 60_000;
  * never looks at the session cookie, so the two ways in stay apart. It
  * answers JSON 401 for no token or one that is unknown, revoked or expired
  * or whose person has left the organisation, and 429 past the per-token
- * limit. It only says who it is; what the token may do (read-only) is
+ * limit. It only says who it is; what the token may do (its scopes) is
  * `apiRoute`'s to decide. The role is the membership's as it is now, read on
  * every request as for the pages, so the same `requireProject` and `can`
  * checks apply.
@@ -188,6 +190,6 @@ export async function requireApiUser(request: Request, now = new Date()): Promis
   return {
     user,
     membership: { id: rest.id, orgId: rest.orgId, role: rest.role },
-    token: { id: token.id, readOnly: token.readOnly },
+    token: { id: token.id, name: token.name, scopes: token.scopes },
   };
 }

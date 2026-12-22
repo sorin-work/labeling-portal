@@ -28,11 +28,13 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import type { ApiCall } from './api-answers.server';
 import { copiedCategories } from './error-categories.server';
 import { firstInstructions, nextInstructions } from './instructions.server';
 import { addCheckSettings, copyCheckSettings } from './llm-check.server';
 import { addSuggestSettings, copySuggestSettings } from './llm-suggest.server';
 import { notify } from './notifications.server';
+import { settingsVersion } from './project-settings.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -119,6 +121,7 @@ export async function createProject(
   input: ProjectInput,
   actorId: string,
   start?: { template: string | null; carried: CarriedSetup },
+  api?: ApiCall<Project>,
 ) {
   return prisma.$transaction(async (tx) => {
     const {
@@ -152,12 +155,14 @@ export async function createProject(
       orgId,
       projectId: project.id,
       actorId,
+      token: api?.token,
       action: 'project.created',
       detail: {
         projectName: project.name,
         ...(start?.template ? { template: start.template } : {}),
       },
     });
+    await api?.keep(tx, project);
     return project;
   });
 }
@@ -426,7 +431,11 @@ export type UpdateProjectResult =
       breaking: SchemaChange[];
       /** why, when it is not about stored work */
       reason?: string;
+      /** the settings are not the ones the save went out from; this is their version now */
+      changedTo?: string;
     };
+
+type SavedProject = Extract<UpdateProjectResult, { ok: true }>;
 
 /**
  * Saves the settings form. A schema edit that would orphan or corrupt stored
@@ -435,6 +444,9 @@ export type UpdateProjectResult =
  *
  * New instructions become their next version. `change` is what the manager
  * says about it; it counts for nothing when the text stayed the same.
+ *
+ * `from` is the version of the settings the save went out from
+ * (`settingsVersion`). When somebody has changed them since, nothing is saved.
  */
 export async function updateProject(
   projectId: string,
@@ -442,6 +454,7 @@ export async function updateProject(
   actorId: string,
   now = new Date(),
   change: InstructionChange = PLAIN_CHANGE,
+  { from, api }: { from?: string; api?: ApiCall<SavedProject> } = {},
 ): Promise<UpdateProjectResult> {
   let tellMembers: { orgId: string; name: string } | null = null;
   const result: UpdateProjectResult = await prisma.$transaction(async (tx) => {
@@ -452,6 +465,9 @@ export async function updateProject(
     // as the usage count runs.
     await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR NO KEY UPDATE`;
     const before = await tx.project.findUniqueOrThrow({ where: { id: projectId } });
+    if (from !== undefined && from !== settingsVersion(before)) {
+      return { ok: false, breaking: [], changedTo: settingsVersion(before) };
+    }
 
     // a stored schema that no longer parses cannot be compared; saving a
     // valid one is the only way to repair it
@@ -519,6 +535,7 @@ export async function updateProject(
         orgId: before.orgId,
         projectId,
         actorId,
+        token: api?.token,
         action: 'project.settings',
         detail: {
           changes: fieldChanges,
@@ -530,7 +547,9 @@ export async function updateProject(
       });
     }
     if (instructionsChanged) tellMembers = { orgId: before.orgId, name: project.name };
-    return { ok: true, project, changes, schemaChange };
+    const done: SavedProject = { ok: true, project, changes, schemaChange };
+    await api?.keep(tx, done);
+    return done;
   });
   // The people who work on the project hear that the instructions changed,
   // as the work page's banner tells them when they next open a task. Written
@@ -582,6 +601,7 @@ export async function setProjectStatus(
   project: Pick<Project, 'id' | 'orgId'>,
   actorId: string,
   change: { from: readonly ProjectStatus[]; to: ProjectStatus },
+  api?: ApiCall<{ status: ProjectStatus; changed: boolean }>,
 ): Promise<{ ok: true; from: ProjectStatus } | { ok: false }> {
   return prisma.$transaction(async (tx) => {
     const current = await tx.project.findUniqueOrThrow({
@@ -598,9 +618,11 @@ export async function setProjectStatus(
       orgId: project.orgId,
       projectId: project.id,
       actorId,
+      token: api?.token,
       action: 'project.status',
       detail: { from: current.status, to: change.to },
     });
+    await api?.keep(tx, { status: change.to, changed: true });
     return { ok: true, from: current.status };
   });
 }

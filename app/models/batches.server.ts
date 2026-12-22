@@ -4,9 +4,11 @@ import type { AudienceChoice } from '~/domain/audience';
 import type { ImportFormat, ImportRow } from '~/domain/import';
 import { diffSchema } from '~/domain/schema-diff';
 import { parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
+import type { TokenRef } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 
 import { logActivity, type ActivityInput } from './activity.server';
+import type { ApiCall } from './api-answers.server';
 import {
   audiencesOf,
   batchCoverage,
@@ -80,6 +82,7 @@ export async function createBatch(
     idempotencyHash?: string | null;
     /** for the audit trail: the import page or the API */
     via?: 'page' | 'api';
+    token?: TokenRef;
     /**
      * Who the batch is for; left out or null is everyone. It is written with
      * the tasks, so nobody else gets one of them in between.
@@ -161,6 +164,7 @@ async function writeBatch(
     await logActivity(tx, {
       projectId,
       actorId: input.actorId,
+      token: input.token,
       action: 'batch.imported',
       detail: {
         batchId: batch.id,
@@ -216,7 +220,7 @@ export async function listBatches(projectId: string) {
 type QueueChange = { ok: true } | { ok: false; error: 'not_found' | 'unchanged' };
 
 /** Who changes a batch: a person, or an automation by its name. */
-export type BatchActor = Pick<ActivityInput, 'actorId' | 'actorName'>;
+export type BatchActor = Pick<ActivityInput, 'actorId' | 'actorName' | 'token'>;
 
 /**
  * Sets how early a batch is handed out: batches with a higher number come
@@ -305,6 +309,41 @@ export async function changeBatchPaused(
     createdAt: now,
   });
   return { ok: true };
+}
+
+/**
+ * Pauses or resumes a batch and sets its priority in one go, for the API:
+ * what is given is made so, and what is so already is no change. The two
+ * parts are those of the batch page, with their entries in the audit trail.
+ */
+export async function changeBatch(
+  projectId: string,
+  batchId: string,
+  actorId: string,
+  change: { priority?: number; paused?: boolean },
+  api: ApiCall<{ batch: Batch; changed: boolean }>,
+  now = new Date(),
+): Promise<{ batch: Batch; changed: boolean } | null> {
+  const actor = { actorId, token: api.token };
+  return prisma.$transaction(async (tx) => {
+    let changed = false;
+    if (change.priority !== undefined) {
+      const set = await changeBatchPriority(tx, projectId, batchId, actor, change.priority, now);
+      if (set.ok) changed = true;
+    }
+    if (change.paused !== undefined) {
+      const set = await changeBatchPaused(tx, projectId, batchId, actor, change.paused, now);
+      if (set.ok) {
+        changed = true;
+        await queueMoved(tx, projectId, now);
+      }
+    }
+    const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
+    if (!batch) return null;
+    const result = { batch, changed };
+    if (changed) await api.keep(tx, result);
+    return result;
+  });
 }
 
 /**

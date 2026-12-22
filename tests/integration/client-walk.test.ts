@@ -19,6 +19,7 @@ const OPEN: Record<string, string> = {
   'routes/login-two-step.tsx': 'signing in, before anybody has a role',
   'routes/logout.tsx': 'signing out',
   'routes/forgot-password.tsx': 'asks for a new password, before anybody is known',
+  'routes/api-openapi.ts': 'the description of the API, the same for everybody',
   'routes/set-password.tsx': 'the link from a mail, before anybody is known',
   'routes/healthz.ts': 'says that the server runs, to anyone',
   'routes/app-layout.tsx': 'the frame: their own name, the menu for their role',
@@ -89,8 +90,10 @@ function address(path: string): string {
   });
 }
 
+// 405: an address of the API that does not take the method, whoever asks
 const refused = (result: unknown) =>
-  [401, 403, 404].includes(statusOf(result)) || locationOf(result)?.startsWith('/login') === true;
+  [401, 403, 404, 405].includes(statusOf(result)) ||
+  locationOf(result)?.startsWith('/login') === true;
 
 /** What an answer is, for the message of a failing test. */
 const said = (result: unknown) => `${statusOf(result)} ${locationOf(result) ?? ''}`.trim();
@@ -171,14 +174,17 @@ describe('every route as a client', () => {
       if (OPEN[file]) continue;
       const { action } = await load(file);
       if (!action) continue;
-      for (const intent of [null, ...intents]) {
+      const send = async (intent: string | null) => {
         const request = makeRequest(address(path), {
           cookie: w.cookie,
           form: { ...w.params, ...(intent ? { intent } : {}) },
         });
         const result = await run(action, request, w.params);
         if (!refused(result)) wrong.push(`${file} ${intent}: ${said(result)}`);
-      }
+      };
+      // the API has no intents
+      const each = path.startsWith('/api/') ? [null] : [null, ...intents];
+      for (let i = 0; i < each.length; i += 8) await Promise.all(each.slice(i, i + 8).map(send));
     }
     expect(wrong, 'refuse clients here, or add the route to OPEN with a reason').toEqual([]);
     expect(await fingerprint()).toEqual(before);
@@ -188,25 +194,29 @@ describe('every route as a client', () => {
     // the account page makes them none; this one is from an earlier role
     const { token } = await createApiToken(w.org.id, w.client.id, {
       name: 'old',
-      readOnly: false,
+      scopes: ['READ', 'IMPORT', 'MANAGE'],
       expiresInDays: null,
     });
     const headers = { Authorization: `Bearer ${token}` };
     const wrong: string[] = [];
+    let asked = 0;
     for (const { file, path } of all.filter((r) => r.path.startsWith('/api/'))) {
       const { loader, action } = await load(file);
-      const got = loader && (await run(loader, makeRequest(address(path), { headers }), w.params));
-      if (got && !refused(got)) wrong.push(`GET ${path}: ${said(got)}`);
-      const sent =
-        action &&
-        (await run(
-          action,
-          makeRequest(address(path), { headers, body: '{"text":"x"}' }),
-          w.params,
-        ));
-      if (sent && !refused(sent)) wrong.push(`POST ${path}: ${said(sent)}`);
+      if (OPEN[file]) continue;
+      for (const fn of [loader, action]) {
+        // without an entry it only says which methods there are
+        const { endpoint } = (fn ?? {}) as { endpoint?: { method: string } };
+        if (!fn || !endpoint) continue;
+        const { method } = endpoint;
+        const body = method === 'GET' ? undefined : '{"text":"x"}';
+        const request = makeRequest(address(path), { method, headers, body });
+        const got = await run(fn, request, w.params);
+        if (statusOf(got) !== 403) wrong.push(`${method} ${path}: ${said(got)}`);
+        asked += 1;
+      }
     }
     expect(wrong).toEqual([]);
+    expect(asked).toBeGreaterThan(15);
   });
 });
 
@@ -244,7 +254,9 @@ describe('what the pages that are open say', () => {
       [],
     );
     const matches = [{ id: 'routes/client-project', data: layout?.data }];
-    for (const entry of all.filter((r) => OPEN[r.file])) {
+    // the description of the API has the names of fields, and nothing anybody entered
+    const pages = all.filter((r) => OPEN[r.file] && r.file !== 'routes/api-openapi.ts');
+    for (const entry of pages) {
       const out = await sent(entry, matches);
       const text = JSON.stringify(out);
       for (const [what, secret] of Object.entries(secrets)) {

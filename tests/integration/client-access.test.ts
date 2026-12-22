@@ -96,7 +96,7 @@ describe('who is a client of a project', () => {
     const admin = await createMember(w.org.id, 'ADMIN');
     const idle = await createMember(w.org.id, 'ANNOTATOR');
     await addToProject(w.project.id, idle);
-    await createApiToken(w.org.id, idle.id, { name: 'x', readOnly: true, expiresInDays: null });
+    await createApiToken(w.org.id, idle.id, { name: 'x', scopes: ['READ'], expiresInDays: null });
     expect(await changeRole(w.org.id, admin.id, idle.id, 'CLIENT')).toEqual({ ok: true });
     expect(await prisma.projectMember.count({ where: { userId: idle.id } })).toBe(0);
     expect(await prisma.apiToken.count({ where: { userId: idle.id, revokedAt: null } })).toBe(0);

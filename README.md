@@ -223,9 +223,12 @@ or fix the work.
   plus sign-ins, lockouts and downloads, on a project's activity tab and on
   `/audit` for admins with filters, pages and a CSV download. Entries are
   never changed or removed, and hold no passwords or answers
-- **JSON API** under `/api/v1/` with tokens made on the account page:
-  projects, batch upload with an `Idempotency-Key`, label export, versions of
-  the dataset and task lookup. See [docs/api.md](docs/api.md)
+- **JSON API** under `/api/v1/` with tokens made on the account page, each
+  with the scopes it was given (read, import, manage): make and change
+  projects, upload, pause and prioritise batches, set gold answers, hand in
+  suggestions, people with their numbers, label export, versions of the
+  dataset and task lookup. Writes take an `Idempotency-Key`, and an OpenAPI
+  description is served at `/api/v1/openapi.json`. See [docs/api.md](docs/api.md)
 - **Webhooks** per project: a signed request to an address of yours when a
   task is complete, is opened again or a batch is done, tried again for a day
   when it does not arrive, with every attempt on a page. Public addresses only

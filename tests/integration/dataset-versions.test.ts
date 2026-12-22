@@ -911,7 +911,7 @@ describe('who may do what with versions', () => {
     await w.make({ name: 'First', note: 'a note' });
     await w.post({ name: 'Unfinished' });
     const token = async (user: { id: string }) =>
-      (await createApiToken(w.org.id, user.id, { name: 't', readOnly: true, expiresInDays: 30 }))
+      (await createApiToken(w.org.id, user.id, { name: 't', scopes: ['READ'], expiresInDays: 30 }))
         .token;
     const pm = await token(w.pm);
     const call = async (
@@ -968,7 +968,7 @@ describe('who may do what with versions', () => {
       where: { action: 'export.labels', detail: { path: ['via'], equals: 'api' } },
     });
     expect(describeActivity(entry.action, entry.detail)).toBe(
-      'downloaded the labels “Streets” of version 1 of the dataset as csv, through the API',
+      'downloaded the labels “Streets” of version 1 of the dataset as csv, through the API with the token “t”',
     );
 
     expect((await call(apiDownload, '/2/export', { number: '2' })).status).toBe(409);

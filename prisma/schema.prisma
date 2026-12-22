@@ -623,15 +623,44 @@ model ApiToken {
   tokenHash  String       @unique
   /// the first characters, to tell tokens apart in the list
   prefix     String
+  /// from before there were scopes, and kept for the version before this one: a
+  /// token that may not import. What a token may do is read from `scopes`
   readOnly   Boolean      @default(true)
+  /// what it may do (domain/api-scopes.ts), as far as the role of its person goes
+  scopes     ApiScope[]   @default([READ])
   createdAt  DateTime     @default(now())
   lastUsedAt DateTime?
   expiresAt  DateTime?
   revokedAt  DateTime?
   user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  answers    ApiAnswer[]
 
   @@index([userId, orgId])
+}
+
+enum ApiScope {
+  READ
+  IMPORT
+  MANAGE
+}
+
+/// The answer to a write of the API that came with an Idempotency-Key. It is
+/// stored in the transaction of the change, so the same request sent again
+/// gets it and changes nothing (models/api-answers.server.ts).
+model ApiAnswer {
+  id          String   @id @default(cuid())
+  tokenId     String
+  key         String
+  /// the SHA-256 of the request; the same key with another request is refused
+  requestHash String
+  body        Json
+  headers     Json
+  createdAt   DateTime @default(now())
+  token       ApiToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@unique([tokenId, key])
+  @@index([createdAt])
 }
 
 model Task {

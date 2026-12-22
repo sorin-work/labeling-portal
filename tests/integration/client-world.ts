@@ -274,6 +274,7 @@ export async function clientWorld() {
       templateId: template.id,
       runId: payRun.id,
       userId: ann.id,
+      number: '1',
       '*': 'nowhere',
     } as Record<string, string>,
   };

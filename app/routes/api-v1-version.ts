@@ -1,4 +1,5 @@
-import { apiRoute } from '~/lib/api.server';
+import { ENDPOINTS } from '~/domain/api-endpoints';
+import { apiRoute, otherMethods } from '~/lib/api.server';
 import { requireVersion, versionFacts } from '~/models/dataset-versions.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -6,7 +7,7 @@ import { projectSchema, requireProject } from '~/models/projects.server';
  * GET /api/v1/projects/:projectId/versions/:number: one version with its
  * schema, how many tasks each part has, and the tasks that were deleted since.
  */
-export const loader = apiRoute('read', async ({ current, params }) => {
+export const loader = apiRoute(ENDPOINTS.getVersion, async ({ current, params }) => {
   const project = await requireProject(current, params.projectId ?? '', 'exportLabels');
   const version = await requireVersion(project.id, params.number);
   const ready = version.state === 'READY';
@@ -29,3 +30,5 @@ export const loader = apiRoute('read', async ({ current, params }) => {
     },
   };
 });
+
+export const action = otherMethods(ENDPOINTS.getVersion.path);

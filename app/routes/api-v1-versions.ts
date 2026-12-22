@@ -1,9 +1,10 @@
-import { apiRoute } from '~/lib/api.server';
+import { ENDPOINTS } from '~/domain/api-endpoints';
+import { apiRoute, otherMethods } from '~/lib/api.server';
 import { listVersions } from '~/models/dataset-versions.server';
 import { requireProject } from '~/models/projects.server';
 
 /** GET /api/v1/projects/:projectId/versions: the versions of the dataset, the newest first. */
-export const loader = apiRoute('read', async ({ current, params }) => {
+export const loader = apiRoute(ENDPOINTS.listVersions, async ({ current, params }) => {
   const project = await requireProject(current, params.projectId ?? '', 'exportLabels');
   const versions = await listVersions(project.id);
   return {
@@ -23,3 +24,5 @@ export const loader = apiRoute('read', async ({ current, params }) => {
     })),
   };
 });
+
+export const action = otherMethods(ENDPOINTS.listVersions.path);

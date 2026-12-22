@@ -62,6 +62,7 @@ export async function versionExport(
     orgId: project.orgId,
     projectId: project.id,
     actorId: current.user.id,
+    token: current.token,
     action: 'export.labels',
     detail: {
       projectName: project.name,

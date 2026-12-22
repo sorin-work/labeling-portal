@@ -1,13 +1,34 @@
+import { ENDPOINTS } from '~/domain/api-endpoints';
 import { checkChoice, type AudienceChoice } from '~/domain/audience';
 import { MAX_IMPORT_BYTES } from '~/domain/import';
-import { apiRoute } from '~/lib/api.server';
+import { apiRoute, readKey } from '~/lib/api.server';
 import { apiError } from '~/lib/auth.server';
 import { readBoundedBody } from '~/lib/upload.server';
+import { listBatches } from '~/models/batches.server';
 import { importFile } from '~/models/import.server';
 import { teamIdsByName } from '~/models/teams.server';
 import { requireProject } from '~/models/projects.server';
 
-const MAX_KEY = 200;
+/** GET /api/v1/projects/:projectId/batches: the batches as their list has them. */
+export const loader = apiRoute(ENDPOINTS.listBatches, async ({ current, params }) => {
+  const project = await requireProject(current, params.projectId ?? '', 'manageProjects');
+  const batches = await listBatches(project.id);
+  return {
+    batches: batches.map((b) => ({
+      id: b.id,
+      name: b.name,
+      priority: b.priority,
+      pausedAt: b.pausedAt?.toISOString() ?? null,
+      format: b.format,
+      createdAt: b.createdAt.toISOString(),
+      tasks: b.total,
+      complete: b.complete,
+      adjudication: b.adjudication,
+      gold: b.gold,
+      qualification: b.qualification,
+    })),
+  };
+});
 
 /**
  * POST /api/v1/projects/:projectId/batches: the body is the file itself (CSV,
@@ -19,22 +40,19 @@ const MAX_KEY = 200;
  * `Idempotency-Key` header, sending the same upload again answers with the
  * batch the first one made, and nothing is imported twice.
  */
-export const action = apiRoute('write', async ({ request, params, current }) => {
+export const action = apiRoute(ENDPOINTS.importBatch, async (args) => {
+  const { request, params, query, current } = args;
   const projectId = params.projectId ?? '';
   // who may import is checked before the body is read
   await requireProject(current, projectId, 'manageProjects');
-  const key = request.headers.get('Idempotency-Key');
-  if (key !== null && (key.trim() === '' || key.length > MAX_KEY)) {
-    return apiError(400, `Idempotency-Key must be 1 to ${MAX_KEY} characters.`);
-  }
-  const url = new URL(request.url);
+  const key = readKey(request);
   let audience: AudienceChoice = null;
-  if (url.searchParams.has('team') || url.searchParams.has('tag')) {
-    const teams = await teamIdsByName(current.membership.orgId, url.searchParams.getAll('team'));
+  if (query.team || query.tag) {
+    const teams = await teamIdsByName(current.membership.orgId, query.team ?? []);
     if (!teams.ok) return apiError(400, teams.error);
     const choice = checkChoice({
       teamIds: teams.ids,
-      tags: url.searchParams.getAll('tag'),
+      tags: query.tag ?? [],
       userIds: [],
     });
     if (!choice.ok) return apiError(400, choice.error);
@@ -44,7 +62,7 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
   if (bytes === 'too_large') return apiError(413, 'Files can be at most 5 MB.');
   const contentType = request.headers.get('Content-Type') ?? '';
   const filename =
-    url.searchParams.get('filename') ||
+    query.filename ||
     (contentType.includes('csv')
       ? 'upload.csv'
       : contentType.includes('tab-separated')
@@ -57,8 +75,8 @@ export const action = apiRoute('write', async ({ request, params, current }) => 
   const result = await importFile(current, projectId, {
     bytes,
     filename,
-    name: url.searchParams.get('name') ?? '',
-    qualification: url.searchParams.get('qualification') === '1',
+    name: query.name ?? '',
+    qualification: query.qualification === '1',
     idempotencyKey: key,
     via: 'api',
     audience,

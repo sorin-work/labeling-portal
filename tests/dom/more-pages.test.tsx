@@ -181,6 +181,7 @@ describe('more pages have no axe violations', () => {
 
 const settings: Data<typeof settingsLoader> = {
   modelColumns: { saved: { a: 'model_a', b: 'model_b' }, fields: ['model_a', 'model_b', 'topic'] },
+  version: 'v1',
   errorCategories: {
     list: [
       { key: 'missed', label: 'Something was missed' },
