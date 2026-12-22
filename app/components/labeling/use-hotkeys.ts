@@ -131,7 +131,8 @@ function useKeys(onKey: (key: string, context: KeyContext) => boolean | void, en
 
 /**
  * Says which page keys are in force and in which mode ('labeling' or
- * 'skipping' on the work page, 'viewing' or 'fixing' on the review page).
+ * 'skipping' on the work page, 'viewing' or 'fixing' on the review page,
+ * 'labeling' or 'viewing' on the revise page).
  * Pages without keys of their own do not call it.
  */
 export function useHotkeyPage(page: Page | null, mode: string) {

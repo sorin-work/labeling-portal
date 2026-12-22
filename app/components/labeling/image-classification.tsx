@@ -3,6 +3,7 @@ import type { ImageClassificationSchema } from '~/domain/task-schema';
 
 import type { LabelingProps } from './index';
 import { LabelChoices, useLabelChoices } from './label-choices';
+import { TaskAnswer, TaskPanes, TaskSource } from './panes';
 import { TaskImage, useImageFailed, useReportImageFailed } from './task-image';
 
 /**
@@ -31,15 +32,19 @@ export function ImageClassification({
     readOnly: locked,
   });
   return (
-    <div className="space-y-5" {...inUse}>
-      <TaskImage
-        src={src}
-        image={image}
-        alt="The image to classify"
-        readOnly={readOnly}
-        className="block max-h-[70vh] max-w-full rounded-md ring-1 ring-slate-200"
-      />
-      <LabelChoices schema={schema} selected={selected} toggle={toggle} readOnly={locked} />
-    </div>
+    <TaskPanes {...inUse}>
+      <TaskSource label="Picture">
+        <TaskImage
+          src={src}
+          image={image}
+          alt="The image to classify"
+          readOnly={readOnly}
+          className="task-picture block max-h-[70vh] max-w-full rounded-md ring-1 ring-slate-200"
+        />
+      </TaskSource>
+      <TaskAnswer>
+        <LabelChoices schema={schema} selected={selected} toggle={toggle} readOnly={locked} />
+      </TaskAnswer>
+    </TaskPanes>
   );
 }
