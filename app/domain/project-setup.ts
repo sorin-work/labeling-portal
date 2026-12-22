@@ -117,6 +117,9 @@ export const PROJECT_PARTS = {
   annotatorHolds: 'own',
   // an address outside, with a secret: decided per project
   webhooks: 'own',
+  // the labels of this project
+  datasetVersions: 'own',
+  datasetAnswers: 'own',
 } as const satisfies Record<ProjectPart, Fate>;
 
 type PartsWith<F extends Fate> = {
