@@ -84,6 +84,7 @@ describe('the key map', () => {
     ['the review page, looking', { ...at('review', 'viewing'), readOnly: true }],
     ['the review page, about to approve', { ...at('review', 'approving'), readOnly: true }],
     ['the review page, fixing', editing(at('review', 'fixing'))],
+    ['the revise page', editing(at('revise', 'labeling'))],
     ['the open cheat sheet', editing(at('work', 'labeling', { dialog: true }))],
   ];
 
@@ -158,6 +159,7 @@ describe('the key map', () => {
     const modes: Record<Page, string[]> = {
       work: ['labeling', 'skipping'],
       review: ['viewing', 'approving', 'fixing'],
+      revise: ['labeling', 'viewing'],
     };
     for (const page of Object.keys(PAGES) as Page[]) {
       expect(modes[page]).toContain(PAGES[page].labeling);
@@ -171,6 +173,7 @@ describe('the key map', () => {
     const all = [
       ...pageKeys('work'),
       ...pageKeys('review'),
+      ...pageKeys('revise'),
       ...Object.values(INTERFACE_KEYS).flat(),
     ];
     const destructive = all.filter((b) => b.destructive);

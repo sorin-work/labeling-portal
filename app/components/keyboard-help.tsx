@@ -30,7 +30,7 @@ export function KeyboardHelp({ page, schema }: { page: Page | null; schema: Task
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="text-xs text-slate-500 hover:text-slate-800"
+        className="min-h-6 text-xs text-slate-500 hover:text-slate-800"
         aria-expanded={open}
       >
         Shortcuts (?)

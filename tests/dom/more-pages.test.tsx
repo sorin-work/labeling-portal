@@ -1,6 +1,7 @@
 import { act, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { NO_CHOICE } from '~/domain/work-layout';
 import MyWorkRevise, { type loader as reviseLoader } from '~/routes/my-work-revise';
 import Earnings, { type loader as earningsLoader } from '~/routes/earnings';
 import Payouts, { type loader as payoutsLoader } from '~/routes/payouts';
@@ -101,6 +102,9 @@ function revise(kind: Kind, mode: 'revise' | 'compare'): Data<typeof reviseLoade
     takenBack: false,
     feedback: 'Please look again at the second half.',
     editable: mode === 'revise',
+    view: { project: { layout: 'STANDARD', locked: false }, choice: NO_CHOICE },
+    instructionsHtml: '<p>Read the task and label it.</p>',
+    instructionsChanged: false,
     dispute: null,
     disputeUntil: new Date(at.getTime() + 14 * 86_400_000),
     disputeClosed: null,
@@ -240,6 +244,8 @@ const settings: Data<typeof settingsLoader> = {
     agreementThreshold: null,
     maxExtraAnnotators: 0,
     dailyTaskLimit: null,
+    workLayout: 'STANDARD',
+    workLayoutLocked: false,
   },
   usage: {
     tasks: 10,
