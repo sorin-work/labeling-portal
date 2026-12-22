@@ -6,6 +6,7 @@
  * whose. A settings change holds the instructions as two lengths. A review or
  * a gold edit names the task, not what was answered.
  */
+import { describeAudience, joinNames, readAudienceNames } from './audience';
 import { checkTitle } from './checks';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { centsToDecimal } from './payouts';
@@ -29,6 +30,7 @@ export const ACTIVITY_ACTIONS = {
   'batch.priority': 'Batch priority changed',
   'batch.paused': 'Batch paused',
   'batch.resumed': 'Batch resumed',
+  'batch.audience': 'Who a batch is for changed',
   'task.adjudicated': 'Task settled in adjudication',
   'task.escalated': 'Task sent to adjudication',
   'task.moved': 'Tasks moved to another batch',
@@ -36,6 +38,7 @@ export const ACTIVITY_ACTIONS = {
   'assignment.released': 'Claim released by a manager',
   'member.added': 'Added to a project',
   'member.removed': 'Removed from a project',
+  'member.tags': 'Tags on a project changed',
   'qualification.reset': 'Qualification reset',
   'gold.created': 'Gold tasks made',
   'gold.edited': 'Gold answer changed',
@@ -52,6 +55,10 @@ export const ACTIVITY_ACTIONS = {
   'person.password': 'Password set by an admin',
   'person.removed': 'Person removed',
   'person.sessions_ended': 'Sessions ended',
+  'team.created': 'Team made',
+  'team.renamed': 'Team renamed',
+  'team.members': 'People put in or taken out of a team',
+  'team.deleted': 'Team deleted',
   'account.password': 'Own password changed',
   'account.two_step': 'Two-step sign-in turned on or off',
   'person.two_step_reset': 'Two-step sign-in reset by an admin',
@@ -279,7 +286,7 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
-      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.via === 'api' ? ' through the API' : ''}`;
+      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}`;
     case 'batch.deleted':
       return `deleted ${typeof d.name === 'string' ? `the batch “${d.name}” of` : 'a batch of'} ${plural(d.tasks, 'task')}`;
     case 'batch.priority':
@@ -288,6 +295,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return `paused “${String(d.name)}”: nothing from it is handed out`;
     case 'batch.resumed':
       return `resumed “${String(d.name)}”`;
+    case 'batch.audience':
+      return `changed who “${String(d.name)}” is for, from ${describeAudience(readAudienceNames(d.from))} to ${describeAudience(readAudienceNames(d.to))}`;
     case 'task.adjudicated':
       return `settled task #${String(d.position)} in adjudication (${
         d.how === 'own'
@@ -323,6 +332,13 @@ export function describeActivity(action: string, detail: unknown): string {
       return `added ${who} to the project`;
     case 'member.removed':
       return `removed ${who} from the project`;
+    case 'member.tags': {
+      const tags = (value: unknown) =>
+        Array.isArray(value) && value.length > 0
+          ? joinNames(value.map((tag) => `“${String(tag)}”`))
+          : 'none';
+      return `changed the tags of ${who} on the project from ${tags(d.from)} to ${tags(d.to)}`;
+    }
     case 'qualification.reset':
       return `reset the qualification of ${who}, removing ${plural(d.attempts, 'attempt')}`;
     case 'gold.created':
@@ -360,7 +376,31 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'person.password':
       return `set a new password for ${who}`;
     case 'person.removed':
-      return `removed ${who} from the organisation`;
+      return `removed ${who} from the organisation${
+        Array.isArray(d.teams) && d.teams.length > 0
+          ? ` and from ${d.teams.length === 1 ? 'the team' : 'the teams'} ${joinNames(d.teams.map((t) => `“${String(t)}”`))}`
+          : ''
+      }`;
+    case 'team.created':
+      return `made the team “${String(d.name)}”`;
+    case 'team.renamed':
+      return `renamed the team “${String(d.from)}” to “${String(d.to)}”`;
+    case 'team.members': {
+      const names = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+      const added = names(d.added);
+      const removed = names(d.removed);
+      const team = `the team “${String(d.name)}”`;
+      return (
+        [
+          added.length ? `added ${joinNames(added)} to ${team}` : '',
+          removed.length ? `took ${joinNames(removed)} out of ${team}` : '',
+        ]
+          .filter(Boolean)
+          .join(' and ') || `changed ${team}`
+      );
+    }
+    case 'team.deleted':
+      return `deleted the team “${String(d.name)}” of ${plural(d.members, 'person', 'people')}`;
     case 'person.sessions_ended':
       return d.own === true ? 'signed out everywhere' : `ended every session of ${who}`;
     case 'account.password':

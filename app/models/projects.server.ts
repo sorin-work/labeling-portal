@@ -472,7 +472,8 @@ export async function setProjectStatus(
 export async function duplicateProject(project: Project, actorId: string) {
   const members = await prisma.projectMember.findMany({
     where: { projectId: project.id },
-    select: { userId: true },
+    // the tags go along: they say what someone can do, not what they did here
+    select: { userId: true, tags: true },
   });
   return prisma.$transaction(async (tx) => {
     const copy = await tx.project.create({

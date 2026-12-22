@@ -5,6 +5,12 @@ export type Capability =
   /** the organisation's audit trail at /audit */
   | 'viewAudit'
   | 'manageProjects'
+  /**
+   * the organisation's teams at /teams. Project managers too: they run every
+   * project of the organisation, they are the ones who know who can do what,
+   * and a team gives nobody access to anything, it only narrows who gets a batch
+   */
+  | 'manageTeams'
   | 'viewPayouts'
   | 'viewQuality'
   | 'exportLabels'
@@ -16,13 +22,21 @@ const CAPABILITIES: Record<Role, readonly Capability[]> = {
     'manageUsers',
     'viewAudit',
     'manageProjects',
+    'manageTeams',
     'viewPayouts',
     'viewQuality',
     'exportLabels',
     'review',
     'annotate',
   ],
-  PROJECT_MANAGER: ['manageProjects', 'viewPayouts', 'viewQuality', 'exportLabels', 'review'],
+  PROJECT_MANAGER: [
+    'manageProjects',
+    'manageTeams',
+    'viewPayouts',
+    'viewQuality',
+    'exportLabels',
+    'review',
+  ],
   REVIEWER: ['viewQuality', 'review'],
   ANNOTATOR: ['annotate'],
 };

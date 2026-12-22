@@ -30,6 +30,7 @@ import {
 import { wakeJobs } from '~/lib/jobs.server';
 
 import { logActivity } from './activity.server';
+import { batchIsFor } from './audience.server';
 import { checkBeforeStoring } from './checks.server';
 import { notify } from './notifications.server';
 import { blockedByDispute } from './disputes.server';
@@ -61,8 +62,8 @@ export function findActiveAssignment(projectId: string, userId: string, now = ne
 
 /**
  * SQL condition on task `t`: open, not part of the qualification test, not a
- * retired gold task, not in a paused batch, not already claimed, done or
- * skipped by this annotator, and (unless it is a gold task) with fewer live
+ * retired gold task, not in a paused batch or one that is for other people
+ * (`batchIsFor`), not already claimed, done or skipped by this annotator, and (unless it is a gold task) with fewer live
  * claims and submissions than `overlap` plus the extra slots a task under the
  * agreement threshold was given. A completed task and the gold tasks
  * copied from it are one group: someone who has labeled, skipped or holds any
@@ -86,7 +87,10 @@ function eligibleFor(userId: string, overlap: Prisma.Sql): Prisma.Sql {
     AND NOT t."isQualification"
     AND t."goldRetiredAt" IS NULL
     AND NOT EXISTS (
-      SELECT 1 FROM "Batch" held WHERE held.id = t."batchId" AND held."pausedAt" IS NOT NULL
+      SELECT 1 FROM "Batch" held
+      WHERE held.id = t."batchId"
+        AND (held."pausedAt" IS NOT NULL
+          OR NOT ${batchIsFor(Prisma.sql`held`, Prisma.sql`${userId}`)})
     )
     AND NOT EXISTS (
       SELECT 1 FROM "Assignment" mine
@@ -197,8 +201,10 @@ function goldDueCtes(options: Omit<PickOptions, 'wait'>, goldEvery: number): Pri
  * 1. With gold spacing on, the kind of task that is wanted now (gold when one
  *    is due, a regular task otherwise) comes first and the other kind second,
  *    so the queue never runs dry while something eligible is left.
- * 2. Batches that are not paused, the highest priority first, then in the
- *    order they were imported.
+ * 2. Batches that are not paused and are for this annotator, the highest
+ *    priority first, then in the order they were imported. `eligibleFor` asks
+ *    the same of every task; asked here too, a batch for other people is
+ *    passed over once and not task by task.
  * 3. Inside a batch, by position or, in a shuffled project, by an HMAC of
  *    the annotator and the task keyed with the project's secret: an order of
  *    their own for everyone, always the same one for the same person, and
@@ -257,6 +263,7 @@ export function nextTaskSql(options: PickOptions): Prisma.Sql {
       SELECT b.id
       FROM "Batch" b
       WHERE b."projectId" = ${project.id} AND b."pausedAt" IS NULL
+        AND ${batchIsFor(Prisma.sql`b`, Prisma.sql`${userId}`)}
       ORDER BY
         b.priority DESC,
         -- when it was imported, and not its lowest task number: a task that is
