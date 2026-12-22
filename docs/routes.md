@@ -33,7 +33,7 @@ lists who can open each page.
 | `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
 | `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
 | `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
-| `/projects/:id/tasks`               | Every task: filters, views, bulk actions | reviewers, managers (actions: managers)      |
+| `/projects/:id/tasks`               | Every task: table, board, gallery        | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
 | `/projects/:id/members`             | Add people, reset qualification          | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
@@ -96,13 +96,15 @@ managers of the project.
 `/earnings` takes no person from the request. Whose earnings it shows comes
 from the session, so nobody can open someone else's.
 
-`/projects/:id/tasks` keeps all of its state in the address: `q`, `batch`,
-`status`, `purpose` (`regular`, `gold`, `retired`, `qualification`), `review`,
+`/projects/:id/tasks` keeps all of its state in the address: `show` (`board`
+or `gallery`, else the table), `q`, `batch`, `status`, `stage` (`open`,
+`in_progress`, `in_review`, `sent_back`, `adjudication`, `complete`), `purpose` (`regular`, `gold`, `retired`, `qualification`), `review`,
 `annotator` and `label` (each can be repeated), `min` and `max` agreement in
 percent, `date` (`changed`, `imported`, `submitted`, `completed`) with `from`
 and `to`, `field`/`op`/`value` for fields of the imported row, `sort`, `dir`,
 `col` for the columns, `after` or `before` for the page and `view` for the
-saved view it came from. Its POSTs are `view-create`, `view-update`,
+saved view it came from. A project without pictures has no gallery and shows
+the table for it. Its POSTs are `view-create`, `view-update`,
 `view-details` and `view-delete` for saved views, for everyone who may open
 the page by the rules in [architecture](architecture.md#the-task-table);
 `plan-move`, `move`, `plan-gold` and `gold` for managers; and `plan-export`
