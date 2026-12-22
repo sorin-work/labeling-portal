@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { Badge, cx } from '~/components/ui';
 import { requireUser } from '~/lib/auth.server';
@@ -72,7 +73,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
     { to: `${base}/quality`, label: 'Quality', show: can.quality },
     {
       to: `${base}/audits`,
-      label: 'Quality audits',
+      label: 'Audits',
       show: loaderData.audits?.show,
       count: loaderData.audits?.open,
     },
@@ -84,6 +85,19 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
     { to: `${base}/settings`, label: 'Settings', show: can.manage },
   ].filter((tab) => tab.show);
 
+  // on a narrow screen the row scrolls: bring the open tab into it, and leave
+  // the page itself where it is
+  const nav = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const row = nav.current;
+    const open = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !open) return;
+    const [outer, inner] = [row.getBoundingClientRect(), open.getBoundingClientRect()];
+    if (inner.left < outer.left) row.scrollLeft -= outer.left - inner.left;
+    else if (inner.right > outer.right) row.scrollLeft += inner.right - outer.right;
+  }, [pathname]);
+
   return (
     <div>
       <div className="mb-6">
@@ -93,7 +107,8 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
           <Badge tone="indigo">{KIND_NAMES[project.kind]}</Badge>
         </div>
         <nav
-          className="mt-4 flex gap-1 overflow-x-auto border-b border-slate-200"
+          ref={nav}
+          className="mt-4 flex gap-x-1 overflow-x-auto border-b lg:flex-wrap border-slate-200"
           aria-label="Project"
         >
           {tabs.map((tab) => (
@@ -103,7 +118,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
               end={tab.to === base}
               className={({ isActive }) =>
                 cx(
-                  '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+                  '-mb-px shrink-0 border-b-2 px-2 py-2 text-sm font-medium whitespace-nowrap',
                   isActive
                     ? 'border-indigo-600 text-indigo-700'
                     : 'border-transparent text-slate-500 hover:text-slate-800',
