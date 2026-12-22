@@ -50,6 +50,8 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `LlmSuggester`         | A project's settings for a language model's suggestions              |
 | `LlmSuggestionRun`     | One run over a batch: state, model, limit, tokens                    |
 | `LlmSuggestionResult`  | How one task ended in one run, which also keeps it from coming twice |
+| `MailToken`            | The link of a mail that sets a password; only its hash               |
+| `MailNotice`           | A notification that waits for its mail                               |
 | `Webhook`              | An address a project tells about events, with its messages, attempts |
 | `Automation`           | "When ..., if ..., then ..." for a project, with its runs            |
 | `AutomationProposal`   | What an automation wants to do about a person; a manager decides     |
@@ -1299,8 +1301,9 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`llm-suggest`, `webhook`, `automation`, `automation-time`, and `forecast`,
-`webhook-cleanup` and `automation-day`, which run once a day.
+`llm-suggest`, `webhook`, `automation`, `automation-time`, `mail-invite`,
+`mail-reset`, `mail-notices`, `mail-org-day`, and `forecast`,
+`webhook-cleanup`, `automation-day` and `mail-day`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -1332,7 +1335,8 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   handler's `giveUp` (for `prelabel`: the batch becomes `FAILED`). Both
   writes name the attempt they belong to, so a run whose lease ran out
   cannot undo what a newer run of the same job wrote. A handler that throws
-  `JobLater(at)` is put back until then without the run being counted.
+  `JobLater(at)` is put back until then without the run being counted, and one
+  that throws `JobFailed` fails at once, for when another try cannot help.
 - **Twice.** While a handler works, its lease is renewed every
   `HEARTBEAT_MS` (20 seconds) through the attempt fence, so only a run that
   hangs or whose process stopped loses its job. A lease that runs out while
@@ -1366,7 +1370,7 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
 - **Not here**: done and failed jobs other than daily ones and those of
-  webhooks and automations are never removed (one per import and one per
+  webhooks, automations and mail are never removed (one per import and one per
   checked submission; a run over a batch removes its own), and there is no page that
   lists jobs.
 
@@ -1858,12 +1862,13 @@ tenth of a second.
 
 `RateLimiter` in `app/lib/rate-limit.server.ts` counts in PostgreSQL, so
 every app process shares one count and a restart does not clear a lockout.
-There are six: `login` (ten wrong passwords per email and client address
+There are ten: `login` (ten wrong passwords per email and client address
 per fifteen minutes), `login-email` (wrong passwords per email from
 anywhere), `two-step` (five wrong codes per account and client address per
 fifteen minutes), `two-step-account` (twenty wrong codes per account per
-hour), `api` (120 requests a minute per token) and `comment` (thirty comments
-and edits per person per ten minutes).
+hour), `api` (120 requests a minute per token), `comment` (thirty comments
+and edits per person per ten minutes), and `forgot`, `forgot-address`,
+`forgot-email` and `invite` (see "Mail").
 
 - **Sign-in** reserves a try per email and client address before the
   password is checked, in the one `hit` statement, so a burst of parallel
@@ -1977,7 +1982,7 @@ number is no session: pages redirect to the sign-in page as for a cookie that
 expired.
 
 - **The number goes up** when an admin sets someone's password, when a person
-  changes their own, with "Sign out everywhere" on the account page and with
+  changes their own or sets one with a link from a mail, with "Sign out everywhere" on the account page and with
   "End sessions" for a person on People. Every cookie made before stops
   counting at the next request, in every browser.
 - **The tab that changed its own password** gets a new cookie with the new
@@ -2010,7 +2015,7 @@ expired.
 
 ## Notifications
 
-The app sends no mail. People are told about their work inside it: a
+People are told about their work inside the app: a
 `Notification` row (person, organisation, kind, project, link, detail,
 created, read) is written in the same transaction as the event, through
 `notify` in `app/models/notifications.server.ts`, so a refused or rolled
@@ -2048,8 +2053,90 @@ says the task was gold, which gold feedback already tells the annotator
 after they hand it in; without feedback no notice is written, or it would
 mark which tasks were gold. A dispute goes to the managers and not to every
 reviewer who could settle it; reviewers see the count on the Disputes tab.
-Mail through an SMTP server the owner runs was left out: it brings bounces
-and unsubscribing, and can be a later item.
+Which of them go out by mail, and with what words, is under "Mail".
+
+## Mail
+
+Off unless `SMTP_URL`, `MAIL_FROM` and `PUBLIC_URL` are all right
+(`mailSettings` in `lib/mail.server.ts`, read when needed). Without `SMTP_URL`
+no page mentions mail, the two pages of it answer 404 and `notify` does what it
+did before. With `SMTP_URL` and one of the others missing it is off too, and
+People tells the admins why. What the mails say is `domain/mail.ts`, the links
+are `models/mail.server.ts`, the notices `models/mail-notices.server.ts`.
+
+- **What a mail holds.** A mailbox is outside of everything this app controls.
+  A mail says that something happened and in which project, and links to it. It
+  has no task data, answer, feedback, score, comment, message of an automation,
+  no name of who did it and nobody a proposal is about. `NOTICE_MAIL` decides
+  this for every kind of notification, with the line the mail has for it, and
+  does not compile without an answer for a new kind. `gold.rescored` is `null`:
+  it is never mailed, since it says which work was a gold task, and the account
+  page does not mention it. The tests put a marked text into every field a
+  notification can carry and look for it in the mail.
+- **Headers.** Subjects are the constants of `MAIL_SUBJECTS` and are checked
+  once more before sending. The recipient is one address that passes
+  `isMailAddress` (ASCII, no name, no comment, no second address, no line
+  break), given to the client as an object, so it is never parsed. Names people
+  typed (organisation, project) are only in the body, on one line, cut at 80
+  characters and without `://`, so an organisation cannot be named like a link.
+  Mails are plain text.
+- **The client** is `nodemailer`, which has no dependencies of its own. SMTP
+  with STARTTLS, sign-in and encodings is not something to write again. TLS is
+  required unless `SMTP_ALLOW_PLAIN=true`, and certificates are checked. What the
+  client reports can hold an address or text of the server, so the job keeps
+  words of our own and the code.
+- **Links** (`MailToken`). 32 random bytes, of which the database has the
+  SHA-256. The job that sends the mail makes the token: a payload with one in it
+  would leave it in the `Job` table. A link works once, until `expiresAt` (seven
+  days for an invitation, an hour for a forgotten password) and only while
+  `User.sessionVersion` is the number it was made under. That number goes up with
+  every password change, with signing out everywhere and when a person is
+  removed, so all of these end the links that are out without knowing about
+  them. Asking for another link does not end the first, or whoever asks in your
+  name could keep you out.
+- **Using one.** Opening the page changes nothing, because mail scanners open
+  links. The post writes the password on the condition that the session version is
+  still the one it read, so of two posts one wins. It signs nobody in: it ends
+  the session of that browser and leads to the sign-in page, which asks for the
+  password and then for the second step. The page is not cached and sends no
+  `Referer`, and `docker/server.mjs` keeps the token out of the access log.
+- **The same answer for every email.** `/forgot-password` looks nothing up: it
+  counts, writes a `mail-reset` job with the address and answers. Only the job
+  finds out whether there is an account. The loop is not woken for it, so what
+  it does next cannot be measured on the answer. The job removes its own row,
+  since it holds an address somebody typed.
+- **Limits.** `forgot`: five requests per email and client address per fifteen
+  minutes, like the sign-in, and `forgot-address`: thirty per client address
+  over all emails. Both answer 429. `forgot-email`: three mails per email per
+  hour from anywhere; past that the answer stays the usual one and no mail goes
+  out, and the links of the three are still good. `invite`: five invitations per
+  email per hour.
+- **Invitations.** A new account gets a random password nobody has seen, and
+  `User.invitePending` until a password is set, by the link or by an admin. The
+  account and the job are written in one transaction. Someone who has an account
+  gets a mail that says so, without a link that sets a password: an admin of one
+  organisation has no business with it. `inviteStates` reads how an invitation
+  stands from its newest job and token. Nobody who has not taken up their
+  invitation gets notices, since the address may be wrong.
+- **Notices.** `notify` writes a `MailNotice` next to each notification its
+  person wants by mail, in the same transaction and without a lock. "At once" adds a
+  job for two minutes later, which takes everything of that person that waits:
+  a burst is one mail. "Once a day" waits for `mail-org-day`, which makes a job
+  per person at `Organization.mailHour`. A job first writes its id on the rows it
+  takes, in one update, so two at once never mail the same notice, and removes
+  them once the mail is out. What was read in the app meanwhile, or is not
+  wanted by mail any more, is left out. A process that stops between the two
+  sends the mail again, with the same Message-ID.
+- **The hour** is one per organisation and in UTC, like every date in the app.
+  `mail-day` queues the day's jobs when the day begins, so a change counts from
+  the next day.
+- **Failures.** Ten tries over about three hours (six over a quarter of an hour
+  for a forgotten password); an address the server refuses for good is not tried
+  again. `mail-day` removes notices that waited three days, and links and jobs
+  a week after their end.
+- **Not here**: unsubscribing without signing in, handling of bounces, checking
+  that an address belongs to the person, and a mail when someone's password was
+  changed.
 
 ## Audit trail
 

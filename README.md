@@ -183,11 +183,17 @@ or fix the work.
 - **Export** of finished labels as JSON Lines or CSV (both can be imported
   again), COCO, YOLO or Pascal VOC for boxes and CoNLL tags for entities,
   with pseudonyms in place of annotator addresses
-- **Notifications** inside the app (no mail): send-backs and corrections,
+- **Notifications** inside the app: send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
   on, a claim a manager released, changed instructions, a forecast past the
   due date or the budget, and comments that answer or name someone, with an
   unread count in the header
+- **Mail** through your own SMTP server, if you set one: an invitation whose
+  link sets the first password, a link for a forgotten password, and
+  notifications at once or once a day, chosen per kind on the account page. A
+  mail says that something happened and links to it, never what a task, an
+  answer or a comment says. Without a server nothing changes and nothing
+  mentions mail. See [Mail](#mail)
 - **Audit trail**: every change managers, reviewers and admins make to
   projects, pay, schema, members, people, gold tasks, reviews and disputes,
   plus sign-ins, lockouts and downloads, on a project's activity tab and on
@@ -287,14 +293,17 @@ npm run dev              # http://localhost:4421
 | `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
 | `JOBS_IN_WEB`            | `true`                | `false` leaves the background jobs to the `worker` service              |
 | `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model features; empty: nothing is sent  |
-| `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks                   |
+| `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks and mails         |
+| `SMTP_URL`               | (empty)               | Your mail server; empty: no mail (see [Mail](#mail))                    |
+| `MAIL_FROM`              | (empty)               | The address mails come from, or `Name <address>`                        |
+| `SMTP_ALLOW_PLAIN`       | `false`               | `true` lets mail go to a server that offers no encryption               |
 | `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
 
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule or the language
-model over a batch, the language model check of a submission, the webhooks and
-the automations, is a row in
+model over a batch, the language model check of a submission, the webhooks, the
+automations and the mails, is a row in
 the `Job` table, so a restart does not lose it and several processes can share
 it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
@@ -372,6 +381,45 @@ For whoever runs the server:
 - The `worker` service sends them when it runs the jobs, so it needs the same
   `TOTP_KEY`, `PUBLIC_URL` and `WEBHOOK_INTERNAL_HOSTS` as the app. The compose
   file passes them to both.
+
+## Mail
+
+The app sends mail through a server you run or rent. It needs three settings:
+
+```bash
+SMTP_URL=smtp://user:password@mail.example.com:587
+MAIL_FROM="Labels <labels@example.com>"
+PUBLIC_URL=https://labels.example.com
+```
+
+- `smtp://` upgrades the connection with STARTTLS (port 587 unless you name
+  one), `smtps://` is encrypted from the start (port 465). Characters like `@`
+  or `:` in the user name or password are written as `%40` and `%3A`. A server
+  that offers no encryption gets nothing, since the links set passwords; for a
+  relay on the same machine or a trusted network set `SMTP_ALLOW_PLAIN=true`.
+- With a server but without a usable `MAIL_FROM` or `PUBLIC_URL`, mail stays
+  off and People tells the admins what is missing.
+- **Invitations**: "Add a person" mails a link that works once, for seven days.
+  People shows who has not used theirs and can send it again. You can still
+  type a password instead.
+- **Forgotten passwords**: the sign-in page gets a link to a form that answers
+  the same for every email. Its mail has a link that works once, for an hour.
+  A new password ends every session, and two-step sign-in is asked for as
+  always. After that check the API tokens on the account page: they keep
+  working.
+- **Notifications**: each person chooses per kind on the account page. "At
+  once" is a mail within a few minutes, the daily one goes out at an hour (UTC)
+  that an admin sets on People. Someone who chose nothing gets some kinds at
+  once, most once a day and corrections not at all, so people start to get mail
+  the day you set a server.
+- A mail that is not taken is tried again for about three hours. People shows
+  admins the last one of their organisation that did not go out.
+- The demo people have addresses at `example.com`. Do not set a mail server on
+  an install with demo data (`SEED_DEMO`), or their mails bounce.
+- The `worker` service sends the mails when it runs the jobs, so it needs the
+  same settings as the app. The compose file passes them to both.
+- The access log of the app hides the token in a link. If a proxy in front
+  logs addresses, leave the query of `/set-password` out there too.
 
 ## Backup and restore
 
@@ -577,6 +625,11 @@ More detail: [architecture](docs/architecture.md),
     "DELETE FROM \"RateLimitHit\" WHERE name IN ('login', 'login-email') AND subject = encode(sha256(convert_to(lower(btrim(' Ann@Example.com ')), 'UTF8')), 'hex')"
   ```
 
+- **No mail comes**: look at the Mail card on People. Mails for a forgotten
+  password belong to no organisation, so their errors are only in the log of the
+  app (`job ... (mail-reset) gave up`). At most three go to one address per
+  hour, and the page does not say so when they are used up. To clear that, run the
+  command above with `'forgot', 'forgot-email'` as the names.
 - **A task is stuck as claimed**: claims expire after the project's time limit
   and are released the next time anyone asks for work in that project. An
   admin or project manager can release a claim at once from "Claims" on the
