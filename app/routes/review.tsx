@@ -4,6 +4,7 @@ import { data, Link, redirect, useLocation, useNavigation } from 'react-router';
 
 import { CommentPanel } from '~/components/comment-panel';
 import { LabelingInterface } from '~/components/labeling';
+import { OlderInstructions } from '~/components/instructions/older-instructions';
 import { LlmCheckPanel } from '~/components/llm-check-panel';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
@@ -40,6 +41,7 @@ import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
+import { olderInstructions } from '~/models/instructions.server';
 import { checksOf } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
@@ -107,6 +109,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       ownWork: assignment.userId === current.user.id,
     }) === null;
   const checks = await checksOf(project.id, assignment.task, [assignment], current.user.id);
+  const older = await olderInstructions(project.id, assignment.id);
 
   const schema = projectSchema(project);
   const taskData = assignment.task.data as Record<string, unknown>;
@@ -133,6 +136,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     project: { id: project.id, name: project.name },
     schema,
     instructionsHtml: renderMarkdown(project.instructions),
+    ...(older ? { olderInstructions: older } : {}),
     filter,
     compare,
     record,
@@ -489,6 +493,9 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
           <SidePanel>
             <IgnoredWarnings warnings={assignment.checkWarnings} />
             <LlmCheckPanel check={loaderData.llmCheck} />
+            {loaderData.olderInstructions && (
+              <OlderInstructions {...loaderData.olderInstructions} />
+            )}
             <AboutSubmission
               submittedAt={assignment.submittedAt}
               activeSeconds={assignment.activeSeconds}

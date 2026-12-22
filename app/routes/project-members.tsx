@@ -1,13 +1,16 @@
+import type { Role } from '@prisma/client';
 import { Form } from 'react-router';
 
 import { Badge, Button, Card, EmptyState } from '~/components/ui';
+import { describeConfirmation, mustReadFirst } from '~/domain/instructions';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { prisma } from '~/lib/db.server';
 import { formatRelative } from '~/lib/format';
 import { badRequest } from '~/lib/http';
-import { ROLE_LABELS } from '~/lib/permissions';
+import { can, ROLE_LABELS } from '~/lib/permissions';
 import { logActivity } from '~/models/activity.server';
+import { confirmations } from '~/models/instructions.server';
 import { requireProject } from '~/models/projects.server';
 
 import type { Route } from './+types/project-members';
@@ -52,6 +55,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     _count: { _all: true },
     _max: { scorePercent: true },
   });
+  const reading = await confirmations(project.id);
+  const readingOf = (userId: string, role: Role) => {
+    if (!reading || !can(role, 'annotate')) return null;
+    const last = reading.byUser.get(userId);
+    const standing = { ...reading, confirmed: last?.number ?? null };
+    return {
+      text: describeConfirmation(standing),
+      at: last?.readAt ?? null,
+      waits: mustReadFirst(standing),
+    };
+  };
   return {
     qualificationRequired: project.qualificationRequired,
     members: members.map((m) => ({
@@ -64,6 +78,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       qualifiedAt: m.qualifiedAt,
       lastSubmittedAt: lastWork.find((w) => w.userId === m.userId)?._max.submittedAt ?? null,
       attempts: attempts.find((a) => a.userId === m.userId)?._count._all ?? 0,
+      reading: readingOf(m.userId, m.user.memberships[0]?.role ?? 'ANNOTATOR'),
       bestScore: attempts.find((a) => a.userId === m.userId)?._max.scorePercent ?? null,
     })),
     candidates: orgMembers
@@ -169,6 +184,17 @@ export default function ProjectMembers({ loaderData }: Route.ComponentProps) {
                       </span>
                     )}
                   </div>
+                  {member.reading && (
+                    <div className="text-xs text-slate-600">
+                      {member.reading.text}
+                      {member.reading.at && (
+                        <span suppressHydrationWarning> · {formatRelative(member.reading.at)}</span>
+                      )}
+                      {member.reading.waits && (
+                        <span className="text-amber-800"> · gets no new task until then</span>
+                      )}
+                    </div>
+                  )}
                 </div>
                 {qualificationRequired && member.role === 'ANNOTATOR' && (
                   <span className="text-xs text-slate-500">

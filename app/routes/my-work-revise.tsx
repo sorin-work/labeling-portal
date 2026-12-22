@@ -4,6 +4,7 @@ import { data, Form, Link, redirect, useNavigation } from 'react-router';
 
 import { CommentPanel } from '~/components/comment-panel';
 import { DisputePanel } from '~/components/dispute-panel';
+import { WhatChangedLink } from '~/components/instructions/what-changed-link';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { LabelingInterface } from '~/components/labeling';
@@ -35,7 +36,8 @@ import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
 import { checksForPage } from '~/models/checks.server';
 import { countResolvers, openDispute, withdrawDispute } from '~/models/disputes.server';
-import { projectSchema } from '~/models/projects.server';
+import { instructionsNews } from '~/models/instructions.server';
+import { mayOpenProject, projectSchema } from '~/models/projects.server';
 import { resubmitAssignment } from '~/models/queue.server';
 import { workView } from '~/models/work-layout.server';
 
@@ -65,7 +67,8 @@ async function loadReturned(assignmentId: string, userId: string) {
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
-  const { user } = await requireUser(request);
+  const current = await requireUser(request);
+  const { user } = current;
   const assignment = await loadReturned(params.assignmentId, user.id);
   const schema = projectSchema(assignment.project);
   // their own gold submission, compared with the expected answer
@@ -89,6 +92,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
     new Date(),
   );
+  const instructionsChanged = await instructionsNews(assignment.project, user.id, assignment);
   const mode = gold
     ? ('gold' as const)
     : assignment.reviewStatus === 'FIXED'
@@ -108,11 +112,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     view: await workView(assignment.project, user.id),
     instructionsHtml: renderMarkdown(assignment.project.instructions),
     // since they handed it in: the revision has to follow the new ones
-    instructionsChanged: Boolean(
-      assignment.project.instructionsUpdatedAt &&
-      assignment.submittedAt &&
-      assignment.project.instructionsUpdatedAt > assignment.submittedAt,
-    ),
+    instructionsChanged,
+    // the page that says what is new is part of the project, which may be closed to them by now
+    ...(instructionsChanged && (await mayOpenProject(current, assignment.projectId))
+      ? { whatChanged: `/projects/${assignment.projectId}/instructions?for=${assignment.id}` }
+      : {}),
     schema,
     checks: checksForPage(assignment),
     data: withoutImportId(assignment.task.data as Record<string, unknown>),
@@ -335,6 +339,7 @@ function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { v
           <Alert tone="info">
             <p>The instructions were updated since you handed this in. Please read them again.</p>
             <ReadInstructions instructions={instructions} />
+            {loaderData.whatChanged && <WhatChangedLink to={loaderData.whatChanged} />}
           </Alert>
         )}
         <Card className="task-card">

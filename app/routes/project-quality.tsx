@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 
 import { BarChart } from '~/components/bar-chart';
 import { CheckCounts } from '~/components/check-counts';
+import { QualityByVersion } from '~/components/instructions/quality-by-version';
 import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { describeKappa } from '~/domain/agreement';
@@ -10,6 +11,7 @@ import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { checkCounts } from '~/models/checks.server';
 import { lowestGoldTasks } from '~/models/gold.server';
+import { qualityByVersion } from '~/models/instructions.server';
 import { requireProject } from '~/models/projects.server';
 import { suggestionQuality } from '~/models/prelabel.server';
 import { dailyThroughput, projectQuality } from '~/models/quality.server';
@@ -23,14 +25,23 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions, checks] = await Promise.all([
+  const [quality, daily, lowestGold, suggestions, checks, byVersion] = await Promise.all([
     projectQuality(project),
     dailyThroughput(project.id),
     lowestGoldTasks(project),
     suggestionQuality(project),
     checkCounts(project),
+    qualityByVersion(project.id),
   ]);
-  return { ...quality, daily, lowestGold, suggestions, checks, projectId: project.id };
+  return {
+    ...quality,
+    daily,
+    lowestGold,
+    suggestions,
+    checks,
+    projectId: project.id,
+    ...(byVersion.length > 0 ? { byVersion } : {}),
+  };
 }
 
 function pct(value: number | null): string {
@@ -304,6 +315,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           )}
         </section>
       )}
+
+      <QualityByVersion rows={loaderData.byVersion} />
 
       <CheckCounts counts={checks} />
 
