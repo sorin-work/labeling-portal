@@ -14,6 +14,7 @@ import {
   type GoldImpact,
   type ScoreChange,
 } from '~/domain/gold';
+import { LLM_SOURCE } from '~/domain/llm-suggest';
 import { taskPreview } from '~/domain/preview';
 import { parseTaskSchema } from '~/domain/task-schema';
 import { prisma, retryOnLockConflict } from '~/lib/db.server';
@@ -493,6 +494,12 @@ export async function promoteToGold(
         select: { position: true },
       });
 
+      // whether a language model has suggested answers in the target batch
+      const modelThere =
+        (await tx.task.count({
+          where: { batchId: batch.id, suggestionHeldOut: { not: null } },
+        })) > 0;
+
       const outcome: PromoteOutcome = { created: [], skipped: [] };
       for (const id of ids) {
         const source = sources.find((s) => s.id === id);
@@ -519,6 +526,18 @@ export async function promoteToGold(
           skip(`its consensus is not a valid answer any more: ${parsed.error}`);
           continue;
         }
+        const fromModel = source.suggestionSource === LLM_SOURCE;
+        const byRule =
+          source.suggestion !== null &&
+          source.suggestionSource !== null &&
+          source.suggestionSource !== 'file' &&
+          !fromModel;
+        if (modelThere && !fromModel && !byRule) {
+          skip(
+            `a language model suggested answers in “${batch.name}” and not for this task, so its copy would stand out as gold there`,
+          );
+          continue;
+        }
         const answer = parsed.answer as Prisma.InputJsonValue;
         const slot = open[Math.min(open.length - 1, Math.floor(random() * open.length))];
         const copy = await tx.task.create({
@@ -532,13 +551,17 @@ export async function promoteToGold(
             goldSourceId: source.id,
             // The copy shows what the task showed when the rule suggested it, so
             // a missing suggestion does not mark it as gold. A file's
-            // prediction is not copied: gold tasks only show the rule's.
-            ...(source.suggestion !== null &&
-            source.suggestionSource !== null &&
-            source.suggestionSource !== 'file'
+            // prediction is not copied: gold tasks only show the rule's, or a
+            // language model's among tasks that have such suggestions too. A
+            // task that was drawn to have none stays one of those.
+            ...(byRule || (fromModel && modelThere)
               ? {
-                  suggestion: source.suggestion as Prisma.InputJsonValue,
+                  suggestion:
+                    source.suggestion === null
+                      ? undefined
+                      : (source.suggestion as Prisma.InputJsonValue),
                   suggestionSource: source.suggestionSource,
+                  suggestionHeldOut: source.suggestionHeldOut,
                 }
               : {}),
             createdAt: now,

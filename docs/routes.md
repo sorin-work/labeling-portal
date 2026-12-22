@@ -35,6 +35,7 @@ lists who can open each page.
 | `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
 | `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
 | `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, queue, audience    | admin, project manager                       |
+| `.../batches/:id/suggestions`       | A language model's run over the batch    | admin, project manager                       |
 | `/projects/:id/tasks`               | Every task: table, board, gallery        | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
 | `/projects/:id/members`             | Add people, tags, reset qualification    | admin, project manager                       |
@@ -42,6 +43,7 @@ lists who can open each page.
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
+| `/projects/:id/llm-suggestions`     | Model suggestions: settings, use         | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/comments`                         | Threads on your own work                 | signed in                                    |
@@ -84,6 +86,15 @@ form. It answers 409 while the last try runs, without a key, and when nothing
 was reviewed yet. The verdicts themselves are on `/review/:assignmentId` and
 the task page, for reviewers and managers and never on their own work; no page
 or answer an annotator gets mentions them.
+
+`/projects/:id/batches/:batchId/suggestions` takes `intent=start` with
+`tokenLimit` and `tasks`, the number of tasks the page showed, `intent=stop`
+with `runId`, and `intent=continue` with `runId` and a `tokenLimit` that counts
+from the start of the run. It answers 409 with the reason when a run cannot
+start: switched off, no key, a kind with pictures, a run that is going, more
+tasks than `tasks`, or gold tasks that were handed out without a suggestion.
+`?again=yes` plans a run that also asks again about what an earlier one
+suggested and nobody was handed.
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.

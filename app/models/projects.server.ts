@@ -30,6 +30,7 @@ import { logActivity } from './activity.server';
 import { copiedCategories } from './error-categories.server';
 import { firstInstructions, nextInstructions } from './instructions.server';
 import { addCheckSettings, copyCheckSettings } from './llm-check.server';
+import { addSuggestSettings, copySuggestSettings } from './llm-suggest.server';
 import { notify } from './notifications.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -117,8 +118,15 @@ export async function createProject(
   start?: { template: string | null; carried: CarriedSetup },
 ) {
   return prisma.$transaction(async (tx) => {
-    const { prelabel, checks, errorCategories, errorCategoryRequired, llmCheck, ...rest } =
-      start?.carried ?? NOTHING_CARRIED;
+    const {
+      prelabel,
+      checks,
+      errorCategories,
+      errorCategoryRequired,
+      llmCheck,
+      llmSuggester,
+      ...rest
+    } = start?.carried ?? NOTHING_CARRIED;
     // a carried setting that is not written here would be lost without a word
     rest satisfies Record<string, never>;
     const project = await tx.project.create({
@@ -131,6 +139,7 @@ export async function createProject(
       },
     });
     if (llmCheck) await addCheckSettings(tx, project.id, llmCheck);
+    if (llmSuggester) await addSuggestSettings(tx, project.id, llmSuggester);
     await firstInstructions(tx, project, actorId);
     await logActivity(tx, {
       orgId,
@@ -553,6 +562,7 @@ const COPY_TABLE: Record<
     });
   },
   llmCheck: copyCheckSettings,
+  llmSuggester: copySuggestSettings,
 };
 
 /**

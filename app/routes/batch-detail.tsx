@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { data, Form, Link } from 'react-router';
 
 import { AudienceForm } from '~/components/audience-fields';
+import { LlmBatchLine } from '~/components/llm-suggest-form';
 import { Pagination } from '~/components/pagination';
 import { Alert, Badge, Button, EmptyState, Input, PageHeader } from '~/components/ui';
 import { coverageProblem, describeAudience, readAudience } from '~/domain/audience';
@@ -30,6 +31,7 @@ import {
 import { logActivity } from '~/models/activity.server';
 import { openBatches, promoteToGold } from '~/models/gold.server';
 import { wakeJobs } from '~/lib/jobs.server';
+import { batchSuggestState } from '~/models/llm-suggest.server';
 import { continuePrelabel, resetRuleSuggestions } from '~/models/prelabel.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -120,6 +122,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       prelabelNote: batch.prelabelNote,
     },
     hasRule: project.prelabel !== null,
+    model: await batchSuggestState(project.id, batch.id),
     standing: await batchStanding(batch.id),
     status,
     q,
@@ -338,6 +341,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
           )}
         </Form>
       )}
+      <LlmBatchLine projectId={projectId} batchId={batch.id} model={loaderData.model} />
       <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg bg-white px-4 py-3 text-sm shadow-sm ring-1 ring-slate-200">
         <Form method="post" className="flex items-center gap-2">
           <label htmlFor="priority" className="text-slate-600">

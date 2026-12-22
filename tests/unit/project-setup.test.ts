@@ -47,6 +47,12 @@ const changed: ProjectSetup = {
     onFail: 'SPOT_CHECK',
     dailyLimit: 30,
   },
+  llmSuggester: {
+    guidance: 'Sarcasm is negative',
+    model: 'claude-haiku-5-5',
+    holdoutPercent: 20,
+    dailyLimit: 40,
+  },
 };
 
 describe('the list of what a copy of a project gets', () => {
@@ -133,6 +139,8 @@ describe('readSetup', () => {
       ],
       [{ errorCategories: [{ key: 'a', label: '' }] }, 'errorCategories: category 1: Give'],
       [{ errorCategoryRequired: 'yes' }, 'errorCategoryRequired: must be true or false'],
+      [{ llmSuggester: { holdoutPercent: 80 } }, 'llmSuggester: holdoutPercent: This must be'],
+      [{ llmSuggester: { guidance: 5 } }, 'llmSuggester: guidance must be a string'],
       [{ llmCheck: { rules: 'x' } }, 'llmCheck: rules must be a list of texts'],
       [{ llmCheck: { rules: [], dailyLimit: 0 } }, 'llmCheck: dailyLimit must be a whole number'],
     ];
@@ -221,7 +229,14 @@ describe('setupOfProject', () => {
 describe('what goes along with the form of a new project', () => {
   const context = { schema, timeLimitMinutes: 12 };
   const text = JSON.stringify(carriedValues(changed));
-  const all = ['prelabel', 'checks', 'errorCategories', 'errorCategoryRequired', 'llmCheck'];
+  const all = [
+    'prelabel',
+    'checks',
+    'errorCategories',
+    'errorCategoryRequired',
+    'llmCheck',
+    'llmSuggester',
+  ];
 
   it('is described in words, and only when there is something', () => {
     expect(carriedLines(changed).map((line) => line.part)).toEqual(all);
@@ -240,6 +255,12 @@ describe('what goes along with the form of a new project', () => {
   it('drops what no longer fits the schema or the time limit in the form', () => {
     const other = { schema: SCHEMA_TEMPLATES.ner, timeLimitMinutes: 12 };
     expect(readCarried(text, all, other).left).toEqual(['the rule that suggests answers']);
+    // pictures are not sent, so there is nothing to set up
+    const pictures = { schema: SCHEMA_TEMPLATES.bbox, timeLimitMinutes: 12 };
+    expect(readCarried(text, all, pictures)).toMatchObject({
+      carried: { llmSuggester: null },
+      left: expect.arrayContaining(['the settings for suggestions from a language model']),
+    });
     const slow = { ...changed.checks[0], settings: { seconds: 60 } };
     const posted = JSON.stringify({ checks: [slow] });
     expect(readCarried(posted, all, { schema, timeLimitMinutes: 1 })).toEqual({

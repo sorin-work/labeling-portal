@@ -4,6 +4,7 @@ import { data, Form, useNavigation } from 'react-router';
 import { CheckEditor } from '~/components/check-editor';
 import { ErrorCategoryEditor } from '~/components/error-category-editor';
 import { LlmCheckLink } from '~/components/llm-check-form';
+import { LlmSuggestLink } from '~/components/llm-suggest-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
 import { SaveTemplateForm } from '~/components/templates/save-template-form';
@@ -404,6 +405,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             </>
           )}
         </Form>
+        <LlmSuggestLink projectId={project.id} />
         <LlmCheckLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">

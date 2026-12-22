@@ -7,10 +7,10 @@ export async function seedTemplates(prisma: PrismaClient, orgId: string, manager
   const project = await prisma.project.findFirst({
     where: { orgId, kind: 'TEXT_CLASSIFICATION' },
     orderBy: { name: 'asc' },
-    include: { llmCheck: true },
+    include: { llmCheck: true, llmSuggester: true },
   });
   if (!project) return;
-  const { llmCheck } = project;
+  const { llmCheck, llmSuggester } = project;
   const { setup } = setupOfProject({
     ...project,
     llmCheck: llmCheck && {
@@ -19,6 +19,12 @@ export async function seedTemplates(prisma: PrismaClient, orgId: string, manager
       samplePercent: llmCheck.samplePercent,
       onFail: llmCheck.onFail,
       dailyLimit: llmCheck.dailyLimit,
+    },
+    llmSuggester: llmSuggester && {
+      guidance: llmSuggester.guidance,
+      model: llmSuggester.model,
+      holdoutPercent: llmSuggester.holdoutPercent,
+      dailyLimit: llmSuggester.dailyLimit,
     },
   });
   await prisma.projectTemplate.create({

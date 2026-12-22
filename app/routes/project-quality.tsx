@@ -9,12 +9,15 @@ import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { describeKappa } from '~/domain/agreement';
 import { categoryTable } from '~/domain/error-categories';
+import { SuggestionComparison } from '~/components/suggestion-comparison';
+import { LLM_SOURCE } from '~/domain/llm-suggest';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { checkCounts } from '~/models/checks.server';
 import { categoryCounts, projectCategories } from '~/models/error-categories.server';
 import { lowestGoldTasks } from '~/models/gold.server';
 import { qualityByVersion } from '~/models/instructions.server';
+import { suggestionGroups } from '~/models/llm-suggest.server';
 import { requireProject } from '~/models/projects.server';
 import { suggestionQuality } from '~/models/prelabel.server';
 import { dailyThroughput, projectQuality } from '~/models/quality.server';
@@ -28,7 +31,7 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }, byVersion] =
+  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }, byVersion, groups] =
     await Promise.all([
       projectQuality(project),
       dailyThroughput(project.id),
@@ -37,6 +40,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       checkCounts(project),
       categoryCounts(project.id),
       qualityByVersion(project.id),
+      suggestionGroups(project.id),
     ]);
   return {
     ...quality,
@@ -44,6 +48,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     lowestGold,
     suggestions,
     checks,
+    groups,
     wrong: { ...found, table: categoryTable(counts, projectCategories(project), new Date()) },
     projectId: project.id,
     ...(byVersion.length > 0 ? { byVersion } : {}),
@@ -352,7 +357,9 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
                 <li key={g.source}>
                   {g.source === 'file'
                     ? 'Suggestions from the import file'
-                    : `The ${g.source} rule`}{' '}
+                    : g.source === LLM_SOURCE
+                      ? 'What the language model suggested'
+                      : `The ${g.source} rule`}{' '}
                   scores <span className="font-medium">{pct(g.score)}</span> against the gold
                   answers on {g.tasks} gold task{g.tasks === 1 ? '' : 's'}.
                 </li>
@@ -389,6 +396,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           )}
         </section>
       )}
+
+      {loaderData.groups && <SuggestionComparison {...loaderData.groups} />}
     </div>
   );
 }

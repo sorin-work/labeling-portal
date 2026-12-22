@@ -74,6 +74,12 @@ or fix the work.
   rule (keyword or phrase lists) that runs after the import, suggests an
   answer. Annotators see it as a suggestion and take it or not; it never
   counts as an answer
+- **Suggestions from a language model**, off by default: Claude reads the
+  tasks of a batch and suggests an answer for each. A manager sees the number
+  of tasks, the tokens and the price beforehand and sets a limit at which the
+  run stops. A share of the tasks gets no suggestion on purpose, and the
+  quality page compares the two groups. See
+  [Language model](#language-model)
 - **Checks before a submission**: simple rules a manager sets without writing
   JSON (working time, length of a text, words that must not be used, repeated
   text, the same text as last time, a label that needs something else, the
@@ -112,7 +118,7 @@ or fix the work.
   Reviewers see a verdict and a reason per rule. A verdict never approves,
   sends back or changes pay; at most it lists work accepted unseen for a spot
   check. With a daily limit, token totals, and "Try it" on reviewed work. See
-  [Language model check](#language-model-check)
+  [Language model](#language-model)
 - **Disputes**: an annotator can contest a send-back or a correction within a
   time limit set on the project. Someone other than the reviewer upholds or
   overturns the decision, and an overturned decision is undone everywhere it
@@ -245,26 +251,26 @@ npm run dev              # http://localhost:4421
 
 ## Configuration
 
-| Variable               | Default               | Purpose                                                               |
-| ---------------------- | --------------------- | --------------------------------------------------------------------- |
-| `DATABASE_URL`         | (required)            | PostgreSQL connection string                                          |
-| `SESSION_SECRET`       | dev-only value        | Signs the session cookie; 16+ characters in production (see below)    |
-| `COOKIE_SECURE`        | `true` in production  | Set `false` when serving over plain http                              |
-| `SEED_DEMO`            | `false`               | Docker only: create the demo organisation on start                    |
-| `SHOW_DEMO_LOGINS`     | `false`               | List the demo accounts on the sign-in page                            |
-| `INTERNAL_IMAGE_HOSTS` | (empty)               | Internal hosts that box project images may come from, comma separated |
-| `TEST_DATABASE_URL`    | local `labeling_test` | Database for integration tests (it is truncated between tests)        |
-| `WEB_PORT`             | `4421`                | Host port for the compose setup                                       |
-| `TOTP_KEY`             | dev-only value        | Encrypts the two-step secrets; required (16+) in production to use it |
-| `TRUST_PROXY`          | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket |
-| `JOBS_IN_WEB`          | `true`                | `false` leaves the background jobs to the `worker` service            |
-| `ANTHROPIC_API_KEY`    | (empty)               | Claude API key for the language model check; empty: nothing is sent   |
+| Variable               | Default               | Purpose                                                                |
+| ---------------------- | --------------------- | ---------------------------------------------------------------------- |
+| `DATABASE_URL`         | (required)            | PostgreSQL connection string                                           |
+| `SESSION_SECRET`       | dev-only value        | Signs the session cookie; 16+ characters in production (see below)     |
+| `COOKIE_SECURE`        | `true` in production  | Set `false` when serving over plain http                               |
+| `SEED_DEMO`            | `false`               | Docker only: create the demo organisation on start                     |
+| `SHOW_DEMO_LOGINS`     | `false`               | List the demo accounts on the sign-in page                             |
+| `INTERNAL_IMAGE_HOSTS` | (empty)               | Internal hosts that box project images may come from, comma separated  |
+| `TEST_DATABASE_URL`    | local `labeling_test` | Database for integration tests (it is truncated between tests)         |
+| `WEB_PORT`             | `4421`                | Host port for the compose setup                                        |
+| `TOTP_KEY`             | dev-only value        | Encrypts the two-step secrets; required (16+) in production to use it  |
+| `TRUST_PROXY`          | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket  |
+| `JOBS_IN_WEB`          | `true`                | `false` leaves the background jobs to the `worker` service             |
+| `ANTHROPIC_API_KEY`    | (empty)               | Claude API key for the language model features; empty: nothing is sent |
 
 ## Background jobs
 
-Work that runs after a request, today the suggestion rule over an imported
-batch and the language model check of a submission, is a row in the `Job`
-table, so a restart does not lose it and several processes can share it. The app runs the job loop itself. To run it
+Work that runs after a request, today the suggestion rule or the language
+model over a batch and the language model check of a submission, is a row in
+the `Job` table, so a restart does not lose it and several processes can share it. The app runs the job loop itself. To run it
 in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
 
@@ -277,31 +283,54 @@ A job that fails is tried again later, with a longer wait each time, and
 after its last attempt it stays in the table with the error. On a stop the
 loop takes no more jobs and lets the one it runs finish.
 
-## Language model check
+## Language model
 
-The check sends data to an outside service, the Claude API of Anthropic, so
-it takes two decisions: whoever runs the server sets `ANTHROPIC_API_KEY`, for
-the app and for the `worker` service, and a manager switches the check on for
-a project ("Settings", then "Open the rule check"). The switch is in the
-audit trail. The key stays in the environment: it is never stored, logged or
-shown.
+Two features send data to an outside service, the Claude API of Anthropic: the
+check of submissions and the suggestions for a batch. Each takes two
+decisions: whoever runs the server sets `ANTHROPIC_API_KEY`, for the app and
+for the `worker` service, and a manager switches the feature on for a project
+under "Settings". The switches are in the audit trail. The key stays in the
+environment: it is never stored, logged or shown.
 
-Sent are the task's columns, the answer, the labels, the instructions and the
+The default model, Claude Opus 5.6, needs an Anthropic account with 30-day
+data retention. An account with zero data retention picks Claude Opus 5.5 in
+the settings. When the model declines, the service asks the model it
+recommends for that case within the same call.
+
+### The check of submissions
+
+"Open the rule check" in the settings. Sent are the task's columns, the answer, the labels, the instructions and the
 rules. Not sent are the names, addresses and ids of people, gold answers, and
 for image projects the picture and its address. Text inside a task goes out
 as it is, so do not switch the check on for data that may not leave.
 
-- The default model, Claude Opus 5.6, needs an Anthropic account with 30-day
-  data retention. An account with zero data retention picks Claude Opus 5.5
-  in the settings.
-- When the model declines a submission, the service asks the model it
-  recommends for that case within the same call. The verdict names the model
-  that answered. If no model answers, the submission is "not checked".
+- The verdict names the model that answered. If every model declined, the
+  submission is "not checked".
 - Every call costs money. The limit per project and day counts tries and
   repeats too; what is over it is not checked later. Token totals are on the
   settings page. No price is shown.
 - A submission without verdicts always says why: still waiting, outside the
   share, over the limit, timed out, declined, cut off, malformed, no key.
+
+### Suggestions for a batch
+
+"Open the model's suggestions" in the settings, then choose a batch. Sent are
+the columns of each task, the labels or the form, the instructions and what
+the manager adds. Not sent are the id column, answers, which tasks are gold
+and their expected answers, and anything about people. Projects with pictures
+cannot use it, since neither the picture nor its address is sent.
+
+- Nothing is sent before a manager starts a run. The page shows how many tasks
+  go out and a rough number of tokens, with a price from the dated list in
+  `app/domain/llm-prices.ts`. Making the estimate sends nothing either.
+- The run stops at the token limit the manager sets, at the project's limit of
+  requests per day, and after ten tasks in a row without a usable answer. It
+  can be stopped and go on later, and a restart does not lose it.
+- The batch is paused while the run goes and handed out again when it is done.
+- An answer the schema refuses is counted with its reason and not suggested.
+- By default 10% of the tasks get no suggestion, drawn at random. Annotators
+  are not told. Without that share nobody can say whether people check the
+  suggestions or only agree with them.
 
 ## Backup and restore
 

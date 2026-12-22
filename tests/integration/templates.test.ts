@@ -77,6 +77,15 @@ async function fullProject(orgId: string) {
           dailyLimit: 30,
         },
       },
+      llmSuggester: {
+        create: {
+          enabled: true,
+          guidance: 'Sarcasm is negative',
+          model: 'claude-haiku-5-5',
+          holdoutPercent: 20,
+          dailyLimit: 40,
+        },
+      },
     },
   });
   await addToProject(project.id, annotator);
@@ -202,7 +211,7 @@ describe('project templates', () => {
     const made = await create(cookie, formOf(page.picked!));
     const copy = await prisma.project.findFirstOrThrow({
       where: { name: 'July tickets' },
-      include: { members: true, batches: true, tasks: true, llmCheck: true },
+      include: { members: true, batches: true, tasks: true, llmCheck: true, llmSuggester: true },
     });
     expect(locationOf(made)).toBe(`/projects/${copy.id}`);
     // every column that PROJECT_PARTS says a template takes, whichever they are by now
@@ -230,6 +239,7 @@ describe('project templates', () => {
         onFail: 'SPOT_CHECK',
         dailyLimit: 30,
       },
+      llmSuggester: { enabled: false, guidance: 'Sarcasm is negative', holdoutPercent: 20 },
     });
     // its instructions start their own versions, so work says what it was made under
     expect(
@@ -251,7 +261,7 @@ describe('project templates', () => {
     const original = await prisma.project.findUniqueOrThrow({ where: { id: source.id } });
     const copy = await prisma.project.findFirstOrThrow({
       where: { name: 'Ticket triage (copy)' },
-      include: { members: true, llmCheck: true },
+      include: { members: true, llmCheck: true, llmSuggester: true },
     });
     for (const column of Object.keys(original) as Array<keyof typeof original>) {
       const fate = PROJECT_PARTS[column];
@@ -263,6 +273,7 @@ describe('project templates', () => {
     // what someone can do goes along with them
     expect(copy.members).toMatchObject([{ tags: ['french'] }]);
     expect(copy.llmCheck).toMatchObject({ enabled: false, samplePercent: 25 });
+    expect(copy.llmSuggester).toMatchObject({ enabled: false, holdoutPercent: 20 });
   });
 
   it('can be changed before saving, and leave behind what no longer fits', async () => {

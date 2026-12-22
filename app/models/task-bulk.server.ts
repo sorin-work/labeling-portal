@@ -118,8 +118,8 @@ type MoveRow = {
  * Everything on the task stays: answers, reviews, claims. What stays behind:
  *
  * - qualification questions, which are not in the queue at all;
- * - tasks of a batch the suggestion rule is still running over, or they would
- *   miss their suggestion;
+ * - tasks of a batch that a suggestion rule or a language model is still
+ *   running over, or they would miss their suggestion;
  * - gold tasks, when the target would have no open task to put them among.
  *   Annotators see the batch's name, and a batch that hands out nothing but
  *   gold tells them what they are looking at.
@@ -143,7 +143,9 @@ export async function planMove(
   const rows = await db.$queryRaw<MoveRow[]>`
     SELECT t.id, t.position, t."batchId", b.name AS "batchName",
            b."pausedAt" IS NOT NULL AS paused,
-           COALESCE(b."prelabelState" = 'PENDING', false) AS "ruleRunning",
+           (COALESCE(b."prelabelState" = 'PENDING', false) OR EXISTS (
+             SELECT 1 FROM "LlmSuggestionRun" r WHERE r."batchId" = b.id AND r.state = 'RUNNING'
+           )) AS "ruleRunning",
            (t.status = 'OPEN' AND NOT t."isGold" AND NOT t."isQualification") AS open,
            (t."isGold" AND t."goldRetiredAt" IS NULL) AS gold,
            t."isQualification"
@@ -232,7 +234,10 @@ export async function planMove(
       leftOut: leftOut([
         [there.length, `already in “${target.name}”`],
         [questions.length, 'qualification questions, which stay where they are'],
-        [waiting.length, 'in a batch the suggestion rule is still running over; try again shortly'],
+        [
+          waiting.length,
+          'in a batch whose suggestions are still being made; try again when that is done',
+        ],
         [
           free.length - moving.length,
           `gold tasks, which need open tasks around them, and “${target.name}” has none`,

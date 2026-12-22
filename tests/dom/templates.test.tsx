@@ -57,6 +57,12 @@ const OWN: Template = {
       onFail: 'SPOT_CHECK',
       dailyLimit: 30,
     },
+    llmSuggester: {
+      guidance: 'Sarcasm is negative',
+      model: 'claude-haiku-5-5',
+      holdoutPercent: 20,
+      dailyLimit: 40,
+    },
   },
 };
 

@@ -13,6 +13,7 @@ import {
   readRules,
   type CheckSettings,
 } from './llm-check';
+import { NO_SUGGESTER, parseSuggestForm, suggesterFor, type SuggestSettings } from './llm-suggest';
 import { parsePrelabel, PRELABEL_RULES, type PrelabelConfig } from './prelabel';
 import { projectFormSchema } from './project-form';
 import { parseGoldEvery, parseQueueOrder } from './queue-order';
@@ -98,6 +99,8 @@ export const PROJECT_PARTS = {
   queueSecret: 'own',
   checkFirings: 'own',
   llmCheck: 'setup',
+  llmSuggester: 'setup',
+  llmSuggestionRuns: 'own',
   llmResults: 'own',
   llmTrials: 'own',
   llmUsage: 'own',
@@ -242,6 +245,31 @@ function readCheckList(value: unknown, context: Context): Read<Check[]> {
   };
 }
 
+/** The suggestions of a language model without their switch, as for the check. */
+export type SuggesterSetup = Omit<SuggestSettings, 'enabled'>;
+
+/** Held against the settings form, which is where these are set. */
+function readSuggesterSetup(value: unknown): Read<SuggesterSetup | null> {
+  if (value === null) return { ok: true, value: null };
+  if (!isObject(value)) return { ok: false, error: 'must be an object or null' };
+  const form = new FormData();
+  for (const name of ['guidance', 'model', 'holdoutPercent', 'dailyLimit'] as const) {
+    const given = value[name] === undefined ? NO_SUGGESTER[name] : value[name];
+    if (typeof given !== typeof NO_SUGGESTER[name]) {
+      return { ok: false, error: `${name} must be a ${typeof NO_SUGGESTER[name]}` };
+    }
+    // a model that is no longer offered should not cost the rest
+    form.set(name, name === 'model' && !isLlmModel(given) ? DEFAULT_LLM_MODEL : String(given));
+  }
+  const parsed = parseSuggestForm(form, false);
+  if (!parsed.ok) {
+    const [[name, error]] = Object.entries(parsed.errors);
+    return { ok: false, error: `${name}: ${error}` };
+  }
+  const { enabled: _, ...settings } = parsed.value;
+  return { ok: true, value: settings };
+}
+
 /** One entry for every `setup` part, or it does not compile. */
 const SETTINGS = {
   instructions: likeForm<string>('instructions', ''),
@@ -343,6 +371,17 @@ const SETTINGS = {
       check && check.rules.length > 0
         ? `${plural(check.rules.length, 'rule')} for the language model check, which stays switched off until you turn it on`
         : null,
+  }),
+  llmSuggester: carried<SuggesterSetup | null>({
+    usual: null,
+    read: readSuggesterSetup,
+    about: (suggester) =>
+      suggester &&
+      'The settings for suggestions from a language model, which stay switched off until you turn them on',
+    fit: (value, { schema }) =>
+      value === null || suggesterFor(schema).ok
+        ? { value, left: null }
+        : { value: null, left: 'the settings for suggestions from a language model' },
   }),
 } satisfies Record<Exclude<SetupPart, 'schema'>, Setting<unknown>>;
 

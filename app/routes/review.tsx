@@ -1,5 +1,5 @@
 import type { Prisma, ReviewDecision } from '@prisma/client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { data, Link, redirect, useLocation, useNavigation } from 'react-router';
 
 import { CommentPanel } from '~/components/comment-panel';
@@ -337,7 +337,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
   // the hint takes focus while armed, and gives it back when that ends
   useRestoreFocus(armed);
   const shownAt = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     shownAt.current = Date.now();
   }, []);
   useEffect(() => {

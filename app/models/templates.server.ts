@@ -1,3 +1,4 @@
+import { suggestSettings } from './llm-suggest.server';
 import { Prisma, type PayMode, type Project, type ProjectTemplate } from '@prisma/client';
 
 import { BUILTIN_TEMPLATES } from '~/domain/builtin-templates';
@@ -183,10 +184,18 @@ export async function saveAsTemplate(
     prisma.$transaction(async (tx) => {
       const row = await tx.project.findUniqueOrThrow({
         where: { id: project.id },
-        include: { llmCheck: { select: { projectId: true } } },
+        include: {
+          llmCheck: { select: { projectId: true } },
+          llmSuggester: { select: { projectId: true } },
+        },
       });
       const { enabled: _, ...rules } = await checkSettings(project.id, tx);
-      const { setup, left } = setupOfProject({ ...row, llmCheck: row.llmCheck ? rules : null });
+      const { enabled: _on, ...suggester } = await suggestSettings(project.id, tx);
+      const { setup, left } = setupOfProject({
+        ...row,
+        llmCheck: row.llmCheck ? rules : null,
+        llmSuggester: row.llmSuggester ? suggester : null,
+      });
       const saved = await addTemplate(tx, project.orgId, actorId, {
         ...label.value,
         setup,
