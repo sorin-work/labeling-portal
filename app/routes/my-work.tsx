@@ -94,7 +94,10 @@ export default function MyWork({ loaderData }: Route.ComponentProps) {
             : 'Everything you have submitted and what reviewers said.'
         }
         actions={
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
+            <Link to="/comments" className="rounded-md px-3 py-1 text-sm text-slate-600">
+              Your questions
+            </Link>
             <Link
               to="?"
               className={

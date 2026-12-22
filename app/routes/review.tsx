@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { data, Form, Link, redirect, useFetcher, useNavigation } from 'react-router';
 
+import { CommentPanel } from '~/components/comment-panel';
 import { LabelingInterface } from '~/components/labeling';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
@@ -569,6 +570,12 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
             </ul>
           </Card>
         )}
+        <CommentPanel
+          place={{ assignmentId: assignment.id }}
+          schema={schema}
+          data={task.data}
+          answers={{ [assignment.id]: assignment.answer }}
+        />
       </aside>
     </div>
   );

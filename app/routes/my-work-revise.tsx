@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { useState } from 'react';
 import { data, Form, Link, redirect, useNavigation } from 'react-router';
 
+import { CommentPanel } from '~/components/comment-panel';
 import { DisputePanel } from '~/components/dispute-panel';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
@@ -174,6 +175,15 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
       busy={navigation.state !== 'idle'}
     />
   );
+  const comments = (
+    <CommentPanel
+      place={{ assignmentId: loaderData.id }}
+      schema={schema}
+      data={taskData}
+      answers={{ [loaderData.id]: editable ? value : answer }}
+      live={editable}
+    />
+  );
   // nothing is saved in compare mode: the answer there cannot change
   const draftState = useDraftSave({
     url: `/my-work/${loaderData.id}/draft`,
@@ -244,6 +254,7 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
             />
           </Card>
         </div>
+        {comments}
       </div>
     );
   }
@@ -296,6 +307,7 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
           <KeyboardHelp page={null} schema={schema} />
         </Form>
       )}
+      {comments}
     </div>
   );
 }
