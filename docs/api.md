@@ -280,6 +280,11 @@ page takes ([import-export](import-export.md)), with the same limits (5 MB,
   any of them is enough. Without them the batch is for everyone. A team that
   does not exist answers 400 and imports nothing. A repeat with the same
   `Idempotency-Key` does not change who the batch is for.
+- `?duplicates=` says what to do with rows that are in the project already or
+  in the file more than once
+  ([what counts as the same](import-export.md#rows-that-are-there-already)):
+  `import` takes them in, which is also what happens without the parameter;
+  `skip` leaves them out; `stop` imports nothing if there are any and answers 409.
 - `Idempotency-Key: <1 to 200 characters>`: send the same upload again with
   the same key and you get the batch the first one made, with
   `"repeated": true`, and nothing is imported twice. The key belongs to the
@@ -301,6 +306,41 @@ curl -X POST \
 answers 400 with `errors` (the first 20 as `{ line, message }`), `more` (how
 many beyond those), `unit` (`line`, or `item` for a JSON array) and
 `validRows`.
+
+Both answers, and the 409 of `duplicates=stop`, also have `duplicates`:
+
+```json
+{
+  "rows": 100,
+  "inProject": 4,
+  "inFile": 1,
+  "leftOut": 5,
+  "complete": true,
+  "unit": "line",
+  "examples": [
+    {
+      "line": 7,
+      "preview": "Arrived late",
+      "task": { "id": "cmx2", "position": 31, "batch": "May" }
+    },
+    { "line": 9, "preview": "Works well", "sameAsLine": 3 }
+  ]
+}
+```
+
+- `rows` is every row of the file. `inProject` are those that are in the
+  project already, `inFile` those that repeat an earlier row of the file and
+  are not in the project. A row is in one of the two at most.
+- `leftOut` is 0 unless `skip` was asked for. `batch.tasks` is `rows` less
+  `leftOut`.
+- `complete` is false while tasks from before are still being prepared, so
+  there can be more than the counts say.
+- `examples` has up to five rows of each sort. It is empty when an
+  `Idempotency-Key` is repeated; the counts are those of the first time.
+- With `skip`, a file whose every row is there already answers 200 with
+  `"batch": null`: there was nothing to do.
+- `duplicates` is null for qualification questions, which are not compared, and
+  for a repeat of an upload from before there were counts.
 
 ### `GET /api/v1/projects/:id/export` (`read`)
 

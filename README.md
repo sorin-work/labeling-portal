@@ -64,7 +64,9 @@ or fix the work.
   axe runs over the main pages in the tests
 - **Import** CSV, TSV, JSON Lines or a JSON array into batches. A file goes
   in completely or not at all, with the lines that failed listed; example
-  files and gold answers in a `_gold` column
+  files and gold answers in a `_gold` column. Rows that are in the project
+  already, or in the file twice, are noticed, and you choose: leave them out,
+  take them in or stop
 - **Task queue**: claim the next task, time limits with automatic release of
   abandoned claims, up to three extensions per claim, skip with a reason,
   release.

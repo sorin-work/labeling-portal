@@ -36,7 +36,10 @@ export const loader = apiRoute(ENDPOINTS.listBatches, async ({ current, params }
  * all or nothing, with the same limits and the same `{ line, message }`
  * problems. `?name=` names the batch and `?filename=` helps tell the format;
  * `?qualification=1` makes the rows qualification questions. `?team=` and
- * `?tag=`, each as often as needed, say who the batch is for. With an
+ * `?tag=`, each as often as needed, say who the batch is for.
+ * `?duplicates=` says what to do with rows that are there already: `import`
+ * takes them in, which is also what happens without it, `skip` leaves them
+ * out and `stop` imports nothing when there are any. With an
  * `Idempotency-Key` header, sending the same upload again answers with the
  * batch the first one made, and nothing is imported twice.
  */
@@ -46,6 +49,7 @@ export const action = apiRoute(ENDPOINTS.importBatch, async (args) => {
   // who may import is checked before the body is read
   await requireProject(current, projectId, 'manageProjects');
   const key = readKey(request);
+  const duplicates = query.duplicates ?? 'import';
   let audience: AudienceChoice = null;
   if (query.team || query.tag) {
     const teams = await teamIdsByName(current.membership.orgId, query.team ?? []);
@@ -80,7 +84,15 @@ export const action = apiRoute(ENDPOINTS.importBatch, async (args) => {
     idempotencyKey: key,
     via: 'api',
     audience,
+    duplicates,
   });
+  // asked to leave them out, and that was every row: done, with nothing to add
+  if (!result.ok && result.nothingLeft) {
+    return Response.json(
+      { batch: null, repeated: false, duplicates: result.duplicates },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   if (!result.ok) {
     const { status, ...body } = result;
     return Response.json(
@@ -90,6 +102,7 @@ export const action = apiRoute(ENDPOINTS.importBatch, async (args) => {
         more: body.more ?? 0,
         unit: body.unit ?? 'line',
         validRows: body.validRows ?? 0,
+        ...(body.duplicates ? { duplicates: body.duplicates } : {}),
       },
       { status, headers: { 'Cache-Control': 'no-store' } },
     );
@@ -104,6 +117,7 @@ export const action = apiRoute(ENDPOINTS.importBatch, async (args) => {
         createdAt: result.batch.createdAt.toISOString(),
       },
       repeated: result.repeated,
+      duplicates: result.duplicates,
     },
     { status: result.repeated ? 200 : 201, headers: { 'Cache-Control': 'no-store' } },
   );

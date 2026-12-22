@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import * as body from './api-schemas';
 import { DATASET_PARTS } from './dataset-versions';
+import { DUPLICATE_CHOICES } from './duplicates';
 import { EXPORT_FORMATS } from './export';
 
 /**
@@ -141,12 +142,20 @@ export const ENDPOINTS = endpoints({
       qualification: z.string().optional().describe('1 imports qualification questions.'),
       team: z.array(z.string()).optional().describe('A team the batch is for, by its name.'),
       tag: z.array(z.string()).optional().describe('A tag of project members the batch is for.'),
+      duplicates: z
+        .enum(DUPLICATE_CHOICES, `Use ${DUPLICATE_CHOICES.join(', ')}`)
+        .optional()
+        .describe(
+          'Rows that are in the project already or in the file more than once: import takes them in, as without this; skip leaves them out; stop imports nothing if there are any.',
+        ),
     }),
     body: 'file',
     key: 'project',
     success: { description: 'The batch', body: body.batchImported },
     creates: true,
-    refusals: { 409: 'The schema of the project changed while the file was read. Send it again.' },
+    refusals: {
+      409: 'The schema of the project changed while the file was read, so send it again; or there are duplicates and `duplicates` is stop.',
+    },
     errorBody: body.importErrorBody,
   },
   changeBatch: {

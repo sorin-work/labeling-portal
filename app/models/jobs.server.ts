@@ -14,6 +14,7 @@ import {
   datasetSweepJob,
   datasetVersionJob,
 } from './dataset-versions.server';
+import { TASK_HASH_JOB, taskHashJob } from './duplicates.server';
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
@@ -47,6 +48,7 @@ export const JOB_HANDLERS: JobHandlers = {
   [MAIL_DAY_JOB]: mailDayJob,
   [DATASET_JOB]: datasetVersionJob,
   [DATASET_SWEEP_JOB]: datasetSweepJob,
+  [TASK_HASH_JOB]: taskHashJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

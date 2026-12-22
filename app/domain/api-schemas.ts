@@ -245,15 +245,43 @@ export const batchChanged = z.object({
   repeated,
 });
 
+const duplicateReport = z
+  .object({
+    rows: count.describe('Rows in the file.'),
+    inProject: count.describe('Rows that are in the project already.'),
+    inFile: count.describe('Rows that repeat an earlier row of the file.'),
+    leftOut: count,
+    complete: z
+      .boolean()
+      .describe('False while tasks from before are still being prepared: there can be more.'),
+    unit: z.enum(['line', 'item']),
+    examples: z.array(
+      z.object({
+        line: count,
+        preview: z.string(),
+        task: z
+          .object({ id, position: z.number().int(), batch: z.string() })
+          .optional()
+          .describe('The task of the project that shows the same.'),
+        sameAsLine: count.optional().describe('Or the earlier row of the file.'),
+      }),
+    ),
+  })
+  .meta({ id: 'Duplicates' });
+
 export const batchImported = z.object({
-  batch: z.object({
-    id,
-    name: z.string(),
-    format: z.string(),
-    tasks: count,
-    createdAt: when,
-  }),
+  batch: z
+    .object({
+      id,
+      name: z.string(),
+      format: z.string(),
+      tasks: count,
+      createdAt: when,
+    })
+    .nullable()
+    .describe('Null when every row was there already and `duplicates` is skip.'),
   repeated,
+  duplicates: duplicateReport.nullable().describe('Null for qualification questions.'),
 });
 
 export const taskList = z.object({
@@ -445,5 +473,6 @@ export const importErrorBody = z
     more: count.optional().describe('Problems beyond the listed ones.'),
     unit: z.enum(['line', 'item']).optional(),
     validRows: count.optional(),
+    duplicates: duplicateReport.optional().describe('The rows that stopped it.'),
   })
   .meta({ id: 'ImportError' });

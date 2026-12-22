@@ -168,27 +168,28 @@ The batches of a project, the newest first, with where they stand. For project m
 
 The body is the file itself, in any format the import page takes, with the same limits: 5 MB and 5,000 rows. The whole file is imported or nothing. For project managers and admins.
 
-| Parameter         | In     | What it says                                                                                                |
-| ----------------- | ------ | ----------------------------------------------------------------------------------------------------------- |
-| `name`            | query  | The name of the batch.                                                                                      |
-| `filename`        | query  | Helps tell the format, before Content-Type.                                                                 |
-| `qualification`   | query  | 1 imports qualification questions.                                                                          |
-| `team`            | query  | A team the batch is for, by its name.                                                                       |
-| `tag`             | query  | A tag of project members the batch is for.                                                                  |
-| `Idempotency-Key` | header | The same file sent again with the same key, in the same project, answers with the batch the first one made. |
+| Parameter         | In     | What it says                                                                                                                                                            |
+| ----------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`            | query  | The name of the batch.                                                                                                                                                  |
+| `filename`        | query  | Helps tell the format, before Content-Type.                                                                                                                             |
+| `qualification`   | query  | 1 imports qualification questions.                                                                                                                                      |
+| `team`            | query  | A team the batch is for, by its name.                                                                                                                                   |
+| `tag`             | query  | A tag of project members the batch is for.                                                                                                                              |
+| `duplicates`      | query  | Rows that are in the project already or in the file more than once: import takes them in, as without this; skip leaves them out; stop imports nothing if there are any. |
+| `Idempotency-Key` | header | The same file sent again with the same key, in the same project, answers with the batch the first one made.                                                             |
 
-| Status | When                                                                      |
-| ------ | ------------------------------------------------------------------------- |
-| 201    | The batch                                                                 |
-| 200    | A repeat: what the first request made                                     |
-| 400    | A parameter or the body is missing or wrong.                              |
-| 401    | No token, or one that is unknown, revoked or expired.                     |
-| 403    | The token does not have the scope, or your role may not do this.          |
-| 404    | No such project in your organisation, or nothing by that id in it.        |
-| 409    | The schema of the project changed while the file was read. Send it again. |
-| 413    | The body is larger than 5 MB.                                             |
-| 422    | The Idempotency-Key was used for another request.                         |
-| 429    | Too many requests with this token.                                        |
+| Status | When                                                                                                                           |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| 201    | The batch                                                                                                                      |
+| 200    | A repeat: what the first request made                                                                                          |
+| 400    | A parameter or the body is missing or wrong.                                                                                   |
+| 401    | No token, or one that is unknown, revoked or expired.                                                                          |
+| 403    | The token does not have the scope, or your role may not do this.                                                               |
+| 404    | No such project in your organisation, or nothing by that id in it.                                                             |
+| 409    | The schema of the project changed while the file was read, so send it again; or there are duplicates and `duplicates` is stop. |
+| 413    | The body is larger than 5 MB.                                                                                                  |
+| 422    | The Idempotency-Key was used for another request.                                                                              |
+| 429    | Too many requests with this token.                                                                                             |
 
 ## Pause, resume or prioritise a batch
 

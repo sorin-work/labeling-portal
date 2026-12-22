@@ -140,6 +140,47 @@ the file, and nothing of it is stored. The refusal lists the first 20
 problems with their line (or, for a JSON array, their item) and says how many
 more there are.
 
+### Rows that are there already
+
+The same text in two files would be labeled and paid twice. When rows of a
+file are in the project already, or in the file more than once, the import
+stops before anything is written and asks. It says how many there are of each
+sort, shows the first five of each with their line and the task or line they
+repeat, and offers to:
+
+- **leave them out**: the rest is imported. The first row of a text that is in
+  the file more than once stays. Not offered when nothing would be left;
+- **take them in**: every row becomes a task;
+- **stop**: nothing is imported.
+
+A file without any is imported straight away, without a question.
+
+Two rows are the same when the fields the schema shows are the same (the
+table under "Task schemas"). Another `id`, source or date does not make
+another task, and neither do case, white space, or the two ways Unicode has to
+write an accented letter. Punctuation counts. What else holds:
+
+- A pairwise row with its answers swapped is another row.
+- Of a picture only the address is compared, not the image. The case of the
+  path counts.
+- A form is compared by all of its fields together. A field it shows as code
+  keeps its case and indents.
+- A conversation is compared turn by turn: who speaks, what they say, and what
+  else the file says about the turn.
+- A form that shows no field of the row is not compared.
+
+Rows with a `_gold` answer, gold tasks and qualification questions are not
+compared, on either side: they repeat a task on purpose.
+
+Only tasks of the same project are looked at. Tasks from before this was there
+are prepared in the background, and so are all tasks after an edit of the
+schema that shows other fields. Until that is done the import page says how
+many of the tasks can be compared, and a row that repeats one of the others is
+not noticed.
+
+The batch page and the audit trail say what became of the rows. The API has a
+parameter for the choice, see [api](api.md).
+
 ### Limits
 
 - 5 MB per file. The upload is cut off once it is larger; it is not read to

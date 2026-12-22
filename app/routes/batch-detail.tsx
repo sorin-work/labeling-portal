@@ -7,6 +7,7 @@ import { LlmBatchLine } from '~/components/llm-suggest-form';
 import { Pagination } from '~/components/pagination';
 import { Alert, Badge, Button, EmptyState, Input, PageHeader } from '~/components/ui';
 import { coverageProblem, describeAudience, readAudience } from '~/domain/audience';
+import { duplicateNote, readDuplicateCounts } from '~/domain/duplicates';
 import { taskPreview } from '~/domain/preview';
 import { MAX_BATCH_PRIORITY, parseBatchPriority } from '~/domain/queue-order';
 import { refSuffix } from '~/domain/reference';
@@ -117,6 +118,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   });
 
   const audience = (await audiencesOf([batch])).get(batch.id)!;
+  const duplicates = readDuplicateCounts(batch.duplicates);
   const coverage = (await batchCoverage({ batchId: batch.id })).get(batch.id);
   const isTest =
     (await prisma.task.count({ where: { batchId: batch.id, isQualification: true } })) > 0;
@@ -142,6 +144,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       pausedAt: batch.pausedAt,
       prelabelState: batch.prelabelState,
       prelabelNote: batch.prelabelNote,
+      // what the import did with rows that were there already; empty when there were none
+      duplicates: duplicateNote(duplicates && { ...duplicates, complete: true }).trim(),
     },
     hasRule: project.prelabel !== null,
     model: await batchSuggestState(project.id, batch.id),
@@ -333,6 +337,9 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
         <div className="mb-4">
           <Alert>{actionData.error}</Alert>
         </div>
+      )}
+      {batch.duplicates && (
+        <p className="mb-4 text-sm text-slate-600">Import: {batch.duplicates}</p>
       )}
       {(loaderData.hasRule || batch.prelabelState) && (
         <Form

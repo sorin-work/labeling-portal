@@ -29,6 +29,7 @@ import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
 import type { ApiCall } from './api-answers.server';
+import { startTaskHashes } from './duplicates.server';
 import { copiedCategories } from './error-categories.server';
 import { firstInstructions, nextInstructions } from './instructions.server';
 import { addCheckSettings, copyCheckSettings } from './llm-check.server';
@@ -547,6 +548,8 @@ export async function updateProject(
       });
     }
     if (instructionsChanged) tellMembers = { orgId: before.orgId, name: project.name };
+    // a schema that shows other fields: what the import compares is made again
+    if (changes.length > 0 || !saved.ok) await startTaskHashes(tx, projectId, input.schema);
     const done: SavedProject = { ok: true, project, changes, schemaChange };
     await api?.keep(tx, done);
     return done;

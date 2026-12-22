@@ -275,7 +275,7 @@ describe('the import', () => {
     const s = await setup();
     expect(await upload(s, [row(FALCON, HERON)])).toContain(`do not see ${COLUMNS.a}`);
     expect(await upload(s, [row(FALCON, HERON), row(FALCON, null), row(null, null)])).toContain(
-      '2 of them do not say',
+      '2 rows of the file do not say',
     );
     // everything is kept for the results and the export
     expect(
