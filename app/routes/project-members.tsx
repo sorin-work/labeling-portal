@@ -1,5 +1,5 @@
 import type { Role } from '@prisma/client';
-import { data, Form } from 'react-router';
+import { data, Form, Link } from 'react-router';
 
 import { MemberTags } from '~/components/member-tags';
 import { Alert, Badge, Button, Card, EmptyState } from '~/components/ui';
@@ -12,6 +12,7 @@ import { formatRelative } from '~/lib/format';
 import { badRequest } from '~/lib/http';
 import { can, ROLE_LABELS } from '~/lib/permissions';
 import { logActivity } from '~/models/activity.server';
+import { listHolds } from '~/models/annotator-holds.server';
 import { setMemberTags } from '~/models/audience.server';
 import { confirmations } from '~/models/instructions.server';
 import { requireProject } from '~/models/projects.server';
@@ -69,7 +70,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       waits: mustReadFirst(standing),
     };
   };
+  const holds = await listHolds(project.id);
   return {
+    projectId: project.id,
     qualificationRequired: project.qualificationRequired,
     members: members.map((m) => ({
       id: m.id,
@@ -83,6 +86,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       lastSubmittedAt: lastWork.find((w) => w.userId === m.userId)?._max.submittedAt ?? null,
       attempts: attempts.find((a) => a.userId === m.userId)?._count._all ?? 0,
       reading: readingOf(m.userId, m.user.memberships[0]?.role ?? 'ANNOTATOR'),
+      held: holds.some((h) => h.userId === m.userId),
       bestScore: attempts.find((a) => a.userId === m.userId)?._max.scorePercent ?? null,
     })),
     candidates: orgMembers
@@ -174,7 +178,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectMembers({ loaderData, actionData }: Route.ComponentProps) {
-  const { members, candidates, qualificationRequired } = loaderData;
+  const { projectId, members, candidates, qualificationRequired } = loaderData;
   const result = actionData as { error?: string; message?: string } | undefined;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -188,8 +192,8 @@ export default function ProjectMembers({ loaderData, actionData }: Route.Compone
         ) : (
           <ul className="divide-y divide-slate-200 rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
             {members.map((member) => (
-              <li key={member.id} className="flex items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
+              <li key={member.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 basis-48">
                   <div className="font-medium">{member.name}</div>
                   <div className="text-xs text-slate-500">
                     {member.email}
@@ -236,6 +240,14 @@ export default function ProjectMembers({ loaderData, actionData }: Route.Compone
                       Reset test
                     </Button>
                   </Form>
+                )}
+                {member.held && (
+                  <Link
+                    to={`/projects/${projectId}/automations#measures`}
+                    className="text-xs text-indigo-700 hover:underline"
+                  >
+                    Measures in force
+                  </Link>
                 )}
                 <Badge tone={member.role === 'REVIEWER' ? 'sky' : 'slate'}>
                   {ROLE_LABELS[member.role]}

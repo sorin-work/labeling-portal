@@ -74,6 +74,12 @@ in its settings is below 100. Then, for each new submission:
 2. If the annotator is flagged ⚑ in the table above, it is reviewed.
 3. Otherwise chance decides, with the configured share as the probability.
 
+A manager can also have all work of one person reviewed, whatever the share is
+and also in a project without review: an automation proposes it ("When someone's
+gold accuracy drops under 70%"), with the numbers, and a manager accepts. It
+holds for new submissions until a manager ends it. What was accepted before
+stays accepted and paid; it can be spot checked.
+
 A share of 0 keeps only the first two rules. The outcome is decided once, at
 submission, and never changes: the review page says why a submission is in
 the queue, and the task page marks work that was accepted without review.

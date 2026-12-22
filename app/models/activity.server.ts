@@ -8,7 +8,9 @@ type Db = typeof prisma | Prisma.TransactionClient;
 
 export type ActivityInput = {
   action: ActivityAction;
-  actorId: string;
+  /** who did it; null when an automation did, which `actorName` then names */
+  actorId: string | null;
+  actorName?: string;
   /** the organisation; taken from the project when the entry is about one */
   orgId?: string;
   projectId?: string | null;
@@ -23,10 +25,13 @@ export type ActivityInput = {
  * and the database refuses it.
  */
 export async function logActivity(db: Db, input: ActivityInput) {
-  const actor = await db.user.findUniqueOrThrow({
-    where: { id: input.actorId },
-    select: { name: true },
-  });
+  const actor =
+    input.actorId === null
+      ? { name: input.actorName ?? 'An automation' }
+      : await db.user.findUniqueOrThrow({
+          where: { id: input.actorId },
+          select: { name: true },
+        });
   const orgId =
     input.orgId ??
     (

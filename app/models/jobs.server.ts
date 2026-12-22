@@ -1,5 +1,13 @@
 import { processDueJobs, startJobLoop, type JobHandlers, type JobLoop } from '~/lib/jobs.server';
 
+import {
+  AUTOMATION_DAY_JOB,
+  AUTOMATION_TIME_JOB,
+  automationDayJob,
+  automationJob,
+  automationTimeJob,
+} from './automations.server';
+import { AUTOMATION_JOB } from './automation-events.server';
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
@@ -12,6 +20,9 @@ export const JOB_HANDLERS: JobHandlers = {
   [LLM_CHECK_JOB]: llmCheckJob,
   [LLM_SUGGEST_JOB]: llmSuggestJob,
   [FORECAST_JOB]: forecastJob,
+  [AUTOMATION_JOB]: automationJob,
+  [AUTOMATION_DAY_JOB]: automationDayJob,
+  [AUTOMATION_TIME_JOB]: automationTimeJob,
   [WEBHOOK_JOB]: webhookJob,
   [WEBHOOK_CLEANUP_JOB]: webhookCleanupJob,
 };

@@ -108,6 +108,7 @@ describe('who a batch is for', () => {
 describe('tags on the Members tab', () => {
   it('are shown, and changed in a labelled field', async () => {
     const data: Awaited<ReturnType<typeof membersLoader>> = {
+      projectId: 'p1',
       qualificationRequired: false,
       members: [
         {
@@ -120,6 +121,7 @@ describe('tags on the Members tab', () => {
           tags: ['french', 'medical'],
           qualifiedAt: null,
           reading: null,
+          held: false,
           lastSubmittedAt: null,
           attempts: 0,
           bestScore: null,

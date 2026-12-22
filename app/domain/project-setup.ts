@@ -111,6 +111,10 @@ export const PROJECT_PARTS = {
   // a copy starts with version 1 of the text it takes over
   instructionVersions: 'own',
   commentThreads: 'own',
+  // they name people and batches of this project
+  automations: 'own',
+  automationProposals: 'own',
+  annotatorHolds: 'own',
   // an address outside, with a secret: decided per project
   webhooks: 'own',
 } as const satisfies Record<ProjectPart, Fate>;

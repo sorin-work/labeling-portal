@@ -163,6 +163,8 @@ export async function sendToAdjudication(
       detail: { taskId, position: task.position },
       createdAt: now,
     });
+    const { agreement } = merged;
+    await taskChanged(tx, task, { ...task, status: 'ADJUDICATION', agreement }, now);
     return { ok: true };
   });
 }

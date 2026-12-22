@@ -9,6 +9,7 @@ import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
 import { audiencesOf } from './audience.server';
+import { queueMoved } from './automation-events.server';
 import { countExportSelection } from './export.server';
 import { openBatches, promoteToGold, type PromoteOutcome } from './gold.server';
 import { projectSchema } from './projects.server';
@@ -312,7 +313,8 @@ export async function moveTasks(
           createdAt: now,
         });
         // a batch whose last open tasks went elsewhere is done
-        await tasksLeftBatches(tx, losing, now);
+        await tasksLeftBatches(tx, project.id, losing, now);
+        await queueMoved(tx, project.id, now);
         return { ok: true, plan };
       },
       { timeout: 30_000 },

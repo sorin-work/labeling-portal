@@ -2,6 +2,7 @@ import type { ProjectStatus } from '@prisma/client';
 import { data, Form, useNavigation } from 'react-router';
 
 import { CheckEditor } from '~/components/check-editor';
+import { AutomationsLink } from '~/components/automation-form';
 import { ErrorCategoryEditor } from '~/components/error-category-editor';
 import { LlmCheckLink } from '~/components/llm-check-form';
 import { LlmSuggestLink } from '~/components/llm-suggest-form';
@@ -448,6 +449,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
         </Form>
         <LlmSuggestLink projectId={project.id} />
         <LlmCheckLink projectId={project.id} />
+        <AutomationsLink projectId={project.id} />
         <WebhooksLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">

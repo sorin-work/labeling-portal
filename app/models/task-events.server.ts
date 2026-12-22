@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Prisma, Task } from '@prisma/client';
 
 import { consensusSource } from '~/domain/adjudication';
@@ -5,17 +7,19 @@ import { sameAnswer } from '~/domain/gold';
 import { ACCEPTED_STATUSES } from '~/domain/outcome';
 import { publicUrl } from '~/lib/env.server';
 
+import { batchFinished, isListening, taskEscalated } from './automation-events.server';
 import { tellWebhooks, webhookEvents } from './webhooks.server';
 
 /**
  * What happens when the result of a task changes. Every transaction that can
  * complete a task, open it again or change the answer of a complete one calls
  * `taskChanged` with the task before and after, and one that takes open tasks
- * out of a batch calls `tasksLeftBatches`; nothing else tells anybody.
+ * out of a batch calls `tasksLeftBatches`; nothing else tells anybody. Webhooks
+ * and automations are told from here, each only when one listens.
  *
  * Gold tasks and qualification questions never send anything, and are in no
  * number: whoever reads the receiving system must not learn from it which
- * tasks were gold, or that there were any.
+ * tasks were gold, or that there were any. Automations see the same numbers.
  *
  * Locks: the caller holds the task row. `batch.completed` takes one more, an
  * advisory lock per batch, as the last thing before it counts. Without it two
@@ -31,6 +35,7 @@ type Changed = Pick<
   | 'id'
   | 'projectId'
   | 'batchId'
+  | 'position'
   | 'externalId'
   | 'isGold'
   | 'isQualification'
@@ -45,11 +50,24 @@ export async function taskChanged(tx: Tx, before: Result, after: Changed, now: D
   if (after.isGold || after.isQualification) return;
   const was = before.status === 'COMPLETE';
   const is = after.status === 'COMPLETE';
+  if (before.status !== 'ADJUDICATION' && after.status === 'ADJUDICATION') {
+    await taskEscalated(tx, after, now);
+  }
   if (!was && !is) return;
   const corrected = was && is;
   // the same answers counted again, or one more that agrees
   if (corrected && sameAnswer(before.consensus, after.consensus)) return;
 
+  await tellAboutTask(tx, after, corrected, now);
+  if (is && !corrected) {
+    // a task that was opened again and finished again is another event
+    const cause = `${after.id}:${(after.completedAt ?? now).getTime()}`;
+    await batchMayBeDone(tx, after.projectId, after.batchId, cause, now);
+  }
+}
+
+/** The webhooks that want to know about this task. */
+async function tellAboutTask(tx: Tx, after: Changed, corrected: boolean, now: Date) {
   const { projectId } = after;
   const wanted = await webhookEvents(tx, projectId);
   if (wanted.size === 0) return;
@@ -57,7 +75,7 @@ export async function taskChanged(tx: Tx, before: Result, after: Changed, now: D
   const task = { id: after.id, externalId: after.externalId, batchId: after.batchId };
   const links = { task: `${base}/tasks?id=${after.id}` };
 
-  if (!is) {
+  if (after.status !== 'COMPLETE') {
     await tellWebhooks(tx, { projectId, event: 'task.reopened', data: { task, links }, now });
     return;
   }
@@ -87,11 +105,27 @@ export async function taskChanged(tx: Tx, before: Result, after: Changed, now: D
       now,
     });
   }
-  if (!corrected && wanted.has('batch.completed')) await batchMayBeDone(tx, after.batchId, now);
 }
 
-/** Tells about a batch when none of its regular tasks is open any more. */
-async function batchMayBeDone(tx: Tx, batchId: string, now: Date) {
+/** Whether a webhook or an automation of the project waits for batches to be done. */
+async function batchesMatter(tx: Tx, projectId: string) {
+  const webhooks = (await webhookEvents(tx, projectId)).has('batch.completed');
+  const automations = await isListening(tx, projectId, 'batch.completed');
+  return webhooks || automations;
+}
+
+/**
+ * Tells about a batch when none of its regular tasks is open any more. `cause`
+ * names what made it so, and with that the event.
+ */
+async function batchMayBeDone(
+  tx: Tx,
+  projectId: string,
+  batchId: string,
+  cause: string,
+  now: Date,
+) {
+  if (!(await batchesMatter(tx, projectId))) return;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-done:${batchId}`}))`;
   // a statement of its own after the lock, so it sees what the one before it committed
   const regular = { batchId, isGold: false, isQualification: false };
@@ -103,11 +137,11 @@ async function batchMayBeDone(tx: Tx, batchId: string, now: Date) {
   if (tasks === 0) return;
   const batch = await tx.batch.findUniqueOrThrow({
     where: { id: batchId },
-    select: { id: true, name: true, projectId: true },
+    select: { id: true, name: true },
   });
-  const base = `${publicUrl()}/api/v1/projects/${batch.projectId}`;
+  const base = `${publicUrl()}/api/v1/projects/${projectId}`;
   await tellWebhooks(tx, {
-    projectId: batch.projectId,
+    projectId,
     event: 'batch.completed',
     data: {
       batch: { id: batch.id, name: batch.name, tasks, completedAt: now.toISOString() },
@@ -115,6 +149,7 @@ async function batchMayBeDone(tx: Tx, batchId: string, now: Date) {
     },
     now,
   });
+  await batchFinished(tx, projectId, { ...batch, tasks }, cause, now);
 }
 
 /**
@@ -129,7 +164,7 @@ export async function batchesLosingOpenTasks(
   taskIds: string[],
   targetId: string,
 ): Promise<string[]> {
-  if (!(await webhookEvents(tx, projectId)).has('batch.completed')) return [];
+  if (!(await batchesMatter(tx, projectId))) return [];
   const rows = await tx.task.findMany({
     where: {
       id: { in: taskIds },
@@ -146,6 +181,7 @@ export async function batchesLosingOpenTasks(
 }
 
 /** After a move: tells about the batches it left without an open task. */
-export async function tasksLeftBatches(tx: Tx, batchIds: string[], now: Date) {
-  for (const id of batchIds) await batchMayBeDone(tx, id, now);
+export async function tasksLeftBatches(tx: Tx, projectId: string, batchIds: string[], now: Date) {
+  const cause = `moved:${randomUUID()}`;
+  for (const id of batchIds) await batchMayBeDone(tx, projectId, id, cause, now);
 }

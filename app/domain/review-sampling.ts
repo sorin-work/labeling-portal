@@ -12,6 +12,8 @@ export type SamplingInput = {
   sentToReviewBefore: number;
   /** the quality page flags this annotator's gold accuracy */
   flagged: boolean;
+  /** a manager decided that all of this person's work is reviewed */
+  reviewAll?: boolean;
 };
 
 export type SamplingDecision = {
@@ -28,6 +30,7 @@ export type SamplingDecision = {
  */
 export function decideReview(input: SamplingInput, random: () => number): SamplingDecision {
   if (input.samplePercent >= 100) return { review: true, sample: null };
+  if (input.reviewAll) return { review: true, sample: 'PERSON' };
   if (input.sentToReviewBefore < ALWAYS_REVIEW_FIRST) {
     return { review: true, sample: 'NEW_ANNOTATOR' };
   }
@@ -41,6 +44,7 @@ export const SAMPLE_LABELS: Record<ReviewSample, string> = {
   NEW_ANNOTATOR: `One of this annotator's first ${ALWAYS_REVIEW_FIRST} submissions`,
   FLAGGED: 'Annotator flagged for low gold accuracy',
   DRAWN: 'Picked by the review sample',
+  PERSON: 'A manager wants all of this annotator’s work reviewed',
   NOT_DRAWN: 'Accepted without review, not in the sample',
 };
 

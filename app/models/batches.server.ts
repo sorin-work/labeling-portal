@@ -6,7 +6,7 @@ import { diffSchema } from '~/domain/schema-diff';
 import { parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
 import { prisma } from '~/lib/db.server';
 
-import { logActivity } from './activity.server';
+import { logActivity, type ActivityInput } from './activity.server';
 import {
   audiencesOf,
   batchCoverage,
@@ -14,6 +14,7 @@ import {
   resolveAudience,
   writeAudience,
 } from './audience.server';
+import { queueMoved } from './automation-events.server';
 import { startPrelabel } from './prelabel.server';
 
 export type CreateBatchResult =
@@ -171,6 +172,7 @@ async function writeBatch(
         ...(choice ? { audience: resolved.audience.names } : {}),
       },
     });
+    await queueMoved(tx, projectId);
     return { ok: true, batch, tasks: input.rows.length, repeated: false };
   });
 }
@@ -213,6 +215,9 @@ export async function listBatches(projectId: string) {
 
 type QueueChange = { ok: true } | { ok: false; error: 'not_found' | 'unchanged' };
 
+/** Who changes a batch: a person, or an automation by its name. */
+export type BatchActor = Pick<ActivityInput, 'actorId' | 'actorName'>;
+
 /**
  * Sets how early a batch is handed out: batches with a higher number come
  * first. It changes which task the next claim gets and nothing else: claims
@@ -225,23 +230,34 @@ export async function setBatchPriority(
   priority: number,
   now = new Date(),
 ): Promise<QueueChange> {
-  return prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
-    if (!batch) return { ok: false, error: 'not_found' };
-    const changed = await tx.batch.updateMany({
-      where: { id: batchId, priority: { not: priority } },
-      data: { priority },
-    });
-    if (changed.count === 0) return { ok: false, error: 'unchanged' };
-    await logActivity(tx, {
-      projectId,
-      actorId,
-      action: 'batch.priority',
-      detail: { batchId, name: batch.name, from: batch.priority, to: priority },
-      createdAt: now,
-    });
-    return { ok: true };
+  return prisma.$transaction((tx) =>
+    changeBatchPriority(tx, projectId, batchId, { actorId }, priority, now),
+  );
+}
+
+export async function changeBatchPriority(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  batchId: string,
+  actor: BatchActor,
+  priority: number,
+  now: Date,
+): Promise<QueueChange> {
+  const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
+  if (!batch) return { ok: false, error: 'not_found' };
+  const changed = await tx.batch.updateMany({
+    where: { id: batchId, priority: { not: priority } },
+    data: { priority },
   });
+  if (changed.count === 0) return { ok: false, error: 'unchanged' };
+  await logActivity(tx, {
+    projectId,
+    ...actor,
+    action: 'batch.priority',
+    detail: { batchId, name: batch.name, from: batch.priority, to: priority },
+    createdAt: now,
+  });
+  return { ok: true };
 }
 
 /**
@@ -258,24 +274,37 @@ export async function setBatchPaused(
   now = new Date(),
 ): Promise<QueueChange> {
   return prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
-    if (!batch) return { ok: false, error: 'not_found' };
-    // the write names the state it expects, so two managers pressing the
-    // button at once leave one entry in the activity log
-    const changed = await tx.batch.updateMany({
-      where: { id: batchId, pausedAt: paused ? null : { not: null } },
-      data: { pausedAt: paused ? now : null },
-    });
-    if (changed.count === 0) return { ok: false, error: 'unchanged' };
-    await logActivity(tx, {
-      projectId,
-      actorId,
-      action: paused ? 'batch.paused' : 'batch.resumed',
-      detail: { batchId, name: batch.name },
-      createdAt: now,
-    });
-    return { ok: true };
+    const result = await changeBatchPaused(tx, projectId, batchId, { actorId }, paused, now);
+    if (result.ok) await queueMoved(tx, projectId, now);
+    return result;
   });
+}
+
+export async function changeBatchPaused(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  batchId: string,
+  actor: BatchActor,
+  paused: boolean,
+  now: Date,
+): Promise<QueueChange> {
+  const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
+  if (!batch) return { ok: false, error: 'not_found' };
+  // the write names the state it expects, so two managers pressing the
+  // button at once leave one entry in the activity log
+  const changed = await tx.batch.updateMany({
+    where: { id: batchId, pausedAt: paused ? null : { not: null } },
+    data: { pausedAt: paused ? now : null },
+  });
+  if (changed.count === 0) return { ok: false, error: 'unchanged' };
+  await logActivity(tx, {
+    projectId,
+    ...actor,
+    action: paused ? 'batch.paused' : 'batch.resumed',
+    detail: { batchId, name: batch.name },
+    createdAt: now,
+  });
+  return { ok: true };
 }
 
 /**

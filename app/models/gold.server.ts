@@ -22,6 +22,7 @@ import { prisma, retryOnLockConflict } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
 import { audiencesOf } from './audience.server';
+import { goldScoresChanged } from './automation-events.server';
 import { notify } from './notifications.server';
 import { projectSchema } from './projects.server';
 
@@ -189,6 +190,17 @@ export async function setGoldRetired(
       detail: { taskId, position: changed[0].position, reason: input.reason },
       createdAt: now,
     });
+    // its scores stopped or started to count for everyone who answered it
+    const scored = await tx.assignment.findMany({
+      where: { taskId, status: 'SUBMITTED', goldScore: { not: null } },
+      select: { userId: true },
+    });
+    await goldScoresChanged(
+      tx,
+      project.id,
+      scored.map((s) => s.userId),
+      now,
+    );
     return { ok: true };
   });
 }
@@ -368,6 +380,12 @@ export async function applyRescore(
           actorId,
         );
       }
+      await goldScoresChanged(
+        tx,
+        project.id,
+        plan.changes.map((change) => change.userId),
+        now,
+      );
     }
     return { ok: true, plan };
   });

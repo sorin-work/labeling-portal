@@ -45,6 +45,8 @@ lists who can open each page.
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
 | `/projects/:id/llm-suggestions`     | Model suggestions: settings, use         | admin, project manager                       |
 | `/projects/:id/webhooks[/:hookId]`  | Webhooks: add, test, follow, turn off    | admin, project manager                       |
+| `/projects/:id/automations[/new]`   | Rules, proposals about people, measures  | admin, project manager                       |
+| `.../automations/:automationId`     | One rule with its history                | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/comments`                         | Threads on your own work                 | signed in                                    |
@@ -113,6 +115,13 @@ that are not right, 409 at ten webhooks and 503 without `TOTP_KEY`. The page of
 one webhook takes `intent=save`, `on`, `off`, `test`, `secret`, `delete`, and
 `again` with a `messageId`, which answers 409 when that message is waiting or
 has arrived.
+
+`/projects/:id/automations` takes `intent=on` and `off` with an `automationId`,
+`accept` and `decline` with a `proposalId`, and `end-hold` with `userId` and
+`kind`. A decision that comes second changes nothing and says so. The form of an
+automation posts `name`, `enabled` and the rule as JSON in `rule`, and gets 400
+with `errors` by place when something in it is not right; the page of one also
+takes `intent=remove`. `?example=` on the page for a new one fills in a start.
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.

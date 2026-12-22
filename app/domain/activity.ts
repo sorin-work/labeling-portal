@@ -7,6 +7,7 @@
  * a gold edit names the task, not what was answered.
  */
 import { describeAudience, joinNames, readAudienceNames } from './audience';
+import { describeProposal, isPersonAction } from './automations';
 import { checkTitle } from './checks';
 import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
@@ -90,6 +91,17 @@ export const ACTIVITY_ACTIONS = {
   'quality_audit.unasked': 'Reviewer taken off an audit',
   'quality_audit.closed': 'Quality audit closed',
   'export.quality_audit': 'Quality audit downloaded',
+  'automation.created': 'Automation made',
+  'automation.changed': 'Automation changed',
+  'automation.switched': 'Automation turned on or off',
+  'automation.removed': 'Automation removed',
+  'automation.turned_off': 'Automation turned itself off',
+  'automation.told': 'Automation told people',
+  'automation.called': 'Automation called a webhook',
+  'automation.proposed': 'Automation proposed something about a person',
+  'automation.accepted': 'Proposal of an automation accepted',
+  'automation.declined': 'Proposal of an automation declined',
+  'hold.ended': 'Measure about a person ended',
   'webhook.created': 'Webhook made',
   'webhook.changed': 'Webhook changed',
   'webhook.secret': 'New secret for a webhook',
@@ -506,6 +518,33 @@ export function describeActivity(action: string, detail: unknown): string {
       }`;
     case 'export.quality_audit':
       return `downloaded the results of the quality audit “${String(d.name)}”${d.open === true ? ' while it was open' : ''}`;
+    // the rule is kept as its sentence, with the names as they were
+    case 'automation.created':
+      return `made the automation “${String(d.name)}”: ${String(d.rule)}`;
+    case 'automation.changed':
+      return `changed the automation “${String(d.name)}”: ${String(d.rule)}${
+        typeof d.before === 'string' ? ` It was: ${d.before}` : ''
+      }`;
+    case 'automation.switched':
+      return `turned the automation “${String(d.name)}” ${d.on === false ? 'off' : 'on'}`;
+    case 'automation.removed':
+      return `removed the automation “${String(d.name)}”: ${String(d.rule)}`;
+    case 'automation.turned_off':
+      return `turned itself off after ${plural(d.failures, 'failed run')} in a row: ${String(d.why)}`;
+    case 'automation.told':
+      return `told ${plural(d.people, 'person', 'people')} (${String(d.to)}) that ${String(d.what)}`;
+    case 'automation.called':
+      return `called the webhook to ${String(d.host)}, since ${String(d.what)}`;
+    case 'automation.proposed':
+      return `proposed to ${aboutPerson(d.kind, who)}`;
+    case 'automation.accepted':
+      return `accepted a proposal of the automation “${String(d.name)}”: ${aboutPerson(d.kind, who)}`;
+    case 'automation.declined':
+      return `declined a proposal of the automation “${String(d.name)}”: ${aboutPerson(d.kind, who)}`;
+    case 'hold.ended':
+      return d.kind === 'take_off_queue'
+        ? `put ${who} back on the queue`
+        : `ended the review of all of the work of ${who}`;
     case 'webhook.created':
       return `made a webhook to ${String(d.host)} for ${eventList(d.events)}`;
     case 'webhook.changed': {
@@ -525,6 +564,10 @@ export function describeActivity(action: string, detail: unknown): string {
     default:
       return action;
   }
+}
+
+function aboutPerson(kind: unknown, who: string): string {
+  return isPersonAction(kind) ? describeProposal(kind, who) : `do something about ${who}`;
 }
 
 function eventList(events: unknown): string {

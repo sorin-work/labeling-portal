@@ -68,6 +68,8 @@ enum ReviewSample {
   FLAGGED
   DRAWN
   NOT_DRAWN
+  /// a manager decided that all of this person's work is reviewed (AnnotatorHold)
+  PERSON
 }
 
 /// What a manager did to a gold task.
@@ -134,6 +136,24 @@ enum LlmCheckState {
   SKIPPED
   /// the answer changed before the reply was stored
   DROPPED
+}
+
+/// What came of one firing of an automation.
+enum AutomationRunState {
+  WAITING
+  DONE
+  /// a condition did not hold, so nothing was done
+  NOT_MET
+  /// an action could not do what it says; `results` and `note` say why
+  FAILED
+  /// the automation was off or had been changed when the run's turn came
+  SKIPPED
+}
+
+enum ProposalState {
+  OPEN
+  ACCEPTED
+  DECLINED
 }
 
 /// How the labeling page is laid out (see domain/work-layout.ts).
@@ -226,6 +246,10 @@ model User {
   teams                 TeamMember[]
   batchesFor            BatchPerson[]
   suggestionRuns        LlmSuggestionRun[]     @relation("SuggestionRuns")
+  automations           Automation[]
+  proposalsAbout        AutomationProposal[]   @relation("ProposalAbout")
+  proposalsDecided      AutomationProposal[]   @relation("ProposalDecidedBy")
+  holds                 AnnotatorHold[]
   webhooksMade          Webhook[]
 }
 
@@ -354,6 +378,9 @@ model Project {
   taskViews                TaskView[]
   commentThreads           CommentThread[]
   instructionVersions      InstructionVersion[]
+  automations              Automation[]
+  automationProposals      AutomationProposal[]
+  annotatorHolds           AnnotatorHold[]
   webhooks                 Webhook[]
 
   @@index([orgId])
@@ -1366,4 +1393,124 @@ model QualityAuditItem {
   @@index([assignmentId])
   @@index([auditedById])
   @@index([reviewerId])
+}
+
+/// "When ..., if ..., then ..." for a project (docs/architecture.md, "Automations").
+model Automation {
+  id            String               @id @default(cuid())
+  projectId     String
+  name          String
+  /// one of TRIGGERS in app/domain/automations.ts
+  trigger       String
+  /// what the trigger needs to know: a value to drop under, a time of day
+  settings      Json                 @default("{}")
+  /// all of them must hold: [{ fact, op, value }]
+  conditions    Json                 @default("[]")
+  /// done in this order: [{ kind, ... }]
+  actions       Json
+  enabled       Boolean              @default(true)
+  /// failed runs since the last one that worked
+  failures      Int                  @default(0)
+  /// set when it turned itself off; emptied when a person turns it on again
+  turnedOffAt   DateTime?
+  turnedOffWhy  String?
+  /// from the form that made it: the same form posted again finds this one
+  requestKey    String
+  createdById   String?
+  createdByName String
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  project       Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy     User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  runs          AutomationRun[]
+  marks         AutomationMark[]
+  proposals     AutomationProposal[]
+
+  @@unique([projectId, requestKey])
+  @@index([projectId, trigger])
+  @@index([createdById])
+}
+
+/// One firing, written in the transaction of the event together with its job.
+/// The unique key is why one event never fires the same automation twice.
+model AutomationRun {
+  id           String               @id @default(cuid())
+  automationId String
+  eventKey     String
+  trigger      String
+  /// what was known about the event when it happened (`EventFacts`)
+  facts        Json
+  state        AutomationRunState   @default(WAITING)
+  /// what each action did: [{ kind, ok, text }]
+  results      Json                 @default("[]")
+  note         String?
+  createdAt    DateTime             @default(now())
+  finishedAt   DateTime?
+  automation   Automation           @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  proposals    AutomationProposal[]
+
+  @@unique([automationId, eventKey])
+  @@index([automationId, createdAt])
+}
+
+/// Who, or what, is under the value of an automation right now. It fires when
+/// a mark is made and can only fire again once the mark was taken off.
+model AutomationMark {
+  automationId String
+  /// a user's id, or "queue"
+  subject      String
+  since        DateTime   @default(now())
+  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+
+  @@id([automationId, subject])
+}
+
+/// Something an automation wants to do about a person. A manager decides.
+model AutomationProposal {
+  id             String         @id @default(cuid())
+  projectId      String
+  automationId   String?
+  runId          String?
+  automationName String
+  /// one of PERSON_ACTIONS in app/domain/automations.ts
+  kind           String
+  userId         String
+  trigger        String
+  /// the numbers that led to it, as they were
+  facts          Json
+  state          ProposalState  @default(OPEN)
+  /// project, kind and person while it is open, so there is one at a time
+  openKey        String?        @unique
+  createdAt      DateTime       @default(now())
+  decidedAt      DateTime?
+  decidedById    String?
+  decidedByName  String?
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  automation     Automation?    @relation(fields: [automationId], references: [id], onDelete: SetNull)
+  run            AutomationRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  user           User           @relation("ProposalAbout", fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy      User?          @relation("ProposalDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, state])
+  @@index([automationId])
+  @@index([runId])
+  @@index([userId])
+  @@index([decidedById])
+}
+
+/// What a manager decided about one person's work in a project. Apart from
+/// ProjectMember, so taking someone off a project and adding them again does
+/// not end it, and it holds for admins, who label without being members.
+model AnnotatorHold {
+  projectId   String
+  userId      String
+  /// since when all of their work goes to a reviewer
+  reviewAllAt DateTime?
+  /// since when they are given no new tasks
+  offQueueAt  DateTime?
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, userId])
+  @@index([userId])
 }

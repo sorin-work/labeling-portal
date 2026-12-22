@@ -43,6 +43,16 @@ describe('decideReview', () => {
     expect(decideReview(settled, random).review).toBe(false);
   });
 
+  it('reviews all work of a person a manager wants reviewed, whatever else is true', () => {
+    const random = vi.fn(() => 0.99);
+    const input = { ...settled, sentToReviewBefore: 0, reviewAll: true };
+    expect(decideReview(input, random)).toEqual({ review: true, sample: 'PERSON' });
+    expect(decideReview({ ...input, samplePercent: 0 }, random).sample).toBe('PERSON');
+    // where everything is reviewed there is no sample to give a reason for
+    expect(decideReview({ ...input, samplePercent: 100 }, random).sample).toBeNull();
+    expect(random).not.toHaveBeenCalled();
+  });
+
   it('always reviews a flagged annotator', () => {
     const random = vi.fn(() => 0.99);
     expect(decideReview({ ...settled, flagged: true }, random)).toEqual({

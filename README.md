@@ -200,6 +200,13 @@ or fix the work.
 - **Webhooks** per project: a signed request to an address of yours when a
   task is complete, is opened again or a batch is done, tried again for a day
   when it does not arrive, with every attempt on a page. Public addresses only
+- **Automations** per project, each a sentence: "When a batch is done, then
+  tell the managers". They start with a finished batch, a task in
+  adjudication, a submission sent back, a gold accuracy under a value, a queue
+  that is nearly empty or a time of day, and tell people, call a webhook, pause
+  a batch or change its priority. What is about a person (review all of their
+  work, give them no new tasks) is only proposed: a manager sees the numbers
+  and decides
 - **Two-step sign-in** with an authenticator app (six-digit codes) and ten
   one-time recovery codes, set up on the account page. An admin can require
   it for admins and project managers (their API tokens too), and reset
@@ -287,7 +294,8 @@ npm run dev              # http://localhost:4421
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule or the language
-model over a batch, the language model check of a submission and the webhooks, is a row in
+model over a batch, the language model check of a submission, the webhooks and
+the automations, is a row in
 the `Job` table, so a restart does not lose it and several processes can share
 it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:

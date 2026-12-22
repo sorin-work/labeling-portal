@@ -28,6 +28,11 @@ export const WEBHOOK_EVENTS = {
     hint: 'Every task of it is complete.',
     subscribe: true,
   },
+  automation: {
+    label: 'An automation',
+    hint: 'What an automation of the project sends to the webhook it names.',
+    subscribe: false,
+  },
   test: {
     label: 'Test',
     hint: 'What “Send a test” sends.',
