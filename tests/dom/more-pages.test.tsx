@@ -114,6 +114,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     schema: KINDS[kind].schema,
     gold: null,
     openBatches: [],
+    canOpenBatch: true,
     canUseAsGold: false,
     adjudication: null,
     canEscalate: false,

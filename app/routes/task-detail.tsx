@@ -114,6 +114,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     projectId: project.id,
     schema: projectSchema(project),
     gold,
+    // the batch page is for managers; a reviewer reads only its name
+    canOpenBatch: canManage,
     // where a gold copy of this task could go: batches that still have open tasks
     openBatches: canManage ? await openBatches(project.id, undefined, [task.batchId]) : [],
     canUseAsGold:
@@ -407,6 +409,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
     gold,
     canUseAsGold,
     openBatches,
+    canOpenBatch,
     adjudication,
     canEscalate,
   } = loaderData;
@@ -431,12 +434,16 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
         }
         subtitle={
           <span>
-            <Link
-              to={`/projects/${projectId}/batches/${task.batch.id}`}
-              className="text-indigo-700 hover:underline"
-            >
-              {task.batch.name}
-            </Link>{' '}
+            {canOpenBatch ? (
+              <Link
+                to={`/projects/${projectId}/batches/${task.batch.id}`}
+                className="text-indigo-700 hover:underline"
+              >
+                {task.batch.name}
+              </Link>
+            ) : (
+              task.batch.name
+            )}{' '}
             ·{' '}
             <Badge tone={TASK_STATUS_BADGES[task.status].tone}>
               {TASK_STATUS_BADGES[task.status].label}

@@ -208,3 +208,14 @@ body:has(.work-view:is([data-layout='SPLIT'], [data-layout='WIDE'])) .page-width
     max-height: calc(64vh - 2rem);
   }
 }
+
+/*
+ * What is only for screen readers is positioned, and without this it hangs on
+ * the page instead of the table it is in: the page then scrolls sideways on a
+ * phone, although the table scrolls by itself.
+ */
+@layer base {
+  .overflow-x-auto {
+    position: relative;
+  }
+}

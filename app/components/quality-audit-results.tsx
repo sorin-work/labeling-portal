@@ -16,7 +16,7 @@ const TH = 'px-4 py-2 font-medium';
 
 function Table({ title, head, children }: { title: string; head: string[]; children: ReactNode }) {
   return (
-    <section>
+    <section className="min-w-0">
       <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{title}</h3>
       <div className="overflow-x-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
         <table className="w-full text-sm" aria-label={title}>
