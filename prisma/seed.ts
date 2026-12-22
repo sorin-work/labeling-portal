@@ -13,6 +13,7 @@ import {
   seedPairwiseActivity,
   seedSentimentActivity,
 } from './seed-activity';
+import { seedReviewRounds } from './seed-review';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
 
@@ -239,6 +240,7 @@ async function main() {
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
+    await seedReviewRounds(prisma, project.id, spec.kind, ids);
   }
 
   console.log(
