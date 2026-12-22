@@ -170,18 +170,19 @@ describe('importing rows that are there already', () => {
     const { project, post } = await setup();
     const many = (from: number) =>
       texts(...Array.from({ length: 300 }, (_, i) => `row ${from + i}`));
+    // each has rows that no other one has, so there is something left for the last
     const results = await Promise.all([
       post(many(0), { duplicates: 'skip' }),
-      post(many(100), { duplicates: 'skip' }),
       post(many(200), { duplicates: 'skip' }),
+      post(many(400), { duplicates: 'skip' }),
     ]);
     for (const result of results) expect(locationOf(result)).toContain('/batches/');
     const all = await stored(project.id);
-    expect(all).toHaveLength(500);
-    expect(new Set(all).size).toBe(500);
+    expect(all).toHaveLength(700);
+    expect(new Set(all).size).toBe(700);
     // one after the other, so no two tasks share a place in the queue either
     const places = await prisma.task.findMany({ select: { position: true } });
-    expect(new Set(places.map((task) => task.position)).size).toBe(500);
+    expect(new Set(places.map((task) => task.position)).size).toBe(700);
   });
 
   it('of two of the same file at once, one is imported and the other asks', async () => {
