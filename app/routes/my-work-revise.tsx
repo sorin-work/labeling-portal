@@ -8,6 +8,7 @@ import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { LabelingInterface } from '~/components/labeling';
 import { HAND_IN_ANYWAY, SubmissionChecks } from '~/components/submission-checks';
+import { PickedCategories } from '~/components/review/category-picker';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
 import { Alert, Button, Card } from '~/components/ui';
 import { useActiveTime } from '~/components/use-active-time';
@@ -26,6 +27,7 @@ import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
 import { parseConfirmed } from '~/domain/checks';
 import { annotatorDisputeState, DISPUTE_REFUSALS, parseDisputeReason } from '~/domain/disputes';
 import { droppedNote, fitDraft } from '~/domain/drafts';
+import { shownCategories } from '~/domain/error-categories';
 import { describeGoldAnswer, formatGoldScore, goldFeedback } from '~/domain/gold';
 import { withoutImportId } from '~/domain/import';
 import { renderMarkdown } from '~/domain/markdown';
@@ -35,6 +37,7 @@ import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
 import { checksForPage } from '~/models/checks.server';
 import { countResolvers, openDispute, withdrawDispute } from '~/models/disputes.server';
+import { projectCategories } from '~/models/error-categories.server';
 import { projectSchema } from '~/models/projects.server';
 import { resubmitAssignment } from '~/models/queue.server';
 import { workView } from '~/models/work-layout.server';
@@ -121,6 +124,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     draftNote: droppedNote(schema, draft.dropped),
     draftSeconds: assignment.draftSeconds,
     feedback: assignment.reviews[0]?.feedback ?? '',
+    categories: shownCategories(decision, projectCategories(assignment.project)),
     // the annotator took it back themselves, right after handing it in
     takenBack: assignment.takenBackAt !== null && assignment.reviewStatus === 'SENT_BACK',
     ...disputes,
@@ -262,6 +266,7 @@ function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { v
             {goldCheck.expected}. Gold tasks are paid like any other task, whatever the score.
           </p>
         )}
+        <PickedCategories labels={loaderData.categories} />
         {feedback && (
           <p className="rounded-md bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">
             {feedback}
@@ -325,6 +330,7 @@ function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { v
         {feedback && (
           <div className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
             <div className="font-medium">Reviewer feedback</div>
+            <PickedCategories labels={loaderData.categories} className="mt-1" />
             <p className="mt-1 whitespace-pre-wrap">{feedback}</p>
           </div>
         )}

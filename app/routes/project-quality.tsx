@@ -2,13 +2,16 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { BarChart } from '~/components/bar-chart';
+import { CategoryCounts } from '~/components/category-counts';
 import { CheckCounts } from '~/components/check-counts';
 import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { describeKappa } from '~/domain/agreement';
+import { categoryTable } from '~/domain/error-categories';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { checkCounts } from '~/models/checks.server';
+import { categoryCounts, projectCategories } from '~/models/error-categories.server';
 import { lowestGoldTasks } from '~/models/gold.server';
 import { requireProject } from '~/models/projects.server';
 import { suggestionQuality } from '~/models/prelabel.server';
@@ -23,14 +26,25 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions, checks] = await Promise.all([
-    projectQuality(project),
-    dailyThroughput(project.id),
-    lowestGoldTasks(project),
-    suggestionQuality(project),
-    checkCounts(project),
-  ]);
-  return { ...quality, daily, lowestGold, suggestions, checks, projectId: project.id };
+  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }] = await Promise.all(
+    [
+      projectQuality(project),
+      dailyThroughput(project.id),
+      lowestGoldTasks(project),
+      suggestionQuality(project),
+      checkCounts(project),
+      categoryCounts(project.id),
+    ],
+  );
+  return {
+    ...quality,
+    daily,
+    lowestGold,
+    suggestions,
+    checks,
+    wrong: { ...found, table: categoryTable(counts, projectCategories(project), new Date()) },
+    projectId: project.id,
+  };
 }
 
 function pct(value: number | null): string {
@@ -231,6 +245,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           </table>
         </div>
       </section>
+
+      <CategoryCounts {...loaderData.wrong} projectId={projectId} />
 
       {lowestGold.length > 0 && (
         <section>

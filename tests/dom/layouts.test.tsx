@@ -346,6 +346,7 @@ describe('the revise page', () => {
       draftNote: null,
       draftSeconds: 0,
       feedback: 'The place is missing.',
+      categories: ['Something was missed'],
       takenBack: false,
       dispute: null,
       disputeUntil: null,
