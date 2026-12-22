@@ -5,11 +5,13 @@ import { data, Form, Link, redirect, useFetcher, useNavigation } from 'react-rou
 import { LabelingInterface } from '~/components/labeling';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
+import { IgnoredWarnings } from '~/components/submission-checks';
 import { Alert, Button, Card, cx } from '~/components/ui';
 import { formatDuration, useLastInput } from '~/components/use-active-time';
 import { noImplicitSubmit } from '~/components/no-implicit-submit';
 import { useRestoreFocus } from '~/components/use-dialog-focus';
 import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
+import { readIgnoredWarnings } from '~/domain/checks';
 import { decisionsOpen, pageShortcut } from '~/domain/hotkeys';
 import { parseReviewForm } from '~/domain/review-form';
 import {
@@ -102,6 +104,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       activeSeconds: assignment.activeSeconds,
       reviewStatus: assignment.reviewStatus,
       answer: assignment.answer as Answer,
+      checkWarnings: readIgnoredWarnings(assignment.checkWarnings),
       // a reviewer should know when the answer is a suggestion handed in as it came
       suggestionUse:
         assignment.suggestionUnchanged === null
@@ -346,6 +349,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
                 : 'The task had a suggested answer, and the annotator answered on their own.'}
           </p>
         )}
+        <IgnoredWarnings warnings={assignment.checkWarnings} />
         <Card>
           {fixing && (
             <p className="mb-3 rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-800">

@@ -6,10 +6,12 @@ import { DisputePanel } from '~/components/dispute-panel';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { LabelingInterface } from '~/components/labeling';
+import { HAND_IN_ANYWAY, SubmissionChecks } from '~/components/submission-checks';
 import { Alert, Button, Card } from '~/components/ui';
 import { useActiveTime } from '~/components/use-active-time';
 import { useDraftSave } from '~/components/use-draft-save';
 import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
+import { parseConfirmed } from '~/domain/checks';
 import { annotatorDisputeState, DISPUTE_REFUSALS, parseDisputeReason } from '~/domain/disputes';
 import { droppedNote, fitDraft } from '~/domain/drafts';
 import { describeGoldAnswer, formatGoldScore, goldFeedback } from '~/domain/gold';
@@ -18,6 +20,7 @@ import { requireUser } from '~/lib/auth.server';
 import { userTag } from '~/lib/user-tag.server';
 import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
+import { checksForPage } from '~/models/checks.server';
 import { countResolvers, openDispute, withdrawDispute } from '~/models/disputes.server';
 import { projectSchema } from '~/models/projects.server';
 import { resubmitAssignment } from '~/models/queue.server';
@@ -89,6 +92,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     id: assignment.id,
     projectName: assignment.project.name,
     schema,
+    checks: checksForPage(assignment),
     data: withoutImportId(assignment.task.data as Record<string, unknown>),
     answer: assignment.answer as Answer,
     draft: draft.answer,
@@ -136,7 +140,12 @@ export async function action({ request, params }: Route.ActionArgs) {
   const result = await resubmitAssignment(assignment.id, user.id, {
     answer: checked.answer as Prisma.InputJsonValue,
     activeSeconds: Number(form.get('activeSeconds') ?? 0),
+    confirmed:
+      form.get('intent') === HAND_IN_ANYWAY ? parseConfirmed(form.get('seenWarnings')) : [],
   });
+  if (!result.ok && result.error === 'checks') {
+    return data({ error: null, refused: result.findings }, { status: 422 });
+  }
   if (!result.ok) {
     const error =
       result.error === 'disputed'
@@ -286,9 +295,18 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
         />
       </Card>
       {editable && (
-        <Form method="post" className="flex items-center gap-3">
+        <Form method="post" className="flex flex-wrap items-center gap-3">
           <input type="hidden" name="answer" value={JSON.stringify(value)} />
           <input type="hidden" name="activeSeconds" value={activeSeconds} />
+          <SubmissionChecks
+            checks={loaderData.checks}
+            schema={schema}
+            data={taskData}
+            answer={value}
+            seconds={activeSeconds}
+            result={actionData}
+            disabled={navigation.state !== 'idle' || imageFailed}
+          />
           <Button type="submit" disabled={navigation.state !== 'idle' || imageFailed}>
             Resubmit for review
           </Button>
