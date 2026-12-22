@@ -12,6 +12,8 @@ import { prisma } from '~/lib/db.server';
 import { ACCEPTED } from './review-state.server';
 import { countTasks, selectionWhere, taskPage, type TaskPage } from './task-query.server';
 
+type Db = typeof prisma | Prisma.TransactionClient;
+
 export type ExportScope = 'complete' | 'all';
 
 export type ExportOptions = {
@@ -20,9 +22,10 @@ export type ExportOptions = {
   /**
    * How an annotation names its annotator: a pseudonym that is stable within
    * the project, or the email address. A pseudonym does not need the address,
-   * so it is not read at all.
+   * so it is not read at all. `id` is for a version of the dataset, which keeps
+   * the id and names people when it is downloaded.
    */
-  annotators: 'pseudonym' | 'email';
+  annotators: 'pseudonym' | 'email' | 'id';
   /** "labels" formats only use the answers; the rest is not read for them */
   needs: 'annotations' | 'labels';
   /** with the versions of the instructions each annotation was made under */
@@ -59,8 +62,13 @@ export function exportWhere(
   };
 }
 
-export function countExportTasks(project: Project, scope: ExportScope, batchId?: string | null) {
-  return prisma.task.count({ where: exportWhere(project.id, scope, batchId) });
+export function countExportTasks(
+  project: Project,
+  scope: ExportScope,
+  batchId?: string | null,
+  db: Db = prisma,
+) {
+  return db.task.count({ where: exportWhere(project.id, scope, batchId) });
 }
 
 /** The tasks of a selection that an export holds, by the rule of `exportWhere`. */
@@ -72,22 +80,24 @@ function exportable(project: Project, selection: TaskSelection): Prisma.Sql {
 export async function countExportSelection(
   project: Project,
   selection: TaskSelection,
+  db: Db = prisma,
 ): Promise<number> {
   const all = 2 ** 31 - 2;
-  return (await countTasks(exportable(project, selection), all)).count;
+  return (await countTasks(exportable(project, selection), all, db)).count;
 }
 
 type Cursor = { position: number; id: string };
 
 /** One page of tasks after `cursor`, with only the columns an export uses. */
 function exportPage(
+  db: Db,
   where: Prisma.TaskWhereInput,
   cursor: Cursor | null,
   detailed: boolean,
   withEmail: boolean,
   withVersions: boolean,
 ) {
-  return prisma.task.findMany({
+  return db.task.findMany({
     where: cursor
       ? {
           AND: [
@@ -152,11 +162,13 @@ function exportPage(
  * The tasks of an export with their accepted annotations, one at a time, in
  * import order. They are read in pages by position, and only the columns an
  * export uses are selected: an assignment's draft, its frozen rate and its
- * pay dates are never read here.
+ * pay dates are never read here. The pages are statements of their own: pass a
+ * transaction that reads one snapshot (`db`) when they must show one moment.
  */
 export async function* exportTasks(
   project: Project,
   options: ExportOptions,
+  db: Db = prisma,
 ): AsyncGenerator<ExportTask> {
   const detailed = options.needs === 'annotations';
   const withEmail = detailed && options.annotators === 'email';
@@ -172,9 +184,11 @@ export async function* exportTasks(
           { key: 'position', desc: false },
           { after },
           PAGE,
+          db,
         )
       : null;
     const tasks: Awaited<ReturnType<typeof exportPage>> = await exportPage(
+      db,
       chosen ? { AND: [where, { id: { in: chosen.ids } }] } : where,
       chosen ? null : cursor,
       detailed,
@@ -184,6 +198,7 @@ export async function* exportTasks(
     for (const task of tasks) {
       yield {
         id: task.id,
+        position: task.position,
         externalId: task.externalId,
         batch: task.batch.name,
         data: task.data as Record<string, unknown>,
@@ -199,7 +214,10 @@ export async function* exportTasks(
           // the score of the last review that gave one and was not overturned
           const scored = standingReviews(a.reviews).filter((r) => r.qaScore != null);
           return {
-            annotator: a.user?.email ?? pseudonym(project.id, a.userId),
+            annotator:
+              options.annotators === 'id'
+                ? a.userId
+                : (a.user?.email ?? pseudonym(project.id, a.userId)),
             answer: finalAnswer<Answer>(a.answer, a.reviews),
             reviewStatus: a.reviewStatus ?? null,
             qaScore: scored.length ? (scored[scored.length - 1].qaScore ?? null) : null,

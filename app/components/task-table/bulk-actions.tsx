@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { useFetcher } from 'react-router';
+import { Link, useFetcher } from 'react-router';
 
 import { Alert, Button } from '~/components/ui';
 import { useDialogFocus } from '~/components/use-dialog-focus';
-import { selectionParams, type TaskSelection } from '~/domain/task-filters';
+import { filterParams, selectionParams, type TaskSelection } from '~/domain/task-filters';
 
 /** What an action would do, as the route's `plan-*` answers it. */
 export type BulkPlan = {
@@ -249,6 +249,19 @@ function BulkDialog({
                     <option value="email">Email addresses</option>
                   </select>
                 </label>
+                {/* a filter can be made again and said in words; picked tasks cannot */}
+                {selection.kind === 'filter' && targets.move !== null && (
+                  <p className="text-slate-600">
+                    Or{' '}
+                    <Link
+                      to={`/projects/${projectId}/export/versions/new?${filterParams(selection.filter)}`}
+                      className="text-indigo-700 underline"
+                    >
+                      keep the finished ones as a version of the dataset
+                    </Link>
+                    , which nothing done later changes.
+                  </p>
+                )}
               </>
             ) : options && options.length > 0 ? (
               <label className="block font-medium text-slate-700">

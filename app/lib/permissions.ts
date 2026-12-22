@@ -16,6 +16,8 @@ export type Capability =
   | 'viewEarnings'
   | 'viewQuality'
   | 'exportLabels'
+  /** removing a version of a dataset that somebody else made; its maker can too */
+  | 'deleteAnyVersion'
   | 'review'
   | 'annotate'
   /**
@@ -36,6 +38,7 @@ const CAPABILITIES: Record<Role, readonly Capability[]> = {
     'viewEarnings',
     'viewQuality',
     'exportLabels',
+    'deleteAnyVersion',
     'review',
     'annotate',
   ],

@@ -20,6 +20,8 @@ describe('what a client may do', () => {
       manageUsers: true,
       manageProjects: true,
       viewPayouts: true,
+      viewEarnings: true,
+      deleteAnyVersion: true,
       review: true,
       annotate: true,
       viewQuality: true,

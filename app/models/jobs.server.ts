@@ -8,6 +8,12 @@ import {
   automationTimeJob,
 } from './automations.server';
 import { AUTOMATION_JOB } from './automation-events.server';
+import {
+  DATASET_JOB,
+  DATASET_SWEEP_JOB,
+  datasetSweepJob,
+  datasetVersionJob,
+} from './dataset-versions.server';
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
@@ -39,6 +45,8 @@ export const JOB_HANDLERS: JobHandlers = {
   [MAIL_NOTICES_JOB]: mailNoticesJob,
   [MAIL_ORG_DAY_JOB]: mailOrgDayJob,
   [MAIL_DAY_JOB]: mailDayJob,
+  [DATASET_JOB]: datasetVersionJob,
+  [DATASET_SWEEP_JOB]: datasetSweepJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

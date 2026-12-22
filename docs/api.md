@@ -48,6 +48,8 @@ Errors are JSON, `{ "error": "..." }`, never a redirect or a page:
 | 404    | No such project in your organisation (another organisation's is 404 too) |
 | 405    | The wrong method: reads are `GET`, the upload is `POST`                  |
 | 409    | The project's schema changed while the file was read; send it again      |
+| 409    | The version of the dataset is not ready yet                              |
+| 410    | The version of the dataset was deleted                                   |
 | 413    | The file is larger than 5 MB                                             |
 | 422    | The `Idempotency-Key` was used for another file                          |
 | 429    | Too many requests with this token                                        |
@@ -115,6 +117,34 @@ headers only and is not recorded.
 ```
 curl -H "Authorization: Bearer $LP_TOKEN" -o labels.jsonl \
   "https://labels.example.test/api/v1/projects/$PROJECT/export?format=jsonl"
+```
+
+### `GET /api/v1/projects/:id/versions`
+
+The versions of the dataset, the newest first, without deleted ones: `number`,
+`name`, `note`, `state` (`MAKING`, `READY` or `FAILED`), `filter` (in words, or
+`null` for every finished task), `tasks`, `missing` (how many of them were
+deleted since), `shares` (`train`, `validation`, `test` in percent), `takenAt`
+(the moment it shows), `createdAt`, `createdBy`. `tasks` and `takenAt` are
+`null` until it is ready. Managers and admins, like the next two.
+
+### `GET /api/v1/projects/:id/versions/:number`
+
+One of them, with the `schema` of that day, `parts` (`part`, `percent`,
+`tasks`) and `missing` as a list of `id`, `position` and `part`.
+
+### `GET /api/v1/projects/:id/versions/:number/export`
+
+The version as a file, with the parameters of the download on its page:
+`format`, `part` (`train`, `validation`, `test`), `annotators=email`,
+`versions=yes` and `split=yes` ([import-export](import-export.md#versions-of-the-dataset)).
+`X-Missing-Tasks` says how many tasks were deleted since and are not in it.
+409 while the version is not ready, 410 when it was deleted. Every download is
+recorded, except a `HEAD` request.
+
+```
+curl -H "Authorization: Bearer $LP_TOKEN" -o train.jsonl \
+  "https://labels.example.test/api/v1/projects/$PROJECT/versions/3/export?part=train"
 ```
 
 ### `GET /api/v1/projects/:id/tasks?externalId=` or `?id=`

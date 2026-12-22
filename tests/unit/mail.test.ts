@@ -84,10 +84,11 @@ describe('notices by mail', () => {
   it('has a decision for every kind, and never mails that a task was gold', () => {
     expect(Object.keys(NOTICE_MAIL).sort()).toEqual(Object.keys(NOTIFICATION_KINDS).sort());
     expect(NOTICE_MAIL['gold.rescored']).toBeNull();
-    for (const mail of Object.values(NOTICE_MAIL)) {
+    for (const [kind, mail] of Object.entries(NOTICE_MAIL)) {
       if (!mail) continue;
       const line = mail.line('“Sentiment”');
-      expect(line).toContain('“Sentiment”');
+      // pay is not of one project
+      expect(line.includes('“Sentiment”'), kind).toBe(!kind.startsWith('pay.'));
       expect(line).not.toMatch(/gold|score|%|\d/i);
     }
   });

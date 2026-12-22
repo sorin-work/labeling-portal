@@ -436,6 +436,8 @@ model Project {
   clientVerdicts           ClientVerdict[]
   clientReturns            ClientReturn[]
   reviewPay                ReviewPay[]
+  datasetVersions          DatasetVersion[]
+  datasetAnswers           DatasetAnswer[]
 
   @@index([orgId])
 }
@@ -685,6 +687,7 @@ model Task {
   suggestionResults LlmSuggestionResult[]
   clientReturns   ClientReturn[]
   clientChanges   ClientChange[]
+  datasetResults  DatasetResult[]
 
   @@index([projectId, status, position])
   @@index([projectId, position])
@@ -1845,4 +1848,102 @@ model ClientChange {
 
   @@unique([verdictId, taskId])
   @@index([taskId])
+}
+
+/// How far a dataset version is. Nothing in one that is READY changes any more.
+enum DatasetState {
+  MAKING
+  READY
+  FAILED
+}
+
+/// A version of a project's dataset: the results of its finished tasks at one
+/// moment, under a number and a name. A trigger refuses every change of a
+/// ready one but its name, its note and its removal, which leaves this row.
+model DatasetVersion {
+  id            String        @id @default(cuid())
+  projectId     String
+  /// from 1, never given twice
+  number        Int
+  name          String
+  note          String        @default("")
+  /// the project's name at that moment, which COCO files carry
+  projectName   String
+  /// what it was made from: the address of the task table's filter, and the same in words
+  query         String        @default("")
+  filter        String        @default("")
+  /// the project's schema at that moment
+  schema        Json
+  /// { train, validation, test } in whole percent; the same in every version of the project
+  shares        Json
+  state         DatasetState  @default(MAKING)
+  /// how many tasks it takes, and how many are written
+  total         Int           @default(0)
+  done          Int           @default(0)
+  /// the moment it shows; empty until it is ready
+  takenAt       DateTime?
+  error         String?
+  /// from the form that made it: the same form posted again finds this version
+  requestKey    String
+  createdById   String
+  createdByName String
+  createdAt     DateTime      @default(now())
+  /// the contents are gone; the number stays taken
+  deletedAt     DateTime?
+  deletedByName String?
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items         DatasetItem[]
+
+  @@unique([projectId, number])
+  @@unique([projectId, requestKey])
+}
+
+/// A task in a version. It outlives its task, and is then the gap that the
+/// version names: the result goes with the task, the number stays.
+model DatasetItem {
+  versionId String
+  /// the number of the task
+  position  Int
+  taskId    String
+  /// 0 to 99, from a hash of the task (models/dataset-versions.server.ts): its place in the split
+  point     Int            @db.SmallInt
+  resultId  String?        @db.Uuid
+  version   DatasetVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  result    DatasetResult? @relation(fields: [resultId], references: [id], onDelete: SetNull)
+
+  @@id([versionId, position, taskId])
+  @@index([resultId, versionId])
+}
+
+/// The result of a task as one or more versions hold it. The id is a hash of
+/// the task and everything below, so versions between which nothing happened
+/// to a task point at one row. Never changed.
+model DatasetResult {
+  id               String        @id @db.Uuid
+  taskId           String
+  batch            String
+  /// the one answer label formats take: the consensus, or the only accepted answer
+  labelKey         String?       @db.Uuid
+  consensusKey     String?       @db.Uuid
+  consensusSource  String?
+  agreement        Float?
+  suggestionKey    String?       @db.Uuid
+  suggestionSource String?
+  /// the accepted annotations; each names its answer by key and its annotator by id
+  annotations      Json
+  task             Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  items            DatasetItem[]
+
+  @@index([taskId])
+}
+
+/// An answer that versions of the project point at, once however many tasks
+/// and versions have it. The key is a hash of it. Never changed.
+model DatasetAnswer {
+  projectId String
+  key       String  @db.Uuid
+  answer    Json
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, key])
 }

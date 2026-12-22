@@ -607,6 +607,7 @@ async function busy() {
     templateId: ['none'],
     automationId: ['none'],
     webhookId: ['none'],
+    number: ['1'],
   };
   const places = [
     `?threadId=${thread.thread.id}`,

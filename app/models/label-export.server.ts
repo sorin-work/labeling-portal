@@ -1,6 +1,6 @@
-import { findExportFormat, type ExportContext } from '~/domain/export';
+import { findExportFormat, type ExportContext, type ExportFormat } from '~/domain/export';
 import type { TaskSelection } from '~/domain/task-filters';
-import { KIND_LABELS } from '~/domain/task-schema';
+import { KIND_LABELS, type TaskSchema } from '~/domain/task-schema';
 import { MAX_ZIP_ENTRIES } from '~/domain/zip';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
@@ -42,6 +42,34 @@ export function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStre
   });
 }
 
+/** The format an address asks for; refused when it does not exist or not for this kind. */
+export function askedFormat(name: string | null, schema: TaskSchema): ExportFormat {
+  const format = findExportFormat(name ?? 'jsonl');
+  if (!format) throw badRequest('Unknown export format');
+  if (format.kinds && !format.kinds.includes(schema.kind)) {
+    const kinds = format.kinds.map((kind) => KIND_LABELS[kind].toLowerCase()).join(' or ');
+    throw badRequest(`${format.label} export is only available for ${kinds} projects`);
+  }
+  return format;
+}
+
+/** A zip has room for 65,535 files, and two of them are not labels. */
+export function refuseOverfull(format: ExportFormat, tasks: number, instead: string) {
+  if (!format.archive || tasks <= MAX_ZIP_ENTRIES - 2) return;
+  throw badRequest(
+    `A ${format.label} export holds at most ${MAX_ZIP_ENTRIES - 2} tasks. ${instead}`,
+  );
+}
+
+export function fileHeaders(format: ExportFormat, name: string): Record<string, string> {
+  return {
+    'Content-Type': format.contentType,
+    'Content-Disposition': `attachment; filename="${name}.${format.extension}"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  };
+}
+
 /**
  * The label export of one project, in any format of the table in
  * `domain/export.ts`, for the download route and the API alike, with one
@@ -63,13 +91,8 @@ export async function labelExport(
 ): Promise<Response> {
   const url = new URL(request.url);
   const project = await requireProject(current, projectId, 'exportLabels');
-  const format = findExportFormat(url.searchParams.get('format') ?? 'jsonl');
-  if (!format) throw badRequest('Unknown export format');
   const schema = projectSchema(project);
-  if (format.kinds && !format.kinds.includes(schema.kind)) {
-    const kinds = format.kinds.map((kind) => KIND_LABELS[kind].toLowerCase()).join(' or ');
-    throw badRequest(`${format.label} export is only available for ${kinds} projects`);
-  }
+  const format = askedFormat(url.searchParams.get('format'), schema);
   const scope = selection || url.searchParams.get('scope') === 'all' ? 'all' : 'complete';
   const batchId = selection ? null : url.searchParams.get('batch') || null;
   // pseudonyms unless the address is asked for: exports get passed around
@@ -82,19 +105,9 @@ export async function labelExport(
     selection
       ? countExportSelection(project, selection)
       : countExportTasks(project, scope, batchId);
-  // a zip has room for 65,535 files, and two of them are not labels
-  if (format.archive && (await count()) > MAX_ZIP_ENTRIES - 2) {
-    throw badRequest(
-      `A ${format.label} export holds at most ${MAX_ZIP_ENTRIES - 2} tasks. Export one batch at a time.`,
-    );
-  }
+  if (format.archive) refuseOverfull(format, await count(), 'Export one batch at a time.');
 
-  const headers = {
-    'Content-Type': format.contentType,
-    'Content-Disposition': `attachment; filename="${slug(project.name)}-${selection ? 'selection' : scope}.${format.extension}"`,
-    'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'no-store',
-  };
+  const headers = fileHeaders(format, `${slug(project.name)}-${selection ? 'selection' : scope}`);
   if (request.method.toUpperCase() === 'HEAD') return new Response(null, { headers });
 
   // who took the labels, and in which form; recorded before the first byte goes out
