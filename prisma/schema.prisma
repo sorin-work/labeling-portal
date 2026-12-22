@@ -166,6 +166,7 @@ model Organization {
   apiTokens       ApiToken[]
   notifications   Notification[]
   payRuns         PayRun[]
+  templates       ProjectTemplate[]
 }
 
 model User {
@@ -207,6 +208,7 @@ model User {
   comments              Comment[]              @relation("CommentAuthor")
   commentsRemoved       Comment[]              @relation("CommentRemovedBy")
   layoutChoices         LayoutChoice[]
+  projectTemplates      ProjectTemplate[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -326,6 +328,31 @@ model Project {
   commentThreads           CommentThread[]
 
   @@index([orgId])
+}
+
+/// A project's setup saved for the next project of its kind: everything
+/// `PROJECT_PARTS` in app/domain/project-setup.ts calls setup, and no people,
+/// tasks or dates. The templates that come with the app are code, not rows.
+model ProjectTemplate {
+  id          String        @id @default(cuid())
+  orgId       String
+  name        String
+  description String        @default("")
+  /// the kind of the schema in `setup`, so that a list need not read it
+  kind        TaskKind
+  setup       Json
+  /// what the project paid; empty for an imported template. In columns of
+  /// their own: a template file is written from `setup` and never holds them
+  payMode     PayMode?
+  rateCents   Int?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  org         Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy   User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, name])
+  @@index([createdById])
 }
 
 /// The key of the hashes that decide gold timing and the shuffled order of a

@@ -58,6 +58,24 @@ export function renderMarkdown(source: string): string {
   return marked.parse(source, { async: false });
 }
 
+/**
+ * The other sites a text loads pictures from when it is shown. Whoever takes
+ * over instructions written elsewhere should know: every annotator's browser
+ * will call them.
+ */
+export function pictureHosts(source: string): string[] {
+  const hosts = new Set<string>();
+  marked.walkTokens(marked.lexer(source), (token) => {
+    if (token.type !== 'image' || !isSafeUrl(token.href)) return;
+    // a path on this site has the host of the base and is left out
+    const base = 'http://this-site.invalid';
+    if (!URL.canParse(token.href, base)) return;
+    const { host } = new URL(token.href, base);
+    if (host && host !== 'this-site.invalid') hosts.add(host);
+  });
+  return [...hosts].sort();
+}
+
 /** Renders a Markdown field of a task's row: the same rules, and pictures are links. */
 export function renderRowMarkdown(source: string): string {
   if (!source.trim()) return '';

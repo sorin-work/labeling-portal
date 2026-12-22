@@ -1,0 +1,244 @@
+import { Prisma, type Project } from '@prisma/client';
+import { describe, expect, it } from 'vitest';
+
+import {
+  carriedLines,
+  carriedValues,
+  copiedColumns,
+  PROJECT_PARTS,
+  readCarried,
+  readSetup,
+  SETUP_PARTS,
+  setupOfProject,
+  USUAL_SETUP,
+  type ProjectSetup,
+} from '~/domain/project-setup';
+import { SCHEMA_TEMPLATES } from '~/domain/task-schema';
+
+const schema = SCHEMA_TEMPLATES.text_classification;
+
+/** A setup in which nothing has its usual value. */
+const changed: ProjectSetup = {
+  schema,
+  instructions: '# Read first',
+  prelabel: { rule: 'keywords', labels: { positive: ['great'] } },
+  checks: [{ id: 'fast', rule: 'too_fast', severity: 'warning', settings: { seconds: 5 } }],
+  overlap: 3,
+  timeLimitMinutes: 12,
+  reviewRequired: false,
+  reviewSamplePercent: 40,
+  disputeWindowDays: 3,
+  goldFeedback: false,
+  queueOrder: 'SHUFFLED',
+  goldEvery: 20,
+  dailyTaskLimit: 50,
+  agreementThreshold: 0.7,
+  maxExtraAnnotators: 2,
+  qualificationRequired: true,
+  qualificationPassPercent: 90,
+  workLayout: 'WIDE',
+  workLayoutLocked: true,
+  llmCheck: {
+    rules: ['The label fits the text'],
+    model: 'claude-haiku-5-5',
+    samplePercent: 25,
+    onFail: 'SPOT_CHECK',
+    dailyLimit: 30,
+  },
+};
+
+describe('the list of what a copy of a project gets', () => {
+  it('has a decision for every column and relation of Project, and for nothing else', () => {
+    // Fails when somebody adds a setting without saying whether a duplicate
+    // and a template take it. Add it to PROJECT_PARTS; `npm run typecheck`
+    // then says what else a `setup` part needs.
+    const model = Prisma.dmmf.datamodel.models.find((m) => m.name === 'Project')!;
+    expect(Object.keys(PROJECT_PARTS).sort()).toEqual(model.fields.map((f) => f.name).sort());
+  });
+
+  it('keeps pay, people, dates and budget out of the setup', () => {
+    for (const part of ['payMode', 'rateCents', 'members', 'dueDate', 'budgetCents', 'id']) {
+      expect(SETUP_PARTS).not.toContain(part);
+    }
+  });
+
+  it('takes the setup and the pay to a duplicate, and nothing that is the project itself', () => {
+    const everyColumn = Object.fromEntries(
+      Prisma.dmmf.datamodel.models
+        .find((m) => m.name === 'Project')!
+        .fields.filter((f) => f.kind !== 'object')
+        .map((f) => [f.name, f.name]),
+    ) as unknown as Project;
+    const copied = Object.keys(copiedColumns(everyColumn));
+    expect(copied).toEqual(expect.arrayContaining(['schema', 'kind', 'rateCents', 'checks']));
+    for (const own of ['id', 'orgId', 'name', 'status', 'dueDate', 'budgetCents', 'createdAt']) {
+      expect(copied).not.toContain(own);
+    }
+  });
+});
+
+describe('readSetup', () => {
+  it('reads back every setting as it was', () => {
+    expect(Object.keys(changed).sort()).toEqual([...SETUP_PARTS].sort());
+    for (const [part, usual] of Object.entries(USUAL_SETUP)) {
+      expect(changed[part as keyof ProjectSetup], part).not.toEqual(usual);
+    }
+    expect(readSetup(JSON.parse(JSON.stringify(changed)))).toEqual({
+      setup: changed,
+      problems: [],
+    });
+  });
+
+  it('gives what is missing its usual value', () => {
+    expect(readSetup({ schema })).toEqual({ setup: { schema, ...USUAL_SETUP }, problems: [] });
+  });
+
+  it('holds every setting against the rules of its form, and against its type', () => {
+    const wrong: Array<[object, string]> = [
+      [{ overlap: 0 }, 'overlap: Annotators per task must be at least 1'],
+      [{ overlap: '2' }, 'overlap: must be a number'],
+      [{ overlap: null }, 'overlap: must be a number'],
+      [{ timeLimitMinutes: 1.5 }, 'timeLimitMinutes: Time limit must be a whole number'],
+      [{ reviewRequired: 'no' }, 'reviewRequired: must be true or false'],
+      [{ instructions: 5 }, 'instructions: must be a text'],
+      [{ instructions: 'x'.repeat(50_001) }, 'instructions: Instructions are too long'],
+      [{ queueOrder: '' }, 'queueOrder: must be IMPORT or SHUFFLED'],
+      [{ goldEvery: 1 }, 'goldEvery: Gold spacing must be a whole number from 2 to 500, or empty'],
+      [{ dailyTaskLimit: '5' }, 'dailyTaskLimit: must be a number or null'],
+      [{ agreementThreshold: 70 }, 'agreementThreshold: must be a share from 0.01 to 1, or null'],
+      [{ maxExtraAnnotators: 9 }, 'maxExtraAnnotators: Extra annotators must be a whole number'],
+      [{ workLayout: 'SIDEWAYS' }, 'workLayout: must be one of STANDARD, FOCUS, SPLIT, WIDE'],
+      [{ workLayoutLocked: 1 }, 'workLayoutLocked: must be true or false'],
+      [{ prelabel: 'keywords' }, 'prelabel: must be an object or null'],
+      [
+        { prelabel: { rule: 'keywords', labels: { angry: ['x'] } } },
+        'prelabel: Not in the schema: angry',
+      ],
+      [{ checks: {} }, 'checks: The checks could not be read'],
+      [
+        { checks: [{ id: 'a', rule: 'nope', severity: 'block', settings: {} }] },
+        'checks: check 1: This rule does not exist',
+      ],
+      [{ llmCheck: { rules: 'x' } }, 'llmCheck: rules must be a list of texts'],
+      [{ llmCheck: { rules: [], dailyLimit: 0 } }, 'llmCheck: dailyLimit must be a whole number'],
+    ];
+    for (const [settings, problem] of wrong) {
+      const { setup, problems } = readSetup({ schema, ...settings });
+      expect(problems, problem).toHaveLength(1);
+      expect(problems[0]).toContain(problem);
+      // a stored template still opens, with the usual value in that place
+      const [part] = Object.keys(settings) as Array<keyof typeof USUAL_SETUP>;
+      expect(setup![part]).toEqual(USUAL_SETUP[part]);
+    }
+  });
+
+  it('names keys it does not know, however deep, and says why some never belong', () => {
+    const { problems } = readSetup({
+      schema: { ...schema, colour: 'red' },
+      checks: [{ ...changed.checks[0], settings: { seconds: 5, minutes: 1 } }],
+      llmCheck: { ...changed.llmCheck, enabled: true },
+      rateCents: 8,
+      members: ['u1'],
+      dueDate: '2027-01-01',
+      kind: 'NER',
+      name: 'x',
+      shoeSize: 4,
+      __proto__: null,
+    });
+    expect(problems).toEqual([
+      'rateCents: is never part of a template file. Pay, people, dates and budgets are set in each project',
+      'members: is never part of a template file. Pay, people, dates and budgets are set in each project',
+      'dueDate: is never part of a template file. Pay, people, dates and budgets are set in each project',
+      'kind: is not needed, it follows from the schema',
+      'name: belongs at the top of the file, not in the settings',
+      'shoeSize: is not known here',
+      'schema.colour: is not known here',
+      'checks.1.settings.minutes: is not known here',
+      'llmCheck.enabled: is not known here',
+    ]);
+  });
+
+  it('refuses a text the database cannot store', () => {
+    expect(readSetup({ schema, instructions: 'a\u0000b' }).problems).toEqual([
+      'instructions: has a character that cannot be stored',
+    ]);
+    const labels = ['good', 'bad \ud800'];
+    expect(readSetup({ schema: { ...schema, labels } })).toEqual({
+      setup: null,
+      problems: ['schema: has a character that cannot be stored'],
+    });
+    // a pair of surrogates is an ordinary character
+    expect(readSetup({ schema, instructions: 'fine 🙂' }).problems).toEqual([]);
+  });
+
+  it('has no setup without a schema', () => {
+    expect(readSetup({}).setup).toBeNull();
+    expect(readSetup({ schema: { kind: 'dance' } }).setup).toBeNull();
+    expect(readSetup({ schema: '{"kind":"ner"}' }).problems).toEqual(['schema: must be an object']);
+    expect(readSetup([]).setup).toBeNull();
+  });
+
+  it('keeps the rules of a language model check whose model is no longer offered', () => {
+    const { setup, problems } = readSetup({
+      schema,
+      llmCheck: { ...changed.llmCheck, model: 'claude-of-old' },
+    });
+    expect(problems).toEqual([]);
+    expect(setup!.llmCheck).toMatchObject({ rules: changed.llmCheck!.rules });
+    expect(setup!.llmCheck!.model).not.toBe('claude-of-old');
+  });
+});
+
+describe('setupOfProject', () => {
+  it('leaves out the rules that do not run in the project, and says so', () => {
+    const { setup, left } = setupOfProject({
+      ...changed,
+      prelabel: { rule: 'keywords', labels: { gone: ['x'] } },
+      checks: [
+        ...changed.checks,
+        { id: 'n', rule: 'needs', severity: 'block', settings: { when: 'gone', needs: 'text:x' } },
+      ],
+    });
+    expect(setup).toEqual({ ...changed, prelabel: null });
+    expect(left).toEqual(['the rule that suggests answers', '1 rule check']);
+  });
+});
+
+describe('what goes along with the form of a new project', () => {
+  const context = { schema, timeLimitMinutes: 12 };
+  const text = JSON.stringify(carriedValues(changed));
+  const all = ['prelabel', 'checks', 'llmCheck'];
+
+  it('is described in words, and only when there is something', () => {
+    expect(carriedLines(changed).map((line) => line.part)).toEqual(all);
+    expect(carriedLines(changed)[1].text).toBe('1 rule check: working time too short');
+    expect(carriedLines({ ...USUAL_SETUP })).toEqual([]);
+  });
+
+  it('is read back, but only what was left ticked', () => {
+    expect(readCarried(text, all, context)).toEqual({ carried: carriedValues(changed), left: [] });
+    expect(readCarried(text, ['checks'], context).carried).toEqual({
+      prelabel: null,
+      checks: changed.checks,
+      llmCheck: null,
+    });
+  });
+
+  it('drops what no longer fits the schema or the time limit in the form', () => {
+    const other = { schema: SCHEMA_TEMPLATES.ner, timeLimitMinutes: 12 };
+    expect(readCarried(text, all, other).left).toEqual(['the rule that suggests answers']);
+    const slow = { ...changed.checks[0], settings: { seconds: 60 } };
+    const posted = JSON.stringify({ checks: [slow] });
+    expect(readCarried(posted, all, { schema, timeLimitMinutes: 1 })).toEqual({
+      carried: { prelabel: null, checks: [], llmCheck: null },
+      left: ['1 rule check'],
+    });
+  });
+
+  it('is nothing when nothing sensible was posted', () => {
+    const none = { prelabel: null, checks: [], llmCheck: null };
+    for (const bad of ['', 'nonsense', '[]', '{"checks":"x"}', '{"llmCheck":5}']) {
+      expect(readCarried(bad, all, context)).toEqual({ carried: none, left: [] });
+    }
+  });
+});
