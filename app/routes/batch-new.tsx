@@ -102,7 +102,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   return redirectWithFlash(
     request,
     `/projects/${params.projectId}/batches/${result.batch.id}`,
-    `Imported ${result.tasks} tasks.${duplicateNote(result.duplicates)}${
+    `Imported ${result.tasks} ${result.tasks === 1 ? 'task' : 'tasks'}.${duplicateNote(result.duplicates)}${
       result.unusedFiles
         ? ` Left out, because no row names them: ${result.unusedFiles} file${result.unusedFiles === 1 ? '' : 's'} of the upload.`
         : ''
