@@ -66,7 +66,6 @@ function FormImage({
   }, [id, image.failed, onFailed]);
   return (
     <TaskImage
-      src={src}
       image={image}
       alt={alt}
       readOnly={readOnly}

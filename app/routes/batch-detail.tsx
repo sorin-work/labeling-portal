@@ -292,6 +292,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (form.get('intent') !== 'delete') throw badRequest('Unknown action');
   const result = await deleteBatch(project.id, params.batchId, current.user.id);
   if (!result.ok) return data({ error: result.error }, { status: 409 });
+  wakeJobs();
   return redirectWithFlash(
     request,
     `/projects/${project.id}/batches`,

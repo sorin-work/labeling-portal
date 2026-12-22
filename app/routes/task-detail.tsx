@@ -39,6 +39,7 @@ import {
   type AdjudicationRefusal,
 } from '~/models/adjudication.server';
 import { projectCategories } from '~/models/error-categories.server';
+import { pageTaskData } from '~/models/files.server';
 import {
   applyRescore,
   editGoldAnswer,
@@ -134,7 +135,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       status: task.status,
       isGold: task.isGold,
       goldRetired: task.goldRetiredAt !== null,
-      data: task.data as Record<string, unknown>,
+      data: await pageTaskData(current.user.id, project, task),
+      // as it is stored: a file by its name and not by an address of ten minutes
+      row: task.data as Record<string, unknown>,
       consensus: task.consensus as Answer | null,
       // while it waits for adjudication: what the majority says, not a result
       majority: task.majority as Answer | null,
@@ -682,7 +685,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
 
       <details className="rounded-lg bg-white p-4 text-sm ring-1 ring-slate-200">
         <summary className="cursor-pointer font-medium">Raw task data</summary>
-        <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(task.data, null, 2)}</pre>
+        <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(task.row, null, 2)}</pre>
       </details>
     </div>
   );

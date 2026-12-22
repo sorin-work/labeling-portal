@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { data, Form, Link, useNavigation } from 'react-router';
 
 import { AudienceFields } from '~/components/audience-fields';
+import { PictureUploads } from '~/components/picture-uploads';
 import { Alert, Button, Card, Field, Input } from '~/components/ui';
 import { readAudience } from '~/domain/audience';
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
@@ -10,6 +12,7 @@ import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { readBoundedForm } from '~/lib/upload.server';
 import { audienceOptions } from '~/models/audience.server';
+import { takesFiles } from '~/models/files.server';
 import { importFile } from '~/models/import.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -36,6 +39,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     projectId: project.id,
     fields: requiredFields(schema),
     about: fileNote(schema),
+    takesFiles: takesFiles(schema),
     audience: await audienceOptions(project),
   };
 }
@@ -68,6 +72,9 @@ export async function action({ request, params }: Route.ActionArgs) {
     name: String(form.get('name') ?? ''),
     qualification: form.get('qualification') === 'on',
     audience: audience.choice,
+    uploads: String(form.get('uploads') ?? '')
+      .split(' ')
+      .filter(Boolean),
   });
   if (!result.ok) {
     const { status, ...body } = result;
@@ -76,13 +83,18 @@ export async function action({ request, params }: Route.ActionArgs) {
   return redirectWithFlash(
     request,
     `/projects/${params.projectId}/batches/${result.batch.id}`,
-    `Imported ${result.tasks} tasks.`,
+    `Imported ${result.tasks} tasks.${
+      result.unusedFiles
+        ? ` Left out, because no row names them: ${result.unusedFiles} file${result.unusedFiles === 1 ? '' : 's'} of the upload.`
+        : ''
+    }`,
   );
 }
 
 export default function NewBatch({ loaderData, actionData }: Route.ComponentProps) {
   const { projectId, fields, about } = loaderData;
   const navigation = useNavigation();
+  const [sending, setSending] = useState(false);
   const result = actionData as ActionResult | undefined;
   const more = result?.more ?? 0;
   const problems = (result?.errors?.length ?? 0) + more;
@@ -128,6 +140,13 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
             required
           />
         </Field>
+        {loaderData.takesFiles && (
+          <PictureUploads
+            projectId={projectId}
+            used={result?.error !== undefined}
+            onBusy={setSending}
+          />
+        )}
         <Field label="Batch name" htmlFor="name" hint="Defaults to the file name.">
           <Input id="name" name="name" />
         </Field>
@@ -137,8 +156,12 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
         </label>
         <AudienceFields options={loaderData.audience} />
         <div className="flex gap-2">
-          <Button type="submit" disabled={navigation.state === 'submitting'}>
-            {navigation.state === 'submitting' ? 'Importing…' : 'Import'}
+          <Button type="submit" disabled={navigation.state === 'submitting' || sending}>
+            {navigation.state === 'submitting'
+              ? 'Importing…'
+              : sending
+                ? 'Waiting for the pictures…'
+                : 'Import'}
           </Button>
           <Link to={`/projects/${projectId}/batches`}>
             <Button type="button" variant="secondary">
@@ -158,6 +181,12 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           ))}
         </ul>
         {about && <p className="mb-2">{about}</p>}
+        {loaderData.takesFiles && (
+          <p className="mb-2">
+            A picture is an address, or the name of a file: one you send along, or one this project
+            has already. When you zip a folder, the name without the folder will do.
+          </p>
+        )}
         <p>
           An optional <code className="font-mono">id</code> column is kept as the task&apos;s
           external id and included in exports. Other columns are stored with the task.

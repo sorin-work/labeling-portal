@@ -67,6 +67,7 @@ import {
   takeBackState,
   takeBackSubmission,
 } from '~/models/queue.server';
+import { pageTaskData } from '~/models/files.server';
 import { workView } from '~/models/work-layout.server';
 
 import type { Route } from './+types/work';
@@ -148,7 +149,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     task: {
       ref: assignmentRef(assignment.id),
       batch: task.batch.name,
-      data: withoutImportId(data),
+      data: withoutImportId(await pageTaskData(user.id, project, task)),
     },
     suggestion: suggestion && {
       answer: suggestion,

@@ -49,7 +49,7 @@ import { cx } from '../ui';
 
 import type { LabelingProps } from './index';
 import { TaskAnswer, TaskPanes, TaskSource, TaskTools } from './panes';
-import { ImageFailed, useReportImageFailed } from './task-image';
+import { ImageFailed, useImageFailed, useReportImageFailed } from './task-image';
 import { focusTarget, useInterfaceHotkeys } from './use-hotkeys';
 import { useRemembered } from './use-remembered';
 
@@ -110,8 +110,9 @@ export function BoundingBoxes({
   viewKey,
   onImageFailed,
 }: LabelingProps<BboxSchema, BboxAnswer>) {
-  const src = String(data[schema.imageField] ?? '');
-  const imageRef = useRef<HTMLImageElement>(null);
+  // an image that does not load: the picture says so and points to Skip
+  const picture = useImageFailed(String(data[schema.imageField] ?? ''));
+  const { src, failed, ref: imageRef } = picture;
   const [measured, setMeasured] = useState<{ w: number; h: number } | null>(null);
   // A cached image can finish loading before React is listening for onLoad
   // (a reload), so ask the element as well. Until the image has been measured,
@@ -120,9 +121,6 @@ export function BoundingBoxes({
   useEffect(() => {
     reportSize.current = onImageSize;
   });
-  // an image that does not load: the picture says so and points to Skip
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const failed = failedSrc === src;
   useReportImageFailed(failed, onImageFailed);
   // a picture nobody can see takes no boxes: it is read-only while it has failed
   const readOnly = Boolean(givenReadOnly) || failed;
@@ -131,10 +129,8 @@ export function BoundingBoxes({
     if (image?.complete && image.naturalWidth > 0) {
       setMeasured({ w: image.naturalWidth, h: image.naturalHeight });
       reportSize.current?.({ width: image.naturalWidth, height: image.naturalHeight });
-    } else if (image?.complete && image.currentSrc) {
-      setFailedSrc(src);
     }
-  }, [src]);
+  }, [src, imageRef]);
   const size = measured ?? (value ? { w: value.imageWidth, h: value.imageHeight } : null);
   // How wide the whole image is on screen at zoom 1, for handles and reach
   // that keep their size on screen whatever the image and the zoom.
@@ -148,7 +144,7 @@ export function BoundingBoxes({
     const observer = new ResizeObserver(measure);
     observer.observe(image);
     return () => observer.disconnect();
-  }, [src]);
+  }, [src, imageRef]);
   const [active, setActive] = useRemembered(
     'labeling-portal:box-label',
     schema.labels[0],
@@ -733,7 +729,7 @@ export function BoundingBoxes({
               alt="Task to label"
               className="task-picture block max-h-[70vh] max-w-full"
               draggable={false}
-              onError={() => setFailedSrc(src)}
+              onError={picture.onError}
               onLoad={(event) => {
                 const { naturalWidth, naturalHeight } = event.currentTarget;
                 setMeasured({ w: naturalWidth, h: naturalHeight });

@@ -44,7 +44,7 @@ function Picture({
         <>
           <img
             ref={image.ref}
-            src={picture.src}
+            src={image.src}
             alt={`Picture of task ${position}${boxes ? ', with the boxes of its result' : ''}`}
             loading="lazy"
             decoding="async"
