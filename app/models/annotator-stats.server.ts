@@ -94,7 +94,8 @@ export async function reviewerStats(
   const count = (d: string) => groups.find((g) => g.decision === d)?._count._all ?? 0;
   return {
     reviews: groups.reduce((s, g) => s + g._count._all, 0),
-    sentBack: count('SEND_BACK'),
+    // to the annotator, or to the review stage before
+    sentBack: count('SEND_BACK') + count('RETURN'),
     fixed: count('FIX'),
     overturned,
     avgScore: scores._avg.qaScore === null ? null : round(scores._avg.qaScore, 1),

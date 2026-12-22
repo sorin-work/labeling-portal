@@ -490,6 +490,10 @@ export async function duplicateProject(project: Project, actorId: string) {
         timeLimitMinutes: project.timeLimitMinutes,
         reviewRequired: project.reviewRequired,
         reviewSamplePercent: project.reviewSamplePercent,
+        reviewStages:
+          project.reviewStages === null
+            ? Prisma.DbNull
+            : (project.reviewStages as Prisma.InputJsonValue),
         disputeWindowDays: project.disputeWindowDays,
         goldFeedback: project.goldFeedback,
         queueOrder: project.queueOrder,

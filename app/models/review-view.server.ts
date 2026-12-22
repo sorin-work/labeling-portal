@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 
 import { countDifferences, diffAnswers, type AnswerDiff } from '~/domain/answer-diff';
 import type { Answer } from '~/domain/answers';
-import { finalAnswer, isAccepted, isWaitingForReview } from '~/domain/outcome';
+import { countedDecisions, finalAnswer, isAccepted, isWaitingForReview } from '~/domain/outcome';
 import { activeHold } from '~/domain/review-hold';
 import {
   SAMPLE_FILTERS,
@@ -10,10 +10,12 @@ import {
   type ReviewFilter,
   type SampleFilter,
 } from '~/domain/review-queue';
+import { MAX_REVIEW_STAGES, stageAt } from '~/domain/review-stages';
 import type { TaskSchema } from '~/domain/task-schema';
 import { prisma } from '~/lib/db.server';
 import { formatDateTime } from '~/lib/format';
 
+import type { StageAccess, StageCount } from './review-stages.server';
 import { WAITING_SQL } from './review-state.server';
 import {
   countPendingReviews,
@@ -35,6 +37,8 @@ export type QueueFacets = {
   annotators: FilterOption[];
   batches: FilterOption[];
   samples: FilterOption[];
+  /** every review stage, in order; only in a project that has them */
+  stages?: FilterOption[];
 };
 
 /**
@@ -45,6 +49,7 @@ export type QueueFacets = {
 export async function queueFacets(
   projectId: string,
   filter: ReviewFilter = {},
+  stages: StageCount[] | null = null,
 ): Promise<QueueFacets> {
   const [people, batches, perSample] = await Promise.all([
     pendingByAnnotator(projectId),
@@ -88,7 +93,14 @@ export async function queueFacets(
     });
     batches.push({ value: filter.batch, label: batch?.name ?? 'No batch', count: 0 });
   }
-  return { annotators, batches, samples };
+  return {
+    annotators,
+    batches,
+    samples,
+    ...(stages
+      ? { stages: stages.map((s) => ({ value: s.key, label: s.name, count: s.waiting })) }
+      : {}),
+  };
 }
 
 /** How many submissions the strip shows. */
@@ -104,21 +116,38 @@ export type StripItem = {
   /** another reviewer's live hold, by name */
   heldBy: string | null;
   mine: boolean;
+  /** the review stage it waits in, in a project that has them */
+  stage?: string;
+  /** the stage after sent it back here */
+  returned?: boolean;
 };
 
 /**
+ * How a waiting submission came to wait: handed in again after a send-back,
+ * or returned by a later review stage. Neither for one that only moved on.
+ */
+export function cameBack(row: { reviews: Array<{ decision: string }> }) {
+  return {
+    revised: row.reviews.some((r) => r.decision === 'SEND_BACK'),
+    returned: row.reviews.at(0)?.decision === 'RETURN',
+  };
+}
+
+/**
  * The start of the queue for one reviewer: the oldest waiting submissions
- * that are not their own work, and how many there are.
+ * that are not their own work, and how many there are. With review stages
+ * those they may decide on, in the stages they work on.
  */
 export async function reviewStrip(
   projectId: string,
   viewerId: string,
   filter: ReviewFilter,
   now = new Date(),
+  access: StageAccess | null = null,
 ): Promise<{ total: number; items: StripItem[] }> {
   const [total, rows] = await Promise.all([
-    countPendingReviews(projectId, filter, viewerId),
-    listPendingReviews(projectId, { filter, notBy: viewerId, take: STRIP_LENGTH }),
+    countPendingReviews(projectId, filter, viewerId, access),
+    listPendingReviews(projectId, { filter, notBy: viewerId, access, take: STRIP_LENGTH }),
   ]);
   return {
     total,
@@ -129,9 +158,15 @@ export async function reviewStrip(
         label: row.task.externalId ?? `Task #${row.task.position}`,
         annotator: row.user.name,
         submittedAt: row.submittedAt,
-        revised: row._count.reviews > 0,
+        revised: access ? cameBack(row).revised : row._count.reviews > 0,
         heldBy: hold && !hold.mine ? hold.reviewer : null,
         mine: hold?.mine ?? false,
+        ...(access
+          ? {
+              stage: stageAt(access.stages, row.reviewStage).name,
+              returned: cameBack(row).returned,
+            }
+          : {}),
       };
     }),
   };
@@ -139,7 +174,7 @@ export async function reviewStrip(
 
 // ---------- comparing ----------
 
-export type CompareKind = 'round' | 'suggestion' | 'answer';
+export type CompareKind = 'round' | 'original' | 'suggestion' | 'answer';
 export type CompareOption = { value: string; kind: CompareKind; label: string };
 export type Comparison = {
   value: string;
@@ -170,7 +205,10 @@ export async function compareWith(
     taskId: string;
     userId: string;
     reviewStatus: string | null;
+    /** the answer as it stands, with a correction of an earlier review stage */
     answer: Prisma.JsonValue;
+    /** what the annotator handed in, when a correction stands in its place */
+    original?: Prisma.JsonValue;
     fromSuggestion: boolean;
     suggestionUnchanged: boolean | null;
     /** newest first */
@@ -205,7 +243,11 @@ export async function compareWith(
         })
       ).filter((a) => isAccepted(a.reviewStatus));
 
+  const { original } = submission;
   const options: CompareOption[] = [
+    ...(original !== undefined
+      ? [{ value: 'original', kind: 'original' as const, label: 'What the annotator handed in' }]
+      : []),
     ...earlier.map((r) => ({
       value: `round:${r.id}`,
       kind: 'round' as const,
@@ -224,7 +266,12 @@ export async function compareWith(
   const changedSuggestion = submission.fromSuggestion && submission.suggestionUnchanged === false;
   const picked =
     requested === null
-      ? options.find((o) => o.kind === 'round' || (o.kind === 'suggestion' && changedSuggestion))
+      ? options.find(
+          (o) =>
+            o.kind === 'original' ||
+            o.kind === 'round' ||
+            (o.kind === 'suggestion' && changedSuggestion),
+        )
       : options.find((o) => o.value === requested);
   if (!picked) return { options, open: null };
 
@@ -232,6 +279,9 @@ export async function compareWith(
   let note: string | null = null;
   if (picked.kind === 'round') {
     before = earlier.find((r) => picked.value === `round:${r.id}`)?.answer;
+  } else if (picked.kind === 'original') {
+    before = original;
+    note = 'An earlier review stage corrected it.';
   } else if (picked.kind === 'suggestion') {
     before = task.suggestion;
   } else {
@@ -284,7 +334,7 @@ export async function annotatorRecord(
   userId: string,
   exceptId: string,
 ): Promise<AnnotatorRecord> {
-  const [reviews, work] = await Promise.all([
+  const [decisions, work] = await Promise.all([
     prisma.review.findMany({
       where: {
         assignment: { projectId, userId },
@@ -293,8 +343,16 @@ export async function annotatorRecord(
         overturnedAt: null,
       },
       orderBy: { createdAt: 'desc' },
-      take: RECORD_LENGTH,
-      select: { decision: true, qaScore: true },
+      // several review stages can decide on one version of an answer
+      take: RECORD_LENGTH * MAX_REVIEW_STAGES,
+      select: {
+        assignmentId: true,
+        decision: true,
+        qaScore: true,
+        createdAt: true,
+        overturnedAt: true,
+        stage: true,
+      },
     }),
     prisma.assignment.findMany({
       where: { projectId, userId, status: 'SUBMITTED', id: { not: exceptId } },
@@ -303,6 +361,13 @@ export async function annotatorRecord(
       select: { activeSeconds: true },
     }),
   ]);
+  // each outcome once, and the latest of them
+  const counted = new Set(
+    [...new Set(decisions.map((r) => r.assignmentId))].flatMap((id) =>
+      countedDecisions(decisions.filter((r) => r.assignmentId === id)),
+    ),
+  );
+  const reviews = decisions.filter((r) => counted.has(r)).slice(0, RECORD_LENGTH);
   const count = (decision: string) => reviews.filter((r) => r.decision === decision).length;
   const scores = reviews.flatMap((r) => (r.qaScore === null ? [] : [r.qaScore]));
   return {

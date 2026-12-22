@@ -5,7 +5,7 @@ import type { Answer } from '~/domain/answers';
 import { mainQuestion } from '~/domain/form-answer';
 import { round } from '~/domain/geometry';
 import { isGoldFlagged } from '~/domain/gold';
-import { finalAnswer, standingReviews } from '~/domain/outcome';
+import { countedDecisions, finalAnswer, standingReviews } from '~/domain/outcome';
 import { prisma, utc } from '~/lib/db.server';
 
 import { projectSchema } from './projects.server';
@@ -54,6 +54,7 @@ type QualityReview = {
   createdAt: Date;
   overturnedAt: Date | null;
   spotCheck: boolean;
+  stage: string | null;
 };
 
 type QualityRow = {
@@ -102,7 +103,7 @@ async function loadQualityRows(projectId: string, categorical: boolean): Promise
     prisma.$queryRaw<Array<QualityReview & { assignmentId: string }>>`
       SELECT r."assignmentId", r.decision::text AS decision, r."qaScore",
              ${corrected} AS "correctedAnswer", r."createdAt", r."overturnedAt",
-             r."spotCheck"
+             r."spotCheck", r.stage
       FROM "Review" r
       JOIN "Assignment" a ON a.id = r."assignmentId"
       WHERE a."projectId" = ${projectId} AND a.status IN ('SUBMITTED', 'SKIPPED')`,
@@ -186,10 +187,13 @@ export async function projectQuality(project: Project) {
     const standing = standingReviews(a.reviews.filter((r) => !r.spotCheck));
     stats.reviewable += 1;
     if (standing.length > 0) stats.reviewedSubmissions += 1;
-    for (const review of standing) {
+    for (const review of countedDecisions(standing)) {
       stats.reviewed += 1;
       if (review.decision === 'APPROVE') stats.approved += 1;
       if (review.decision === 'SEND_BACK') stats.sentBack += 1;
+    }
+    // with several review stages every reviewer's score counts, not one per outcome
+    for (const review of standing) {
       if (review.qaScore !== null) stats.scores.push(review.qaScore);
     }
 

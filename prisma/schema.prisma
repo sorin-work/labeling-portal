@@ -57,6 +57,8 @@ enum ReviewDecision {
   APPROVE
   SEND_BACK
   FIX
+  /// a later review stage sent the work back to the stage before it
+  RETURN
 }
 
 /// How sampling treated a submission in a project that reviews only a share.
@@ -274,6 +276,8 @@ model Project {
   reviewRequired           Boolean                @default(true)
   /// share of submissions that go to a reviewer while review is on
   reviewSamplePercent      Int                    @default(100)
+  /// the review stages in order (see domain/review-stages.ts); empty is one review
+  reviewStages             Json?
   /// days after a review in which the annotator may dispute it; 0 turns disputes off
   disputeWindowDays        Int                    @default(14)
   /// annotators see their score and the expected answer of a gold task once they have submitted it
@@ -526,6 +530,8 @@ model Assignment {
   /// with a suggestion: true when the submitted answer is the suggestion unchanged
   suggestionUnchanged Boolean?
   reviewStatus   ReviewStatus?
+  /// with review stages: the key of the one it waits in or was sent back from
+  reviewStage    String?
   reviewedAt     DateTime?
   /// decided once at submission when the project reviews a share; empty otherwise
   reviewSample   ReviewSample?
@@ -599,6 +605,9 @@ model Review {
   overturnedAt    DateTime?
   /// a reviewer looked at accepted work no reviewer had seen; it records and changes nothing
   spotCheck       Boolean        @default(false)
+  /// with review stages: the one it was decided in, and its name at the time
+  stage           String?
+  stageName       String?
   dispute         Dispute?
   assignment      Assignment     @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   reviewer        User           @relation(fields: [reviewerId], references: [id], onDelete: Cascade)

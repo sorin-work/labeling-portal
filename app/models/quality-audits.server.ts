@@ -728,6 +728,7 @@ export async function auditItemView(audit: QualityAudit, itemId: string, schema:
       id: r.id,
       reviewer: r.reviewer.name,
       decision: r.decision,
+      stage: r.stageName,
       qaScore: r.qaScore,
       feedback: r.feedback,
       createdAt: r.createdAt,

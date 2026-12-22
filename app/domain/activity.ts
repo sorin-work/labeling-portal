@@ -23,6 +23,7 @@ export const ACTIVITY_ACTIONS = {
   'project.llm_check': 'Language model check changed',
   'project.llm_trial': 'Language model check tried',
   'project.limits': 'Due date or budget changed',
+  'project.stages': 'Review stages changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -222,6 +223,7 @@ const DECISIONS: Record<string, string> = {
   APPROVE: 'approved',
   SEND_BACK: 'sent back',
   FIX: 'fixed',
+  RETURN: 'sent back to the stage before',
 };
 
 function plural(n: unknown, one: string, many = `${one}s`): string {
@@ -275,6 +277,14 @@ export function describeActivity(action: string, detail: unknown): string {
         parts.push(`the budget from ${money(d.budgetCents[0])} to ${money(d.budgetCents[1])}`);
       }
       return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
+    }
+    case 'project.stages': {
+      const list = (value: unknown) => (typeof value === 'string' ? value : 'one review');
+      const moved =
+        typeof d.moved === 'number' && d.moved > 0
+          ? `, which moved ${plural(d.moved, 'unfinished submission')}`
+          : '';
+      return `changed the review stages from ${list(d.from)} to ${list(d.to)}${moved}`;
     }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
@@ -342,7 +352,7 @@ export function describeActivity(action: string, detail: unknown): string {
       return `rescored gold task #${String(d.position)}: ${plural(d.scores, 'score')} changed for ${plural(d.annotators, 'annotator')}${flags.length ? ` (${flags.join(', ')})` : ''}`;
     }
     case 'review.decided':
-      return `${DECISIONS[String(d.decision)] ?? 'reviewed'} the work of ${who} on task #${String(d.position)} (QA ${String(d.qaScore)})`;
+      return `${DECISIONS[String(d.decision)] ?? 'reviewed'} the work of ${who} on task #${String(d.position)}${typeof d.stage === 'string' ? ` in “${d.stage}”` : ''} (QA ${String(d.qaScore)})`;
     case 'review.spot_checked':
       return `spot checked the work of ${who} on task #${String(d.position)}: ${
         d.decision === 'SEND_BACK' ? 'would have sent it back' : 'fine'

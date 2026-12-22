@@ -21,6 +21,9 @@ export const WAITING_SQL = Prisma.sql`(a.status = 'SUBMITTED' AND a."reviewStatu
 /** Accepted without anybody having looked at it. */
 export const UNSEEN_SQL = Prisma.sql`(a.status = 'SUBMITTED' AND a."reviewStatus" = 'NOT_REQUIRED')`;
 
+/** Handed in, not accepted, and nothing says it will not be: waiting or sent back. */
+export const UNDECIDED_SQL = Prisma.sql`(a.status = 'SUBMITTED' AND a."reviewStatus" IN ${statuses(UNDECIDED_STATUSES)})`;
+
 export const ACCEPTED = {
   status: 'SUBMITTED',
   reviewStatus: { in: [...ACCEPTED_STATUSES] },
@@ -37,7 +40,6 @@ export const SENT_BACK = {
   reviewStatus: 'SENT_BACK',
 } satisfies Prisma.AssignmentWhereInput;
 
-/** Handed in, not accepted, and nothing says it will not be: waiting or sent back. */
 export const UNDECIDED = {
   status: 'SUBMITTED',
   reviewStatus: { in: [...UNDECIDED_STATUSES] },

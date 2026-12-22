@@ -9,6 +9,8 @@ export type ReviewFilter = {
   annotator?: string;
   batch?: string;
   sample?: SampleFilter;
+  /** the key of a review stage, in a project that has them */
+  stage?: string;
 };
 
 /** Why a submission waits. `ALL` is work of a project that reviews everything. */
@@ -32,14 +34,16 @@ export function readReviewFilter(params: URLSearchParams): ReviewFilter {
   const annotator = params.get('annotator');
   const batch = params.get('batch');
   const sample = params.get('sample');
+  const stage = params.get('stage');
   if (annotator) filter.annotator = annotator;
   if (batch) filter.batch = batch;
   if (sample && Object.hasOwn(SAMPLE_FILTERS, sample)) filter.sample = sample as SampleFilter;
+  if (stage) filter.stage = stage;
   return filter;
 }
 
 export function isFiltered(filter: ReviewFilter): boolean {
-  return Boolean(filter.annotator || filter.batch || filter.sample);
+  return Boolean(filter.annotator || filter.batch || filter.sample || filter.stage);
 }
 
 /** An address with the filters that are on, and `more`. */

@@ -22,7 +22,13 @@ const DISPUTABLE: Partial<Record<ReviewStatus, ReviewDecision>> = {
 };
 
 export type DisputeRefusal =
-  'not_disputable' | 'own_decision' | 'already_disputed' | 'disabled' | 'too_late' | 'no_resolver';
+  | 'not_disputable'
+  | 'own_decision'
+  | 'already_disputed'
+  | 'disabled'
+  | 'too_late'
+  | 'no_resolver'
+  | 'no_stage_resolver';
 
 export type DisputableInput = {
   reviewStatus: ReviewStatus | null;
@@ -41,6 +47,8 @@ export type DisputableInput = {
    * review in the project, apart from the reviewer who decided and the annotator
    */
   resolvers: number;
+  /** the project has review stages, which narrows who may settle one */
+  staged?: boolean;
 };
 
 /**
@@ -61,7 +69,8 @@ export function disputeRefusal(input: DisputableInput, now: Date): DisputeRefusa
   const deadline = disputeDeadline(review.createdAt, input.windowDays);
   if (!deadline) return 'disabled';
   if (now > deadline) return 'too_late';
-  return input.resolvers > 0 ? null : 'no_resolver';
+  if (input.resolvers > 0) return null;
+  return input.staged ? 'no_stage_resolver' : 'no_resolver';
 }
 
 export const DISPUTE_REFUSALS: Record<DisputeRefusal, string> = {
@@ -72,6 +81,8 @@ export const DISPUTE_REFUSALS: Record<DisputeRefusal, string> = {
   too_late: 'The time to dispute this decision has passed.',
   no_resolver:
     'Nobody could settle a dispute on this decision: the reviewer who made it is the only other person who can review in this project. Ask a manager to add a reviewer, or revise the work.',
+  no_stage_resolver:
+    'Nobody could settle a dispute on this decision: everyone who works on its review stage has already decided on this work. Ask a manager to add a reviewer, or revise the work.',
 };
 
 type DisputeRecord = {
@@ -99,6 +110,7 @@ export function annotatorDisputeState(
       | null;
     windowDays: number;
     resolvers: number;
+    staged?: boolean;
   },
   now: Date,
 ) {
@@ -111,6 +123,7 @@ export function annotatorDisputeState(
       openerId: submission.annotatorId,
       windowDays,
       resolvers: submission.resolvers,
+      staged: submission.staged,
     },
     now,
   );
@@ -125,26 +138,40 @@ export function annotatorDisputeState(
     },
     disputeUntil: review && !refusal ? disputeDeadline(review.createdAt, windowDays) : null,
     disputeClosed:
-      refusal === 'too_late' || refusal === 'no_resolver' ? DISPUTE_REFUSALS[refusal] : null,
+      refusal === 'too_late' || refusal === 'no_resolver' || refusal === 'no_stage_resolver'
+        ? DISPUTE_REFUSALS[refusal]
+        : null,
   };
 }
 
-export type ResolverRefusal = 'own_decision' | 'own_work';
+export type ResolverRefusal = 'own_decision' | 'own_work' | 'other_stage' | 'four_eyes';
 
-/** A dispute is settled by someone who neither made the decision nor did the work. */
+/**
+ * A dispute is settled by someone who neither made the decision nor did the
+ * work. With review stages it takes the place of that stage's decision, so
+ * it is for someone who works on the stage, or a manager, and who has not
+ * decided on the submission in any stage.
+ */
 export function resolverRefusal(input: {
   resolverId: string;
   reviewerId: string;
   annotatorId: string;
+  /** only in a project with review stages */
+  stage?: { worksOnIt: boolean; decidedBefore: boolean };
 }): ResolverRefusal | null {
   if (input.resolverId === input.reviewerId) return 'own_decision';
   if (input.resolverId === input.annotatorId) return 'own_work';
+  if (input.stage?.decidedBefore) return 'four_eyes';
+  if (input.stage && !input.stage.worksOnIt) return 'other_stage';
   return null;
 }
 
 export const RESOLVER_REFUSALS: Record<ResolverRefusal, string> = {
   own_decision: 'You made this decision, so someone else has to settle the dispute.',
   own_work: 'This dispute is about your own work, so someone else has to settle it.',
+  four_eyes: 'You have already decided on this work, so someone else has to settle the dispute.',
+  other_stage:
+    'The decision was made in a review stage you do not work on. Someone who does, or a manager, settles the dispute.',
 };
 
 type TextResult = { ok: true; text: string } | { ok: false; error: string };
