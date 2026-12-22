@@ -40,6 +40,18 @@ const SCHEMAS: TaskSchema[] = [
   { ...SCHEMA_TEMPLATES.pairwise, allowTie: true },
   { ...SCHEMA_TEMPLATES.bbox, labels: names(30) },
   { ...SCHEMA_TEMPLATES.image_classification, labels: names(30) },
+  {
+    kind: 'form',
+    components: [
+      {
+        id: 'pick',
+        type: 'single_choice',
+        label: 'Pick',
+        required: true,
+        choices: names(30).map((value) => ({ value, label: value })),
+      },
+    ],
+  },
 ];
 const [classification, , pairwise, boxes] = SCHEMAS;
 

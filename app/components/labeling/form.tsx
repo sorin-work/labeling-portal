@@ -178,7 +178,7 @@ function OptionQuestion({
     const option = optionValue(input, index) as string | number | boolean;
     return {
       key: String(option),
-      label: describeValue(input, option),
+      label: input.type === 'yes_no' ? (option ? 'Yes' : 'No') : describeValue(input, option),
       checked: multiple ? picked.includes(String(option)) : value === option,
       pick: () => onValue(multiple ? toggled(picked, String(option)) : option),
     };
@@ -259,13 +259,14 @@ function OptionQuestion({
         {!readOnly && !input.required && !multiple && answered && (
           <button
             type="button"
+            aria-label={`Clear the answer to ${input.label}`}
             onClick={() => {
               onValue(undefined);
               root.current?.querySelector<HTMLInputElement>('input')?.focus();
             }}
             className="rounded px-2 py-1 text-xs text-slate-600 underline hover:text-slate-900"
           >
-            Clear<span className="sr-only"> the answer to {input.label}</span>
+            Clear
           </button>
         )}
       </div>
