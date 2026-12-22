@@ -329,7 +329,7 @@ export async function tasksLeft(tx: Tx, projectId: string, enough = 1_000_000): 
       WHERE t."projectId" = ${projectId} AND t.status = 'OPEN' AND ${ORDINARY}
         AND t."takenSlots" < p.overlap + t."extraSlots"
       LIMIT ${enough}
-    ) some`;
+    ) left_over`;
   return row.n;
 }
 

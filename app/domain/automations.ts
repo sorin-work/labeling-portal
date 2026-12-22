@@ -117,17 +117,21 @@ export const FACTS = {
   },
   timesSentBack: {
     ...COUNT,
-    label: 'the times this submission was sent back',
+    label: 'how often this submission was sent back',
     triggers: ['submission.sent_back'],
   },
   sentBackLately: {
     ...COUNT,
-    label: 'the annotator’s send-backs in the last 7 days',
+    label: 'how often the annotator’s work was sent back in the last 7 days',
     triggers: ['submission.sent_back'],
   },
-  toReview: { ...COUNT, label: 'the submissions waiting for review', triggers: AT_ANY },
-  toAdjudicate: { ...COUNT, label: 'the tasks waiting for adjudication', triggers: AT_ANY },
-  tasksLeft: { ...COUNT, label: 'the tasks left to hand out', triggers: AT_ANY },
+  toReview: { ...COUNT, label: 'the number of submissions waiting for review', triggers: AT_ANY },
+  toAdjudicate: {
+    ...COUNT,
+    label: 'the number of tasks waiting for adjudication',
+    triggers: AT_ANY,
+  },
+  tasksLeft: { ...COUNT, label: 'the number of tasks left to hand out', triggers: AT_ANY },
 } as const satisfies Record<string, NumberFact | NamedFact>;
 
 export type FactName = keyof typeof FACTS;
