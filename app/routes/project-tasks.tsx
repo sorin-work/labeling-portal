@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { data, Link } from 'react-router';
 
+import { TaskBoard, type BoardData } from '~/components/task-table/board';
 import { BulkActions, type BulkReply } from '~/components/task-table/bulk-actions';
 import { TaskFilters } from '~/components/task-table/filters';
+import { TaskGallery } from '~/components/task-table/gallery';
 import { TaskTable } from '~/components/task-table/table';
 import { ViewsBar } from '~/components/task-table/views-bar';
 import { Alert, cx, EmptyState } from '~/components/ui';
@@ -17,8 +19,12 @@ import {
   readTaskView,
   writeCursor,
   writeTaskView,
+  type TaskDisplay,
+  type TaskFilter,
   type TaskView,
 } from '~/domain/task-filters';
+import { pictureFields } from '~/domain/task-picture';
+import { mainField } from '~/domain/task-schema';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { badRequest, forbidden, notFound } from '~/lib/http';
@@ -46,6 +52,8 @@ import {
   taskRows,
   taskWhere,
 } from '~/models/task-query.server';
+import { taskPictures } from '~/models/task-pictures.server';
+import { taskBoard } from '~/models/task-stage.server';
 import {
   createTaskView,
   deleteTaskView,
@@ -57,6 +65,10 @@ import {
 import type { Route } from './+types/project-tasks';
 
 const PAGE_SIZE = 50;
+/** Every card loads a whole picture: fewer than rows, in full lines of two, three and four. */
+const GALLERY_PAGE_SIZE = 24;
+/** Tasks on top of each column of the board. */
+const BOARD_TASKS = 5;
 
 export function meta({ matches }: Route.MetaArgs) {
   return projectTitle(matches, 'Tasks');
@@ -66,7 +78,7 @@ export function meta({ matches }: Route.MetaArgs) {
  * Who may open it: whoever may open the tasks one by one (managers and
  * reviewers), and the rows say no more than the task page tells the same
  * people. That a task is gold is among it; the expected answer and the scores
- * are not.
+ * are not. Table, board and gallery show the same tasks by the same filters.
  */
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
@@ -74,33 +86,69 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const role = current.membership.role;
   const manages = can(role, 'manageProjects');
   const query = new URL(request.url).searchParams;
-  const view = readTaskView(query);
-  const { filter, sort, columns } = view;
+  const schema = projectSchema(project);
+  const pictures = pictureFields(schema);
+  const displays: TaskDisplay[] = pictures.length
+    ? ['table', 'board', 'gallery']
+    : ['table', 'board'];
+  const asked = readTaskView(query);
+  // a link or a saved view from before the schema lost its picture
+  const view = displays.includes(asked.show) ? asked : { ...asked, show: displays[0] };
+  const { show, filter, sort, columns } = view;
   const before = readCursor(sort, query.get('before'));
   const after = before ? null : readCursor(sort, query.get('after'));
   const now = new Date();
   const where = taskWhere(project, filter, now);
 
-  const [page, count, known, batches, annotators, views] = await Promise.all([
-    taskPage(where, sort, { before, after }, PAGE_SIZE),
-    countTasks(where),
+  // the board has no pages, and counts its columns itself
+  const list = show === 'board' ? null : { before, after };
+  const pageSize = show === 'gallery' ? GALLERY_PAGE_SIZE : PAGE_SIZE;
+  const [page, counted, stages, known, batches, annotators, views] = await Promise.all([
+    list ? taskPage(where, sort, list, pageSize) : { ids: [], next: null, previous: null },
+    list ? countTasks(where) : null,
+    list ? null : taskBoard(project, where, BOARD_TASKS, now),
     taskFields(project),
     listTaskBatches(project.id),
     listTaskAnnotators(project.id),
     listTaskViews(project, current),
   ]);
   const shown = columns.filter((c) => c.startsWith('data.')).map((c) => c.slice(5));
-  const schema = projectSchema(project);
+  const onBoard = stages?.columns.flatMap((c) => c.first.map((task) => task.id)) ?? [];
+  const [rows, cards, shownPictures] = await Promise.all([
+    taskRows(project, page.ids, shown, now),
+    taskRows(project, onBoard, [], now),
+    show === 'gallery' ? taskPictures(project, page.ids) : null,
+  ]);
+  const cardOf = new Map(cards.map((row) => [row.id, row]));
+  const board: BoardData | null = stages && {
+    columns: stages.columns.map(({ stage, count, first }) => ({
+      stage,
+      count,
+      first: first.flatMap(({ id, since }) => {
+        const row = cardOf.get(id);
+        return row ? [{ row, since }] : [];
+      }),
+    })),
+    unstaged: stages.unstaged,
+  };
   return {
     projectId: project.id,
     view,
     views,
     viewId: views.find((v) => v.id === query.get('view'))?.id ?? null,
-    rows: await taskRows(project, page.ids, shown, now),
-    count,
+    displays,
+    rows,
+    board,
+    gallery: shownPictures && {
+      pictures: shownPictures,
+      // the main field of an image kind is the address of its picture
+      captions: !pictures.includes(mainField(schema)),
+    },
+    now,
+    count: counted ?? { count: stages?.count ?? 0, more: false },
     next: page.next ? writeCursor(sort, page.next) : null,
     previous: page.previous ? writeCursor(sort, page.previous) : null,
-    first: !before && !after,
+    first: list === null || (!before && !after),
     // fields the address names are listed too, so applying the form keeps them
     fields: [...new Set([...known, ...shown, ...filter.fields.map((f) => f.field)])],
     batches,
@@ -251,10 +299,18 @@ export async function action({ request, params }: Route.ActionArgs) {
   }
 }
 
+/** The kinds of tasks without a stage, as far as the filter wants them. */
+function neverDone(purpose: TaskFilter['purpose']): TaskFilter['purpose'] {
+  const without = purpose.filter((p) => p !== 'regular');
+  return without.length ? without : ['gold', 'retired', 'qualification'];
+}
+
 export default function ProjectTasks({ loaderData, actionData }: Route.ComponentProps) {
   const { projectId, view, viewId, rows, count, next, previous, first, manages } = loaderData;
   const filters = filterParams(view.filter).toString();
+  const { board, gallery } = loaderData;
   const selectable = loaderData.actions.move !== null || loaderData.actions.export !== null;
+  const nothing = board ? count.count === 0 : rows.length === 0;
 
   // Picked tasks stay picked from page to page, and are let go when the
   // filter changes: nobody should act on rows they no longer see listed.
@@ -268,6 +324,17 @@ export default function ProjectTasks({ loaderData, actionData }: Route.Component
     setEverything(false);
     setDone(null);
   }
+  const selection = selectable
+    ? {
+        picked,
+        everything,
+        max: MAX_PICKED,
+        onChange: (ids: ReadonlySet<string>) => {
+          setDone(null);
+          setPicked(ids);
+        },
+      }
+    : null;
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (done) doneRef.current?.focus();
@@ -306,6 +373,7 @@ export default function ProjectTasks({ loaderData, actionData }: Route.Component
         annotators={loaderData.annotators}
         labels={loaderData.labels}
         fields={loaderData.fields}
+        displays={loaderData.displays}
         href={href}
       />
       {done && (
@@ -349,14 +417,32 @@ export default function ProjectTasks({ loaderData, actionData }: Route.Component
           />
         )}
       </div>
-      {rows.length === 0 ? (
+      {board && board.unstaged > 0 && (
+        <p className="mb-3 text-sm text-slate-600">
+          {`${board.unstaged.toLocaleString('en-US')} gold task${board.unstaged === 1 ? '' : 's'} or test question${board.unstaged === 1 ? ' is' : 's are'} not on the board, since they are never done. `}
+          <Link
+            to={href({
+              show: 'table',
+              filter: { ...view.filter, purpose: neverDone(view.filter.purpose) },
+            })}
+            className="text-indigo-700 hover:underline"
+          >
+            See them in the table
+          </Link>
+        </p>
+      )}
+      {nothing ? (
         <EmptyState
           title={
             !first
               ? 'Nothing left on this page'
               : isFiltered(view.filter)
-                ? 'No tasks match these filters'
-                : 'No tasks yet'
+                ? board?.unstaged
+                  ? 'Nothing for the board'
+                  : 'No tasks match these filters'
+                : board?.unstaged
+                  ? 'Nothing for the board yet'
+                  : 'No tasks yet'
           }
           action={
             !first ? (
@@ -366,10 +452,28 @@ export default function ProjectTasks({ loaderData, actionData }: Route.Component
             ) : undefined
           }
         >
-          {first && !isFiltered(view.filter) && manages
+          {first && !isFiltered(view.filter) && manages && !board?.unstaged
             ? 'Import a file under Batches, and its rows appear here.'
             : null}
         </EmptyState>
+      ) : board ? (
+        <TaskBoard
+          projectId={projectId}
+          board={board}
+          now={loaderData.now}
+          stageHref={(stage) =>
+            href({ show: 'table', filter: { ...view.filter, stages: [stage] } })
+          }
+        />
+      ) : gallery ? (
+        <TaskGallery
+          projectId={projectId}
+          rows={rows}
+          pictures={gallery.pictures}
+          captions={gallery.captions}
+          labels={loaderData.labels}
+          selection={selection}
+        />
       ) : (
         <TaskTable
           projectId={projectId}
@@ -377,19 +481,7 @@ export default function ProjectTasks({ loaderData, actionData }: Route.Component
           columns={view.columns}
           sort={view.sort}
           sortHref={(sort) => href({ sort })}
-          selection={
-            selectable
-              ? {
-                  picked,
-                  everything,
-                  max: MAX_PICKED,
-                  onChange: (ids) => {
-                    setDone(null);
-                    setPicked(ids);
-                  },
-                }
-              : null
-          }
+          selection={selection}
         />
       )}
       {(previous || next || !first) && (

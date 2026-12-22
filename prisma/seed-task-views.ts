@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 
-/** Two saved views of the task table, shared by the project manager. */
+/** Saved views of the tasks, one of them a board, shared by the project manager. */
 export async function seedTaskViews(prisma: PrismaClient, projectId: string, ownerId: string) {
   await prisma.taskView.createMany({
     data: [
@@ -14,6 +14,7 @@ export async function seedTaskViews(prisma: PrismaClient, projectId: string, own
         query:
           'review=PENDING&sort=changed&col=task&col=answers&col=review&col=annotators&col=changed',
       },
+      { name: 'Where work waits', query: 'show=board' },
     ].map((view) => ({ ...view, projectId, ownerId, shared: true })),
   });
 }

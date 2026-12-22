@@ -111,7 +111,8 @@ export function ViewsBar({
       </div>
       {changed && (
         <p className="mt-1 text-xs text-slate-500" role="status">
-          The filters, columns or order differ from what “{active.name}” keeps.
+          The filters, the columns, the order or the way of showing differ from what “{active.name}”
+          keeps.
         </p>
       )}
       {form === 'new' && (
