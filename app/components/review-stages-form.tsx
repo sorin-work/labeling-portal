@@ -71,7 +71,10 @@ function Editor({
   useEffect(() => {
     if (focus === null) return;
     if (focus === 'add') addButton.current?.focus();
-    else list.current?.querySelector<HTMLElement>(`[data-stage="${focus}"] input`)?.focus();
+    else
+      list.current
+        ?.querySelector<HTMLElement>(`[data-stage="${focus}"] input:not([type="hidden"])`)
+        ?.focus();
     setFocus(null);
   }, [focus]);
   useEffect(() => {
@@ -116,9 +119,9 @@ function Editor({
             Review stages
           </legend>
           <p className="text-sm text-slate-600">
-            Work can go through up to {MAX_REVIEW_STAGES} reviews in order. It is accepted, and
-            paid, when it leaves the last one. Nobody reviews the same work in two stages. A stage
-            of a share looks at that part of what reaches it, and the rest goes on without it.
+            Work can go through up to {MAX_REVIEW_STAGES} reviews in order. It is accepted, and can
+            be paid, when it leaves the last one. Nobody reviews the same work in two stages. A
+            stage of a share looks at that part of what reaches it, and the rest goes on without it.
           </p>
           {!reviewRequired && (
             <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
