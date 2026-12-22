@@ -1299,7 +1299,7 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`llm-suggest`, `webhook`, `automation`, `automation-time`, and `forecast`,
+`llm-suggest`, `task-hashes`, `webhook`, `automation`, `automation-time`, and `forecast`,
 `webhook-cleanup` and `automation-day`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
@@ -1562,6 +1562,50 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
 - **Touch and pen** use the same pointer events. A picture that can be edited
   or is zoomed sets `touch-action: none`, so a finger draws and moves instead
   of scrolling the page. There is no pinch zoom.
+
+## Duplicates on import
+
+`Task.contentHash` is a hash of what a task shows. `contentHasher` in
+`app/domain/content-hash.ts` makes it, with a `switch` over the kinds that
+says which fields count and how each is read (as words, code, an address or
+turns). `createBatch` hashes the rows before it opens its transaction, looks
+the hashes up in the index on project and hash, and then writes, leaves out or
+stops (`app/domain/duplicates.ts` has the counting).
+
+- **One import at a time.** `createBatch` first takes an advisory lock for the
+  project (`lockImports`), so the second of two imports finds the rows of the
+  first. It is not the project's row: claims, submissions and a settings save
+  do not wait for an import longer than before. It comes before every other
+  lock of the transaction and nothing else takes it. Its other effect is that
+  two imports at once no longer give out the same positions. The transaction
+  may take a minute, since it can have to wait for its turn.
+- **A hash says how it was made.** It is `<how>:<what>`, and the first part
+  stands for the fields, how they are read, and `VERSION`. An edit of the
+  schema that shows other fields gives another first part. The stored hashes
+  are then neither right nor wrong but recognisably old: they match nothing,
+  and nothing has to be emptied in the transaction of the settings save.
+  Moving a field of a form, or new labels, leave it as it is. Raise `VERSION`
+  when the evening out changes; every hash is then made again.
+- **What is missing** is every regular task whose hash is empty or starts
+  differently. The column compares by bytes (`COLLATE "C"`, which Prisma's
+  schema cannot say, so it is only in the migration), and that makes it three
+  ranges of the index: asking costs a few milliseconds however large the
+  project is.
+- **The job** `task-hashes` fills them in, 200 tasks to a transaction, with the
+  task rows locked by id like everywhere else. After five seconds it puts
+  itself back (`JobLater`), so other jobs get their turn. The migration adds
+  one job that adds a job per project, `updateProject` adds one when the shown
+  fields change, and the import page and `importFile` add one when they notice
+  that something is missing and no job is there. Its key has the first part of
+  the hash in it, and a job whose schema is no longer the project's stops.
+- **Gold tasks and test questions have no hash** and every query leaves them
+  out as well. A gold copy repeats its task on purpose. The counts, the
+  examples and "how many can be compared" are about regular tasks only, so
+  they do not say that there is gold.
+- **The question** on the import page is the same form sent once more: the
+  first time without a `duplicates` field, which is read as `stop`. The file
+  stays in the browser. The decision is made against what is there when the
+  answer arrives, not against what the question said.
 
 ## The task table
 
@@ -2599,7 +2643,8 @@ Everything kind-specific goes through a `switch (schema.kind)`, so TypeScript
 points at every place that needs a new branch once the kind is added to the
 schema union:
 
-1. `app/domain/task-schema.ts`: the zod schema, `requiredFields`, a template.
+1. `app/domain/task-schema.ts`: the zod schema, `requiredFields`, a template,
+   and in `content-hash.ts` which fields make two tasks the same.
 2. `app/domain/answers.ts`: the answer type and its validator, and
    `app/domain/drafts.ts`: how an unfinished answer is read back.
 3. `app/domain/consensus.ts`, `gold.ts`, `agreement.ts`: how answers merge,
