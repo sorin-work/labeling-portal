@@ -47,6 +47,12 @@ type NewData = Awaited<ReturnType<typeof newLoader>>;
 type VersionData = Awaited<ReturnType<typeof versionLoader>>;
 type CompareData = Awaited<ReturnType<typeof compareLoader>>;
 
+/**
+ * Runs what was just added. A job is due from the moment it was added, and the
+ * clock of a virtual machine can be set back a few seconds right after.
+ */
+const runJobs = () => runDueJobs(new Date(Date.now() + 60_000));
+
 /** A project whose tasks are finished as soon as one person answers them. */
 async function world(schema: object = SCHEMA_TEMPLATES.text_classification, overlap = 1) {
   const org = await createOrg();
@@ -78,7 +84,11 @@ async function world(schema: object = SCHEMA_TEMPLATES.text_classification, over
     const result = await post(form);
     expect(statusOf(result)).toBe(302);
     const number = Number(locationOf(result)!.split('/').at(-1));
-    await runDueJobs();
+    await runJobs();
+    // with what the job says, or a test fails much later for no visible reason
+    const { id, state } = await version(number);
+    const job = await prisma.job.findFirst({ where: { key: `dataset-version:${id}` } });
+    expect({ state, error: job?.lastError ?? null }).toEqual({ state: 'READY', error: null });
     return number;
   };
   const version = (number: number) =>
@@ -363,11 +373,11 @@ describe('making a version', () => {
     expect((await w.download(1)).status).toBe(409);
 
     // the job of the first form is still there; it finds nothing to do
-    await runDueJobs();
+    await runJobs();
     expect((await w.version(1)).state).toBe('FAILED');
     expect(statusOf(await w.act(1, { intent: 'retry' }))).toBe(302);
     expect(statusOf(await w.act(1, { intent: 'retry' }))).toBe(409);
-    await runDueJobs();
+    await runJobs();
     expect(await w.version(1)).toMatchObject({ state: 'READY', total: 3, done: 3 });
     expect(await prisma.datasetItem.count()).toBe(3);
   });
@@ -564,7 +574,7 @@ describe('a version afterwards', () => {
     const gone = (await w.page(1)) as Response;
     expect(gone.status).toBe(410);
     expect(await gone.text()).toMatch(/^Version 1 was deleted by Pia on 20/);
-    await runDueJobs();
+    await runJobs();
     expect(await prisma.datasetItem.count()).toBe(0);
     expect(await prisma.datasetResult.count()).toBe(0);
     expect(await prisma.datasetAnswer.count()).toBe(0);
@@ -606,7 +616,7 @@ describe('a version afterwards', () => {
     await prisma.task.updateMany({ data: { status: 'COMPLETE', consensus: label('positive') } });
     await w.post();
     expect(statusOf(await w.act(1, { intent: 'delete' }))).toBe(302);
-    await runDueJobs();
+    await runJobs();
     expect((await w.version(1)).state).toBe('MAKING');
     expect(await prisma.datasetItem.count()).toBe(0);
 
