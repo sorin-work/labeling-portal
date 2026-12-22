@@ -1,8 +1,10 @@
 import { data, Form, Link, useNavigation, useSearchParams } from 'react-router';
 
+import { AuditForClients } from '~/components/client/audit-share';
 import { Pagination } from '~/components/pagination';
 import { QualityAuditResults } from '~/components/quality-audit-results';
 import { Alert, Badge, Button, Card, cx } from '~/components/ui';
+import { shareAuditRefusal } from '~/domain/client-access';
 import { labelsIn, readCategories } from '~/domain/error-categories';
 import { taskPreview } from '~/domain/preview';
 import {
@@ -21,6 +23,9 @@ import { badRequest, notFound } from '~/lib/http';
 import { projectTitle } from '~/lib/meta';
 import { paginate, readPage } from '~/lib/pagination';
 import { can } from '~/lib/permissions';
+import { hasClients } from '~/models/client-access.server';
+import { setAuditForClients } from '~/models/client-view.server';
+import { prisma } from '~/lib/db.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
   asAudited,
@@ -85,6 +90,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     projectId: project.id,
     canManage,
+    // whether clients see the result: for managers of a project that has any
+    clients:
+      canManage && audit.closedAt && ((await hasClients(prisma, project.id)) || audit.clientSeesAt)
+        ? { shown: audit.clientSeesAt !== null, refusal: shareAuditRefusal(audit) }
+        : null,
     audit: {
       id: audit.id,
       name: audit.name,
@@ -164,6 +174,22 @@ export async function action({ request, params }: Route.ActionArgs) {
     }
     if (closed.error === 'not_found') throw notFound('Audit not found');
     return data({ error: CLOSED }, { status: 409 });
+  }
+  if (intent === 'client-show' || intent === 'client-hide') {
+    const show = intent === 'client-show';
+    const done = await setAuditForClients(project, params.auditId, show, me);
+    if (!done.ok && done.error === 'not_found') throw notFound('Audit not found');
+    if (!done.ok) {
+      return data(
+        { error: 'The result of this audit cannot be shown to clients.' },
+        { status: 409 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      here,
+      show ? 'The clients see the result now.' : 'The clients no longer see the result.',
+    );
   }
   if (intent === 'ask' || intent === 'take-off') {
     const userId = String(form.get('userId') ?? '');
@@ -282,6 +308,8 @@ export default function QualityAudit({ loaderData, actionData }: Route.Component
       {results && (
         <QualityAuditResults results={results} population={audit.population} closed={closed} />
       )}
+
+      {loaderData.clients && <AuditForClients {...loaderData.clients} busy={busy} />}
 
       <Items items={items} loaderData={loaderData} base={base} closed={closed} />
 

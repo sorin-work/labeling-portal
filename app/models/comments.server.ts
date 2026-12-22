@@ -40,7 +40,8 @@ import { can, ROLE_LABELS, ROLES } from '~/lib/permissions';
 import { RateLimiter } from '~/lib/rate-limit.server';
 
 import { logActivity } from './activity.server';
-import { notify } from './notifications.server';
+import { CLIENT_TASKS, clientsToTell, hasClients } from './client-access.server';
+import { notify, type NotificationInput } from './notifications.server';
 import { projectSchema, visibleProjectsWhere } from './projects.server';
 
 type Db = typeof prisma | Prisma.TransactionClient;
@@ -60,6 +61,7 @@ function viewerOf(member: {
   orgId: string;
   role: Role;
   onProject: boolean;
+  clientHere: boolean;
 }): Viewer {
   return {
     userId: member.userId,
@@ -67,6 +69,7 @@ function viewerOf(member: {
     manages: can(member.role, 'manageProjects'),
     reviews: can(member.role, 'review'),
     onProject: member.onProject,
+    client: can(member.role, 'followProjects') && member.clientHere,
   };
 }
 
@@ -78,6 +81,7 @@ async function viewerIn(db: Db, current: CurrentUser, projectId: string): Promis
     orgId: current.membership.orgId,
     role: current.membership.role,
     onProject: (await db.projectMember.count({ where: { projectId, userId } })) > 0,
+    clientHere: (await db.projectClient.count({ where: { projectId, userId } })) > 0,
   });
 }
 
@@ -88,6 +92,7 @@ function visibleWhere(viewer: Viewer, project: ThreadProject): Prisma.CommentThr
   return {
     projectId: project.id,
     ...(scope === 'own' ? { assignment: { userId: viewer.userId } } : {}),
+    ...(scope === 'opened' ? { clientSeesAt: { not: null }, task: CLIENT_TASKS } : {}),
   };
 }
 
@@ -98,12 +103,14 @@ type AudienceMember = Person & { role: Role; viewer: Viewer };
  * project's reviewers and managers, and those annotators themselves. It
  * decides the names offered after "@", who a mention reaches and who hears of
  * a reply, each time through `maySeeThread` for the thread in question. No
- * other annotator is ever in it.
+ * other annotator is ever in it, and the clients of the project only for a
+ * thread that is open to them (`toClients`).
  */
 async function audience(
   db: Db,
   project: ThreadProject,
   ownerIds: string[],
+  toClients = false,
 ): Promise<AudienceMember[]> {
   const rows = await db.membership.findMany({
     where: {
@@ -111,6 +118,14 @@ async function audience(
       OR: [
         { role: { in: ROLES.filter((role) => can(role, 'review')) } },
         { userId: { in: ownerIds } },
+        ...(toClients
+          ? [
+              {
+                role: { in: ROLES.filter((role) => can(role, 'followProjects')) },
+                user: { clientOf: { some: { projectId: project.id } } },
+              },
+            ]
+          : []),
       ],
     },
     orderBy: { user: { name: 'asc' } },
@@ -121,6 +136,7 @@ async function audience(
           id: true,
           name: true,
           projects: { where: { projectId: project.id }, select: { id: true } },
+          clientOf: { where: { projectId: project.id }, select: { id: true } },
         },
       },
     },
@@ -134,12 +150,17 @@ async function audience(
       orgId: project.orgId,
       role,
       onProject: user.projects.length > 0,
+      clientHere: user.clientOf.length > 0,
     }),
   }));
 }
 
 const whoSee = (people: AudienceMember[], project: ThreadProject, thread: ThreadPlace) =>
   people.filter((p) => maySeeThread(p.viewer, project, thread));
+
+/** The names a comment can use after an "@": of colleagues, never of a client. */
+const whoToName = (people: AudienceMember[], project: ThreadProject, thread: ThreadPlace) =>
+  whoSee(people, project, thread).filter((p) => !p.viewer.client);
 
 /**
  * The task, the task it was copied from and that task's other copies: one
@@ -166,10 +187,11 @@ const threadSelect = {
   anchor: true,
   status: true,
   resolvedAt: true,
+  clientSeesAt: true,
   lastCommentAt: true,
   openedBy: { select: { name: true } },
   resolvedBy: { select: { name: true } },
-  task: { select: { data: true } },
+  task: { select: { data: true, isGold: true, isQualification: true } },
   assignment: {
     select: {
       id: true,
@@ -191,6 +213,7 @@ const threadSelect = {
       authorId: true,
       body: true,
       mentions: true,
+      byClient: true,
       createdAt: true,
       editedAt: true,
       removedAt: true,
@@ -201,9 +224,16 @@ const threadSelect = {
 
 type ThreadRow = Prisma.CommentThreadGetPayload<{ select: typeof threadSelect }>;
 
-const ownerOf = (thread: { assignment: { userId: string } | null }): ThreadPlace => ({
+const ownerOf = (thread: {
+  assignment: { userId: string } | null;
+  clientSeesAt: Date | null;
+}): ThreadPlace => ({
   ownerId: thread.assignment?.userId ?? null,
+  toClients: thread.clientSeesAt !== null,
 });
+
+/** What annotators read for a client: whose labels these are is not theirs to know. */
+const A_CLIENT = 'The client';
 
 /** The answer a thread's anchor is compared with, or null when there is none to show. */
 function answerNow(assignment: ThreadRow['assignment'], own: boolean): Answer | null {
@@ -220,7 +250,7 @@ function answerNow(assignment: ThreadRow['assignment'], own: boolean): Answer | 
  * What a thread points at. One that was opened on a column before the project
  * named it as the one with the models quotes a model: it is on the whole task.
  */
-function shownAnchor(project: Pick<Project, 'modelColumns'>, stored: unknown): Anchor {
+export function shownAnchor(project: Pick<Project, 'modelColumns'>, stored: unknown): Anchor {
   const anchor = readAnchor(stored);
   return anchor.on === 'field' && isModelColumn(savedColumns(project), anchor.field)
     ? { on: 'task' }
@@ -238,6 +268,8 @@ function threadView(
   project: ThreadProject,
   sees: boolean,
   now: Date,
+  /** the project has clients */
+  clients: boolean,
 ) {
   const place = ownerOf(thread);
   const own = place.ownerId === viewer.userId;
@@ -266,9 +298,18 @@ function threadView(
     resolvedAt: thread.resolvedAt?.toISOString() ?? null,
     mayResolve: mayResolve(viewer, project, { ...place, openedById: thread.openedById }),
     full: thread.comments.length >= MAX_COMMENTS_PER_THREAD,
+    /** the clients of the project read it too */
+    ...(place.toClients ? { toClients: true } : {}),
+    // Whether a manager can open it to them. Not said on their own work, where
+    // a button that is missing on some tasks would tell which ones are gold.
+    ...(viewer.manages && !own && clients && !thread.task.isGold && !thread.task.isQualification
+      ? { canOpenToClients: true }
+      : {}),
+    ...(viewer.manages && !own && place.toClients ? { canCloseToClients: true } : {}),
     comments: thread.comments.map((c) => ({
       id: c.id,
-      author: c.author.name,
+      author: c.byClient && own && !viewer.manages ? A_CLIENT : c.author.name,
+      ...(c.byClient ? { byClient: true } : {}),
       mine: c.authorId === viewer.userId,
       byAnnotator: c.authorId === place.ownerId,
       removed: c.removedAt !== null,
@@ -381,6 +422,7 @@ export async function panelView(
     ...subjects.map((s) => s.userId),
     ...threads.flatMap((t) => (t.assignment ? [t.assignment.userId] : [])),
   ]);
+  const clients = await hasClients(prisma, project.id);
   const ownerSees = (ownerId: string | null) =>
     ownerId !== null && whoSee(people, project, { ownerId }).some((p) => p.id === ownerId);
 
@@ -399,7 +441,9 @@ export async function panelView(
             sees: ownerSees(s.userId),
           })),
     ...(own ? {} : { taskId: task.id }),
-    threads: threads.map((t) => threadView(t, viewer, project, ownerSees(ownerOf(t).ownerId), now)),
+    threads: threads.map((t) =>
+      threadView(t, viewer, project, ownerSees(ownerOf(t).ownerId), now, clients),
+    ),
   };
 }
 
@@ -416,7 +460,7 @@ async function viewOf(db: Db, current: CurrentUser, threadId: string, now: Date)
     whoSee(await audience(db, row.project, [place.ownerId]), row.project, place).some(
       (p) => p.id === place.ownerId,
     );
-  return threadView(row, viewer, row.project, sees, now);
+  return threadView(row, viewer, row.project, sees, now, await hasClients(db, row.project.id));
 }
 
 // ---------- writing ----------
@@ -512,14 +556,16 @@ async function visibleThread(db: Db, current: CurrentUser, threadId: string) {
       id: true,
       openedById: true,
       status: true,
+      clientSeesAt: true,
       assignment: { select: { id: true, userId: true } },
-      task: { select: { position: true } },
+      task: { select: { position: true, isGold: true, isQualification: true } },
       project: { select: placeTask.project.select },
     },
   });
   if (!thread) return null;
   const viewer = await viewerIn(db, current, thread.project.id);
   if (!maySeeThread(viewer, thread.project, ownerOf(thread))) return null;
+  if (viewer.client && (thread.task.isGold || thread.task.isQualification)) return null;
   return { ...thread, viewer };
 }
 
@@ -529,6 +575,8 @@ async function visibleThread(db: Db, current: CurrentUser, threadId: string) {
  * thread, each of them once, never the author. The notice says who wrote and
  * where, not what. On their own work people get the reference the work page
  * shows, which they can look for and which says nothing about the task.
+ * Clients hear of every reply in a thread that is open to them, by a notice of
+ * their own that names nobody.
  */
 async function tell(
   tx: Prisma.TransactionClient,
@@ -542,11 +590,19 @@ async function tell(
     mentioned: string[];
     others: { ids: string[]; kind: NotificationKind };
     now: Date;
+    toClients?: boolean;
+    byClient?: boolean;
   },
 ) {
   const { project, owner } = input;
-  const place = { ownerId: owner?.userId ?? null };
+  const place = { ownerId: owner?.userId ?? null, toClients: input.toClients };
   const rows = whoSee(input.people, project, place).flatMap((person) => {
+    if (person.viewer.client) {
+      // an edit concerns nobody but those it names, and clients are not named
+      return input.others.ids.length > 0
+        ? [clientNotice(project, input.threadId, person.id, input.now)]
+        : [];
+    }
     const kind: NotificationKind | null = input.mentioned.includes(person.id)
       ? 'comment.mention'
       : input.others.ids.includes(person.id)
@@ -563,7 +619,7 @@ async function tell(
         link: `/comments/${input.threadId}`,
         detail: {
           projectName: project.name,
-          actorName: input.author.name,
+          actorName: own && input.byClient ? A_CLIENT : input.author.name,
           ...(own ? { ref: assignmentRef(owner.id) } : { position: input.position }),
         },
         createdAt: input.now,
@@ -572,6 +628,21 @@ async function tell(
   });
   await notify(tx, rows, input.author.id);
 }
+
+const clientNotice = (
+  project: ThreadProject,
+  threadId: string,
+  userId: string,
+  createdAt: Date,
+): NotificationInput => ({
+  userId,
+  orgId: project.orgId,
+  projectId: project.id,
+  kind: 'client.comment',
+  link: `/client/projects/${project.id}/questions/${threadId}`,
+  detail: { projectName: project.name },
+  createdAt,
+});
 
 export type NewThread = {
   /** the claim or submission it is about, or the task for one that only reviewers see */
@@ -718,8 +789,17 @@ export async function replyToThread(
         throw new Refused(refuse('full', 'This thread is full. Start a new one.'));
       }
       const place = ownerOf(thread);
-      const people = await audience(tx, thread.project, place.ownerId ? [place.ownerId] : []);
-      const named = findMentions(body.body, whoSee(people, thread.project, place));
+      const people = await audience(
+        tx,
+        thread.project,
+        place.ownerId ? [place.ownerId] : [],
+        place.toClients,
+      );
+      const byClient = thread.viewer.client === true;
+      // whom a client names, or tries to, is nobody they can know of
+      const named = byClient
+        ? { mentions: [], unknown: [] }
+        : findMentions(body.body, whoToName(people, thread.project, place));
       unknown = named.unknown;
       await tx.comment.create({
         data: {
@@ -728,6 +808,7 @@ export async function replyToThread(
           body: body.body,
           mentions: named.mentions satisfies Mention[],
           clientKey: key,
+          byClient,
           createdAt: now,
         },
       });
@@ -752,6 +833,8 @@ export async function replyToThread(
           kind: 'comment.reply',
         },
         now,
+        toClients: place.toClients,
+        byClient,
       });
     });
     if (!done.ok) return done;
@@ -794,7 +877,7 @@ export async function editComment(
     if (refusal) throw new Refused(refuse(refusal));
     const place = ownerOf(thread);
     const people = await audience(tx, thread.project, place.ownerId ? [place.ownerId] : []);
-    const named = findMentions(body.body, whoSee(people, thread.project, place));
+    const named = findMentions(body.body, whoToName(people, thread.project, place));
     unknown = named.unknown;
     if (comment.body === body.body) return;
     const changed = await tx.comment.updateMany({
@@ -828,6 +911,8 @@ export async function setThreadResolved(
 ): Promise<CommentResult> {
   const thread = await visibleThread(prisma, current, threadId);
   if (!thread) return refuse('not_found');
+  // clients read and reply; a reply of theirs opens it again
+  if (thread.viewer.client) return refuse('forbidden');
   const place = { ...ownerOf(thread), openedById: thread.openedById };
   if (resolved && !mayResolve(thread.viewer, thread.project, place)) return refuse('forbidden');
   await prisma.commentThread.updateMany({
@@ -835,6 +920,57 @@ export async function setThreadResolved(
     data: resolved
       ? { status: 'RESOLVED', resolvedById: current.user.id, resolvedAt: now }
       : { status: 'OPEN', resolvedById: null, resolvedAt: null },
+  });
+  return { ok: true, thread: await viewOf(prisma, current, threadId, now), unknown: [] };
+}
+
+/**
+ * A manager opens a thread to the clients of the project, or closes it again.
+ * They read all of it from then on, what was written before too, with
+ * "Annotator 1" for the people in it (`client-threads.server.ts`). Never one
+ * about a gold task, or on the manager's own work, where the refusal would
+ * tell them that it is gold.
+ */
+export async function setThreadForClients(
+  current: CurrentUser,
+  threadId: string,
+  open: boolean,
+  now = new Date(),
+): Promise<CommentResult> {
+  const thread = await visibleThread(prisma, current, threadId);
+  if (!thread) return refuse('not_found');
+  if (!thread.viewer.manages) return refuse('forbidden');
+  if (open) {
+    if (ownerOf(thread).ownerId === thread.viewer.userId) {
+      return refuse('forbidden', 'It is about your own work, so another manager has to open it.');
+    }
+    if (thread.task.isGold || thread.task.isQualification) {
+      return refuse('forbidden', 'A thread about a gold task cannot be opened to clients.');
+    }
+    if (!(await hasClients(prisma, thread.project.id))) {
+      return refuse('forbidden', 'This project has no clients. Add them on the Members tab.');
+    }
+  }
+  await prisma.$transaction(async (tx) => {
+    const changed = await tx.commentThread.updateMany({
+      where: { id: threadId, clientSeesAt: open ? null : { not: null } },
+      data: { clientSeesAt: open ? now : null },
+    });
+    if (changed.count === 0) return;
+    await logActivity(tx, {
+      orgId: thread.project.orgId,
+      projectId: thread.project.id,
+      actorId: current.user.id,
+      action: 'client.thread',
+      detail: { threadId, position: thread.task.position, open },
+      createdAt: now,
+    });
+    if (!open) return;
+    const clients = await clientsToTell(tx, thread.project.id);
+    await notify(
+      tx,
+      clients.map((id) => clientNotice(thread.project, threadId, id, now)),
+    );
   });
   return { ok: true, thread: await viewOf(prisma, current, threadId, now), unknown: [] };
 }
@@ -895,6 +1031,7 @@ const listSelect = {
   status: true,
   anchor: true,
   assignmentId: true,
+  clientSeesAt: true,
   lastCommentAt: true,
   resolvedAt: true,
   resolvedBy: { select: { name: true } },
@@ -913,7 +1050,13 @@ const listSelect = {
   comments: {
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 1,
-    select: { authorId: true, body: true, removedAt: true, author: { select: { name: true } } },
+    select: {
+      authorId: true,
+      body: true,
+      byClient: true,
+      removedAt: true,
+      author: { select: { name: true } },
+    },
   },
 } satisfies Prisma.CommentThreadSelect;
 
@@ -928,9 +1071,15 @@ function listed(row: ListRow, viewer: { userId: string }) {
     anchorText: describeAnchor(shownAnchor(row.project, row.anchor)),
     comments: row._count.comments,
     lastAt: row.lastCommentAt,
+    ...(row.clientSeesAt ? { toClients: true } : {}),
     resolvedBy: row.resolvedBy?.name ?? null,
     last: last && {
-      author: last.authorId === viewer.userId ? 'You' : last.author.name,
+      author:
+        last.authorId === viewer.userId
+          ? 'You'
+          : last.byClient && row.assignment?.userId === viewer.userId
+            ? A_CLIENT
+            : last.author.name,
       text: last.removedAt ? null : cut(last.body, 140),
     },
   };
@@ -978,8 +1127,10 @@ export async function listProjectThreads(
         ref: row.assignmentId ? assignmentRef(row.assignmentId) : null,
         annotator: own ? null : (row.assignment?.user.name ?? null),
         gold: maySeeGold(viewer, row.project, place) && row.task.isGold,
-        // the annotator said something last, so an answer is due
-        waiting: place.ownerId !== null && row.comments.at(0)?.authorId === place.ownerId,
+        // the annotator or a client said something last, so an answer is due
+        waiting:
+          row.comments.at(0)?.byClient === true ||
+          (place.ownerId !== null && row.comments.at(0)?.authorId === place.ownerId),
       };
     }),
   };

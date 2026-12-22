@@ -8,7 +8,7 @@ import {
   noticesMail,
   type MailChoice,
 } from '~/domain/mail';
-import type { NotificationKind } from '~/domain/notifications';
+import { isForClients, type NotificationKind } from '~/domain/notifications';
 import { prisma } from '~/lib/db.server';
 import { enqueueJob, type JobHandler, type JobRun } from '~/lib/jobs.server';
 import { mailOn, sendMail } from '~/lib/mail.server';
@@ -115,6 +115,8 @@ async function sendNotices(payload: unknown, run: JobRun): Promise<void> {
       notices: rows
         .map((row) => row.notification)
         .filter((n) => n.readAt === null && mailChoiceOf(member.user.mailChoices, n.kind) !== 'off')
+        // a client who had another role before may still have some of that time
+        .filter((n) => member.role !== 'CLIENT' || isForClients(n.kind))
         .map((n) => ({
           kind: n.kind,
           projectName: n.project?.name ?? null,

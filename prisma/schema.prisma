@@ -181,6 +181,8 @@ enum Role {
   PROJECT_MANAGER
   REVIEWER
   ANNOTATOR
+  /// someone the labels are made for: sees the projects they are added to, on pages of their own
+  CLIENT
 }
 
 model Organization {
@@ -261,6 +263,11 @@ model User {
   mailChoices           Json                   @default("{}")
   mailTokens            MailToken[]
   mailNotices           MailNotice[]
+  clientOf              ProjectClient[]
+  clientAliases         ClientAlias[]
+  clientVerdicts        ClientVerdict[]
+  clientMarks           ClientReturn[]         @relation("ClientReturnMarkedBy")
+  clientReturnsSettled  ClientReturn[]         @relation("ClientReturnResolvedBy")
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -369,6 +376,8 @@ model Project {
   /// the columns of a row that say which model wrote each side of a comparison
   /// (domain/model-columns.ts); nobody who judges the work is shown them
   modelColumns             Json?
+  /// the clients of the project may download its finished labels
+  clientsMayExport         Boolean                @default(false)
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
   org                      Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -395,6 +404,10 @@ model Project {
   automationProposals      AutomationProposal[]
   annotatorHolds           AnnotatorHold[]
   webhooks                 Webhook[]
+  clients                  ProjectClient[]
+  clientAliases            ClientAlias[]
+  clientVerdicts           ClientVerdict[]
+  clientReturns            ClientReturn[]
 
   @@index([orgId])
 }
@@ -503,12 +516,18 @@ model Batch {
   /// who gets its tasks: everyone on the project, or only the teams, tags and people below
   audience       BatchAudience @default(EVERYONE)
   audienceTags   String[]     @default([])
+  /// what the client said last, while it stands; emptied when all they sent back was looked at
+  clientDecision ClientDecision?
+  /// goes up with every decision of the client; a decision names the round its page showed
+  clientRound    Int          @default(0)
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
   teams          BatchTeam[]
   people         BatchPerson[]
   suggestionRuns LlmSuggestionRun[]
+  clientVerdicts ClientVerdict[]
+  clientReturns  ClientReturn[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId])
@@ -634,6 +653,8 @@ model Task {
   assignments     Assignment[]
   commentThreads  CommentThread[]
   suggestionResults LlmSuggestionResult[]
+  clientReturns   ClientReturn[]
+  clientChanges   ClientChange[]
 
   @@index([projectId, status, position])
   @@index([projectId, position])
@@ -849,6 +870,8 @@ model CommentThread {
   status        ThreadStatus @default(OPEN)
   resolvedById  String?
   resolvedAt    DateTime?
+  /// set while a manager lets the clients of the project read it and reply; empty: closed to them
+  clientSeesAt  DateTime?
   createdAt     DateTime     @default(now())
   lastCommentAt DateTime     @default(now())
   project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -874,6 +897,8 @@ model Comment {
   mentions    Json          @default("[]")
   /// made by the page for each comment it posts; a repeated post finds the first one
   clientKey   String
+  /// written by a client, whom annotators do not get to know by name
+  byClient    Boolean       @default(false)
   createdAt   DateTime      @default(now())
   editedAt    DateTime?
   /// a manager removed it; the row stays, its text does not
@@ -1403,6 +1428,8 @@ model QualityAudit {
   /// once set, nothing in the audit changes any more
   closedAt      DateTime?
   closedByName  String?
+  /// set while the clients of the project may see the result (never one about a single person)
+  clientSeesAt  DateTime?
   project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
   auditors      QualityAuditor[]
   items         QualityAuditItem[]
@@ -1577,4 +1604,131 @@ model AnnotatorHold {
 
   @@id([projectId, userId])
   @@index([userId])
+}
+
+/// A client on a project. Not a `ProjectMember`: those are the people who
+/// work on it, and no list, count or notice for them ever has a client in it.
+model ProjectClient {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+/// Whether someone is called by their labeling or by their reviewing.
+enum ClientAliasKind {
+  ANNOTATOR
+  REVIEWER
+}
+
+/// What clients read in place of a name: "Annotator 3". Given once per project
+/// and never given to someone else, also when the account is deleted.
+model ClientAlias {
+  id        String          @id @default(cuid())
+  projectId String
+  userId    String?
+  kind      ClientAliasKind
+  number    Int
+  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, kind, number])
+  @@unique([projectId, kind, userId])
+  @@index([userId])
+}
+
+enum ClientDecision {
+  ACCEPTED
+  SENT_BACK
+}
+
+/// One decision of a client on a batch. Never changed.
+model ClientVerdict {
+  id          String         @id @default(cuid())
+  projectId   String
+  batchId     String
+  /// 1 for the first decision on the batch
+  round       Int
+  decision    ClientDecision
+  comment     String         @default("")
+  /// how many tasks it was about: all of an accepted batch, or those sent back
+  tasks       Int
+  decidedById String?
+  createdAt   DateTime       @default(now())
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  batch       Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  decidedBy   User?          @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  returns     ClientReturn[]
+  changes     ClientChange[]
+
+  @@unique([batchId, round])
+  @@index([projectId])
+  @@index([decidedById])
+}
+
+/// What a reviewer did with a task the client sent back.
+enum ClientOutcome {
+  /// the result stands
+  KEPT
+  /// the task has another result now
+  CORRECTED
+}
+
+/// A finished task a client is not happy with. First a mark only clients see;
+/// with the decision that sends it back it goes to the reviewers. It is about
+/// the result of the task and never about a submission: nobody's work, review
+/// status or pay changes with it. A task has one at a time that is not settled
+/// (a partial unique index in the migration).
+model ClientReturn {
+  id           String         @id @default(cuid())
+  projectId    String
+  batchId      String
+  taskId       String
+  /// what is wrong with this one, in the client's words
+  note         String         @default("")
+  markedById   String?
+  createdAt    DateTime       @default(now())
+  /// the decision that sent it back; empty while it is only marked
+  verdictId    String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  outcome      ClientOutcome?
+  /// what the reviewer answers the client
+  reply        String         @default("")
+  /// the result before and after a correction
+  before       Json?
+  after        Json?
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  batch        Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  task         Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  markedBy     User?          @relation("ClientReturnMarkedBy", fields: [markedById], references: [id], onDelete: SetNull)
+  resolvedBy   User?          @relation("ClientReturnResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  verdict      ClientVerdict? @relation(fields: [verdictId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, resolvedAt])
+  @@index([batchId, resolvedAt])
+  @@index([taskId])
+  @@index([verdictId])
+  @@index([markedById])
+  @@index([resolvedById])
+}
+
+/// A result that changed after the client accepted its batch, with what it was
+/// then. Gone again when the result goes back to what was accepted.
+model ClientChange {
+  id        String        @id @default(cuid())
+  verdictId String
+  taskId    String
+  before    Json?
+  changedAt DateTime
+  verdict   ClientVerdict @relation(fields: [verdictId], references: [id], onDelete: Cascade)
+  task      Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([verdictId, taskId])
+  @@index([taskId])
 }

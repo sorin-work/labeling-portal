@@ -7,7 +7,9 @@
  * names offered after "@", and who is told about a comment. A thread on
  * someone's work gives away what they answered, so an annotator only ever
  * sees the threads on their own claims and submissions. A thread that is
- * about no one's work in particular is for reviewers and managers.
+ * about no one's work in particular is for reviewers and managers. Clients are
+ * a third group of readers: they see a thread once a manager has opened it to
+ * them and not before (`ThreadPlace.toClients`).
  */
 import type { Answer, BboxAnswer, Box, NerAnswer, Span } from './answers';
 import { turnName, turnsOf, type Role } from './conversation';
@@ -40,18 +42,24 @@ export type Viewer = {
   reviews: boolean;
   /** is a member of the project the thread is in */
   onProject: boolean;
+  /** is a client of the project the thread is in; nothing above is true for one */
+  client?: boolean;
 };
 
 export type ThreadProject = { orgId: string; status: string };
 
-/** `ownerId` is whose claim or submission the thread is on; null: the task itself. */
-export type ThreadPlace = { ownerId: string | null };
+/**
+ * `ownerId` is whose claim or submission the thread is on; null: the task
+ * itself. `toClients` is whether a manager opened it to clients; left out, it
+ * is closed to them.
+ */
+export type ThreadPlace = { ownerId: string | null; toClients?: boolean };
 
-export type ThreadScope = 'all' | 'own' | 'none';
+export type ThreadScope = 'all' | 'own' | 'opened' | 'none';
 
 /**
  * Which threads of a project someone may see: all of them, those on their own
- * work, or none. Managers see every project of their organisation; everyone
+ * work, those opened to clients, or none. Managers see every project of their organisation; everyone
  * else only projects they are on, while those are active or paused, which is
  * the rule for the project's pages. Having written in a thread does not count
  * for more: a reviewer who became an annotator no longer sees the threads on
@@ -60,14 +68,23 @@ export type ThreadScope = 'all' | 'own' | 'none';
 export function threadScope(viewer: Viewer, project: ThreadProject): ThreadScope {
   if (viewer.orgId !== project.orgId) return 'none';
   if (viewer.manages) return 'all';
-  if (!viewer.onProject) return 'none';
+  if (!viewer.onProject && !viewer.client) return 'none';
   if (project.status !== 'ACTIVE' && project.status !== 'PAUSED') return 'none';
+  if (viewer.client) return 'opened';
   return viewer.reviews ? 'all' : 'own';
 }
 
 export function maySeeThread(viewer: Viewer, project: ThreadProject, thread: ThreadPlace): boolean {
-  const scope = threadScope(viewer, project);
-  return scope === 'all' || (scope === 'own' && thread.ownerId === viewer.userId);
+  switch (threadScope(viewer, project)) {
+    case 'all':
+      return true;
+    case 'own':
+      return thread.ownerId === viewer.userId;
+    case 'opened':
+      return thread.toClients === true;
+    case 'none':
+      return false;
+  }
 }
 
 /**

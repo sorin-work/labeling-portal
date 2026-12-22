@@ -39,6 +39,7 @@ import {
   type AdjudicationChoice,
   type AdjudicationRefusal,
 } from '~/models/adjudication.server';
+import { openReturnOf } from '~/models/client-batches.server';
 import { projectCategories } from '~/models/error-categories.server';
 import {
   applyRescore,
@@ -115,6 +116,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     projectId: project.id,
     schema: projectSchema(project),
     gold,
+    // a client sent it back and nobody has looked at it since
+    clientReturn: can(role, 'review') ? await openReturnOf(project.id, task.id) : null,
     // the batch page is for managers; a reviewer reads only its name
     canOpenBatch: canManage,
     // where a gold copy of this task could go: batches that still have open tasks
@@ -469,6 +472,17 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
           </span>
         }
       />
+      {loaderData.clientReturn && (
+        <Alert tone="info">
+          The client sent the result of this task back.{' '}
+          <Link
+            to={`/projects/${projectId}/client-returns/${loaderData.clientReturn}`}
+            className="font-medium underline"
+          >
+            Look at it again
+          </Link>
+        </Alert>
+      )}
 
       {actionData?.error && <Alert>{actionData.error}</Alert>}
       {adjudication && (

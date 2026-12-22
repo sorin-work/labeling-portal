@@ -8,6 +8,7 @@ import { hashPassword, MIN_PASSWORD_LENGTH } from '~/lib/password.server';
 import { ROLES } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { clientRoleRefusal } from './client-access.server';
 import { mayInvite, queueInvite, TOO_MANY_INVITES } from './mail.server';
 
 export const newPersonSchema = z.object({
@@ -61,6 +62,11 @@ export async function addPerson(
   if (existing?.memberships.length) {
     return { ok: false, error: 'That person is already in this organisation.' };
   }
+  if (existing && input.role === 'CLIENT') {
+    // someone who was in the organisation before and worked here
+    const refused = await clientRoleRefusal(prisma, orgId, existing.id);
+    if (refused) return { ok: false, error: refused };
+  }
   const invited = input.password === undefined;
   if (invited && !(await mayInvite(input.email))) return { ok: false, error: TOO_MANY_INVITES };
   // hashed before the transaction, which should not wait for it
@@ -106,7 +112,24 @@ export async function changeRole(orgId: string, actorId: string, userId: string,
     });
     if (!member) return { ok: false as const, error: 'Person not found.' };
     if (member.role === role) return { ok: true as const };
+    if (role === 'CLIENT') {
+      const refused = await clientRoleRefusal(tx, orgId, userId);
+      if (refused) return { ok: false as const, error: refused };
+    }
     await tx.membership.update({ where: { id: member.id }, data: { role } });
+    // a client is on projects in another way than the people who work on them,
+    // and neither kind of place is kept through a change to the other
+    if (role === 'CLIENT') {
+      await tx.projectMember.deleteMany({ where: { userId, project: { orgId } } });
+      await tx.teamMember.deleteMany({ where: { userId, team: { orgId } } });
+      await tx.batchPerson.deleteMany({ where: { userId, batch: { project: { orgId } } } });
+      await tx.apiToken.updateMany({
+        where: { orgId, userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    } else if (member.role === 'CLIENT') {
+      await tx.projectClient.deleteMany({ where: { userId, project: { orgId } } });
+    }
     await logActivity(tx, {
       orgId,
       actorId,
@@ -195,6 +218,7 @@ export async function removePerson(orgId: string, actorId: string, userId: strin
     });
     if (!member) return { ok: false as const, error: 'Person not found.' };
     await tx.projectMember.deleteMany({ where: { userId, project: { orgId } } });
+    await tx.projectClient.deleteMany({ where: { userId, project: { orgId } } });
     await tx.membership.delete({ where: { id: member.id } });
     // after the membership, whose row anyone adding them to a team or naming
     // them on a batch holds: what they wrote is there by now. Added again

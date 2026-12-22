@@ -111,6 +111,14 @@ export const ACTIVITY_ACTIONS = {
   'webhook.changed': 'Webhook changed',
   'webhook.secret': 'New secret for a webhook',
   'webhook.deleted': 'Webhook deleted',
+  'client.added': 'Client added to a project',
+  'client.removed': 'Client removed from a project',
+  'client.export': 'Downloads by clients allowed or stopped',
+  'client.accepted': 'Batch accepted by the client',
+  'client.sent_back': 'Batch sent back by the client',
+  'client.settled': 'Task from the client settled',
+  'client.thread': 'Comment thread opened or closed to clients',
+  'client.audit': 'Audit result opened or closed to clients',
 } as const;
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTIONS;
@@ -509,7 +517,7 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'auth.locked':
       return 'was locked out of signing in after too many failed attempts';
     case 'export.labels':
-      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
+      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}${d.via === 'client' ? ', as a client' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
     case 'export.model_results':
@@ -584,6 +592,29 @@ export function describeActivity(action: string, detail: unknown): string {
       return `made a new secret for the webhook to ${String(d.host)}`;
     case 'webhook.deleted':
       return `deleted the webhook to ${String(d.host)}`;
+    case 'client.added':
+      return `gave ${who} access as a client`;
+    case 'client.removed':
+      return `took the access as a client from ${who}`;
+    case 'client.export':
+      return d.allowed === true
+        ? 'let the clients download the finished labels'
+        : 'stopped the clients from downloading the labels';
+    case 'client.accepted':
+      return `accepted the batch “${String(d.name)}” as a client (${plural(d.tasks, 'task')})`;
+    case 'client.sent_back':
+      return `sent back ${plural(d.tasks, 'task')} of the batch “${String(d.name)}” as a client`;
+    case 'client.settled': {
+      const which =
+        typeof d.position === 'number' ? `task #${d.position}` : plural(d.tasks, 'task');
+      return d.outcome === 'CORRECTED'
+        ? `corrected the result of ${which}, which the client had sent back`
+        : `kept the result of ${which}, which the client had sent back`;
+    }
+    case 'client.thread':
+      return `${d.open === true ? 'opened' : 'closed'} a comment thread on task #${String(d.position)} to the clients`;
+    case 'client.audit':
+      return `${d.open === true ? 'showed' : 'hid'} the result of the quality audit “${String(d.name)}” ${d.open === true ? 'to' : 'from'} the clients`;
     default:
       return action;
   }

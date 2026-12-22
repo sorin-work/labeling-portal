@@ -11,7 +11,7 @@
  */
 import type { Capability } from '~/lib/permissions';
 
-import type { NotificationKind } from './notifications';
+import { isForClients, type NotificationKind } from './notifications';
 
 // Settings --------------------------------------------------------------------
 
@@ -178,6 +178,32 @@ export const NOTICE_MAIL: Record<NotificationKind, NoticeMail | null> = {
     for: 'manageProjects',
     line: (project) => `A webhook of ${project} was turned off.`,
   },
+  'client.accepted': {
+    usual: 'daily',
+    for: 'manageProjects',
+    line: (project) => `A client accepted a batch of ${project}.`,
+  },
+  'client.sent_back': {
+    usual: 'now',
+    for: 'manageProjects',
+    line: (project) => `A client sent back results of ${project}.`,
+  },
+  // the three below go to clients, the second one to managers as well
+  'client.batch_ready': {
+    usual: 'now',
+    for: 'decideOnBatches',
+    line: (project) => `A batch of ${project} is ready for you to look at.`,
+  },
+  'client.batch_changed': {
+    usual: 'now',
+    for: 'manageProjects',
+    line: (project) => `A result in an accepted batch of ${project} changed.`,
+  },
+  'client.comment': {
+    usual: 'now',
+    for: 'decideOnBatches',
+    line: (project) => `There is something new in a question about ${project}.`,
+  },
 };
 
 /** Null for a kind that is never mailed, and for one this version does not know. */
@@ -196,9 +222,10 @@ export function mailChoiceOf(choices: unknown, kind: string): MailChoice {
   return isMailChoice(own) ? own : mail.usual;
 }
 
-/** The kinds the account page offers someone who may do `may`. */
+/** The kinds the account page offers someone who may do `may`; clients only ever get theirs. */
 export function mailableKinds(may: (capability: Capability) => boolean): NotificationKind[] {
   return (Object.keys(NOTICE_MAIL) as NotificationKind[]).filter((kind) => {
+    if (may('decideOnBatches')) return isForClients(kind);
     const mail = NOTICE_MAIL[kind];
     return mail !== null && (mail.for === null || may(mail.for));
   });

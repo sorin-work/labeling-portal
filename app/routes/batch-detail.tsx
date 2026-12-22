@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { data, Form, Link } from 'react-router';
 
 import { AudienceForm } from '~/components/audience-fields';
+import { ClientSidePanel } from '~/components/client/client-side-panel';
 import { LlmBatchLine } from '~/components/llm-suggest-form';
 import { Pagination } from '~/components/pagination';
 import { Alert, Badge, Button, EmptyState, Input, PageHeader } from '~/components/ui';
@@ -29,6 +30,7 @@ import {
   setBatchPriority,
 } from '~/models/batches.server';
 import { logActivity } from '~/models/activity.server';
+import { clientSideOfBatch } from '~/models/client-batches.server';
 import { openBatches, promoteToGold } from '~/models/gold.server';
 import { wakeJobs } from '~/lib/jobs.server';
 import { batchSuggestState } from '~/models/llm-suggest.server';
@@ -144,6 +146,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     hasRule: project.prelabel !== null,
     model: await batchSuggestState(project.id, batch.id),
     standing: await batchStanding(batch.id),
+    client: await clientSideOfBatch(project.id, batch.id),
     status,
     q,
     page,
@@ -412,6 +415,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
         </div>
       )}
       {loaderData.audience && <AudienceForm {...loaderData.audience} />}
+      {loaderData.client && <ClientSidePanel projectId={projectId} side={loaderData.client} />}
       <div className="mb-3 flex flex-wrap items-center gap-1">
         {filters.map((f) => (
           <Link

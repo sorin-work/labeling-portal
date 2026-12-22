@@ -10,7 +10,7 @@ import { logActivity } from './activity.server';
 import { countExportSelection, countExportTasks, exportTasks } from './export.server';
 import { projectSchema, requireProject } from './projects.server';
 
-function slug(name: string): string {
+export function slug(name: string): string {
   return (
     name
       .toLowerCase()
@@ -20,7 +20,7 @@ function slug(name: string): string {
 }
 
 /** Sends the pieces a writer gives as they come, so nothing is held but the piece in hand. */
-function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStream<Uint8Array> {
+export function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const iterator = chunks[Symbol.asyncIterator]();
   return new ReadableStream({

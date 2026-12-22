@@ -316,6 +316,25 @@ tasks are left out as always. When the selection holds another number of tasks
 than `expect` by the time the file is asked for, nothing is sent and the table
 says so. The audit entry has the number of tasks.
 
+### Files for clients
+
+`GET /client/projects/:id/download?format=&batch=` gives a client of the
+project its finished tasks, when a manager allowed downloads on the members
+page. Every other parameter is ignored. The formats are the same, and `coco`,
+`yolo`, `voc` and `conll` hold exactly what they hold for managers. JSON Lines
+and CSV are written separately, so that a field added to the managers' files
+does not turn up in these by itself:
+
+- `jsonl`: `task_id`, `external_id`, `batch`, `data`, `result`, and `answers`
+  with `annotator` ("Annotator 1", as on the client's pages) and `answer`.
+- `csv`: one row per task with `task_id`, `external_id`, `batch`, a column per
+  part of the result, `result` as JSON and `data`.
+
+`result` is the consensus, or the only accepted answer, and empty when the
+answers have nothing in common. There are no times, scores, review decisions,
+suggestions or versions in either. Rows of the client's file that were turned
+into gold tasks are missing, here and on the pages.
+
 ### JSON Lines
 
 One object per task:

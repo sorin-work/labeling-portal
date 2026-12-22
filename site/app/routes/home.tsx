@@ -97,7 +97,7 @@ const PRIVACY = [
   ],
   [
     'Everyone sees only their part',
-    'Four roles, two-step sign-in, and a record of every change managers and reviewers make.',
+    'Five roles, two-step sign-in, and a record of every change managers and reviewers make.',
   ],
   ['Names stay out of exports', 'Files hold pseudonyms in place of annotators’ addresses.'],
 ];

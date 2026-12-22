@@ -6,6 +6,7 @@ import { requireUser } from '~/lib/auth.server';
 import { KIND_NAMES, STATUS_TONES, titleCase } from '~/lib/format';
 import { can } from '~/lib/permissions';
 import { countAdjudication } from '~/models/adjudication.server';
+import { countOpenReturns } from '~/models/client-batches.server';
 import { countOpenThreads } from '~/models/comments.server';
 import { countOpenDisputes } from '~/models/disputes.server';
 import { requireProject } from '~/models/projects.server';
@@ -31,11 +32,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
           await stageAccess(project.id, current.user.id),
         )
       : await countPendingReviews(project.id);
+  const fromClient = can(role, 'review') ? await countOpenReturns(project.id) : 0;
   const openDisputes = can(role, 'review') ? await countOpenDisputes(project.id) : 0;
   const adjudication = can(role, 'review') ? await countAdjudication(project.id) : 0;
   const openThreads = can(role, 'review') ? await countOpenThreads(current, project) : 0;
   return {
     pendingReviews,
+    ...(fromClient > 0 ? { fromClient } : {}),
     ...(stages ? { reviewStages: stages.map(({ name, waiting }) => ({ name, waiting })) } : {}),
     openDisputes,
     openThreads,
@@ -68,9 +71,13 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
       to: `${base}/review`,
       label: 'Review',
       show: can.review,
-      count: loaderData.pendingReviews,
+      count: loaderData.pendingReviews + (loaderData.fromClient ?? 0),
       // where the work is, stage by stage
-      title: loaderData.reviewStages?.map((s) => `${s.name}: ${s.waiting} waiting`).join(', '),
+      title:
+        [
+          ...(loaderData.reviewStages ?? []).map((s) => `${s.name}: ${s.waiting} waiting`),
+          ...(loaderData.fromClient ? [`From the client: ${loaderData.fromClient}`] : []),
+        ].join(', ') || undefined,
     },
     {
       to: `${base}/disputes`,

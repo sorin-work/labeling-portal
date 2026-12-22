@@ -118,6 +118,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     canUseAsGold: false,
     adjudication: null,
     canEscalate: false,
+    clientReturn: null,
     task: {
       id: 't1',
       externalId: 'row-7',

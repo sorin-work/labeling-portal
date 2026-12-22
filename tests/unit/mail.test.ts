@@ -14,7 +14,11 @@ import {
   parseSmtpUrl,
   readMailHour,
 } from '~/domain/mail';
-import { NOTIFICATION_KINDS, type NotificationKind } from '~/domain/notifications';
+import {
+  CLIENT_NOTIFICATIONS,
+  NOTIFICATION_KINDS,
+  type NotificationKind,
+} from '~/domain/notifications';
 import { can, ROLES } from '~/lib/permissions';
 
 const links = { allLink: 'https://x.test/notifications', choicesLink: 'https://x.test/account' };
@@ -100,8 +104,12 @@ describe('notices by mail', () => {
   });
 
   it('offers each role the kinds it gets, and gold to nobody', () => {
-    for (const role of ROLES) {
+    expect(mailableKinds((capability) => can('CLIENT', capability))).toEqual([
+      ...CLIENT_NOTIFICATIONS,
+    ]);
+    for (const role of ROLES.filter((r) => r !== 'CLIENT')) {
       const kinds = mailableKinds((capability) => can(role, capability));
+      expect(kinds).not.toContain('client.comment');
       expect(kinds).not.toContain('gold.rescored');
       expect(kinds).toContain('comment.reply');
       expect(kinds.includes('review.sent_back')).toBe(can(role, 'annotate'));

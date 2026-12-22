@@ -7,6 +7,7 @@
 import { PrismaClient, type Prisma, type Role, type TaskKind } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+import { seedClients } from './seed-clients';
 import { seedInstructionVersions } from './seed-instructions';
 import { seedLayouts } from './seed-layouts';
 import {
@@ -60,6 +61,7 @@ const PEOPLE: Array<{ email: string; name: string; role: Role }> = [
   { email: 'annotator@example.com', name: 'Ana Lindqvist', role: 'ANNOTATOR' },
   { email: 'annotator2@example.com', name: 'Ben Okafor', role: 'ANNOTATOR' },
   { email: 'annotator3@example.com', name: 'Chen Wei', role: 'ANNOTATOR' },
+  { email: 'client@example.com', name: 'Carla Menezes', role: 'CLIENT' },
 ];
 
 async function main() {
@@ -327,6 +329,12 @@ async function main() {
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
   await seedStages(prisma, org.id, {
+    manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedClients(prisma, org.id, {
+    client: users[PEOPLE.findIndex((p) => p.role === 'CLIENT')].id,
     manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),

@@ -8,6 +8,7 @@ import { numberRanges, type TaskSelection } from '~/domain/task-filters';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
+import { decidedBatches } from './client-batches.server';
 import { audiencesOf } from './audience.server';
 import { queueMoved } from './automation-events.server';
 import { countExportSelection } from './export.server';
@@ -142,6 +143,11 @@ export async function planMove(
   if ((await db.task.count({ where: { batchId: target.id, isQualification: true } })) > 0) {
     return refuse('Tasks cannot be moved into a batch of the qualification test.');
   }
+  // what a client accepted or sent back is the batch as it was then
+  const decided = await decidedBatches(db, project.id);
+  if (decided.has(target.id)) {
+    return refuse(`The client has decided on “${target.name}”, so no tasks can be moved into it.`);
+  }
   const rows = await db.$queryRaw<MoveRow[]>`
     SELECT t.id, t.position, t."batchId", b.name AS "batchName",
            b."pausedAt" IS NOT NULL AS paused,
@@ -164,8 +170,10 @@ export async function planMove(
   const there = rows.filter((r) => r.batchId === target.id);
   const others = rows.filter((r) => r.batchId !== target.id);
   const questions = others.filter((r) => r.isQualification);
-  const waiting = others.filter((r) => !r.isQualification && r.ruleRunning);
-  const free = others.filter((r) => !r.isQualification && !r.ruleRunning);
+  const withClient = others.filter((r) => !r.isQualification && decided.has(r.batchId));
+  const rest = others.filter((r) => !r.isQualification && !decided.has(r.batchId));
+  const waiting = rest.filter((r) => r.ruleRunning);
+  const free = rest.filter((r) => !r.ruleRunning);
   const openMoving = free.filter((r) => r.open);
   const openThere = await db.task.count({
     where: { batchId: target.id, status: 'OPEN', isGold: false, isQualification: false },
@@ -236,6 +244,7 @@ export async function planMove(
       leftOut: leftOut([
         [there.length, `already in “${target.name}”`],
         [questions.length, 'qualification questions, which stay where they are'],
+        [withClient.length, 'in a batch the client has decided on'],
         [
           waiting.length,
           'in a batch whose suggestions are still being made; try again when that is done',
@@ -282,8 +291,12 @@ export async function moveTasks(
           return { ok: false, error: 'changed', plan: before.plan };
         }
         if (before.plan.ids.length === 0) return refuse('There is nothing to move.');
+        // shared, so that no client decides on one of these batches meanwhile
         await tx.$queryRaw`
-          SELECT id FROM "Batch" WHERE id = ${targetId} AND "projectId" = ${project.id} FOR KEY SHARE`;
+          SELECT id FROM "Batch"
+          WHERE "projectId" = ${project.id}
+            AND id = ANY(${[targetId, ...before.plan.from.map((b) => b.id)]}::text[])
+          ORDER BY id FOR SHARE`;
         await tx.$queryRaw`
           SELECT id FROM "Task" WHERE id = ANY(${before.plan.ids}::text[])
           ORDER BY id FOR NO KEY UPDATE`;

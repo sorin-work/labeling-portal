@@ -49,7 +49,7 @@ async function setupView(email: string, secret: string) {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const current = await requireUser(request);
+  const current = await requireUser(request, { clients: true });
   const { user, membership } = current;
   // only the person's own tokens, and nothing in them that could be used
   const [tokens, active, twoStep, org] = await Promise.all([
@@ -118,11 +118,15 @@ const KEY_MISSING =
   'Two-step sign-in needs TOTP_KEY on the server. Ask whoever runs it to set one.';
 
 export async function action({ request }: Route.ActionArgs) {
-  const signedIn = await requireUser(request);
+  const signedIn = await requireUser(request, { clients: true });
   const { user, membership } = signedIn;
   const form = await request.formData();
   const intent = String(form.get('intent') ?? 'password');
   if (intent === 'token-create') {
+    // the API refuses clients, so a token of theirs would open nothing
+    if (membership.role === 'CLIENT') {
+      return data<ActionData>({ tokenError: 'The API is not open to clients.' }, { status: 403 });
+    }
     // a token must not be the way around the organisation's two-step rule
     if (signedIn.mustSetUpTwoStep) {
       return data<ActionData>(
@@ -478,91 +482,93 @@ export default function Account({ loaderData, actionData }: Route.ComponentProps
         </Form>
       </Card>
       {mail && <MailChoices {...mail} email={user.email} message={result?.mailMessage} />}
-      <Card>
-        <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          API tokens
-        </h2>
-        <p className="mb-3 text-sm text-slate-600">
-          A token lets a script use the JSON API as you, with your role. It is shown once, when it
-          is made. Keep it like a password. See <code>docs/api.md</code>.
-        </p>
-        {result?.token && (
-          <Alert tone="success">
-            <div>Your token “{result.token.name}”. Copy it now: it is not shown again.</div>
-            <code className="mt-2 block break-all rounded bg-white px-2 py-1 text-slate-900">
-              {result.token.value}
-            </code>
-          </Alert>
-        )}
-        {result?.tokenError && <Alert>{result.tokenError}</Alert>}
-        <Form method="post" className="space-y-3">
-          <input type="hidden" name="intent" value="token-create" />
-          <Field label="Name" htmlFor="token-name">
-            <Input
-              id="token-name"
-              name="name"
-              maxLength={80}
-              required
-              placeholder="Nightly import"
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="write" />
-            It may write (import batches). Without this the token can only read.
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-slate-600">Expires</span>
-            <select
-              name="expiresInDays"
-              defaultValue="90"
-              className="block rounded-md border-0 py-2 pl-2 pr-8 text-sm ring-1 ring-slate-300"
-            >
-              {lifetimes.map((days) => (
-                <option key={days} value={days}>
-                  after {days} days
-                </option>
-              ))}
-              <option value="0">never</option>
-            </select>
-          </label>
-          <Button type="submit" variant="secondary">
-            Make a token
-          </Button>
-        </Form>
-        {tokens.length > 0 && (
-          <ul className="mt-4 divide-y divide-slate-100 text-sm">
-            {tokens.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span>
-                  <span className="font-medium">{t.name}</span>{' '}
-                  <code className="text-slate-500">{t.prefix}…</code>{' '}
-                  <span className="text-slate-500">
-                    {t.readOnly ? 'read-only' : 'read and write'} · made{' '}
-                    {formatDateTime(t.createdAt)}
-                    {t.lastUsedAt
-                      ? ` · last used ${formatDateTime(t.lastUsedAt)}`
-                      : ' · never used'}
-                    {t.revokedAt
-                      ? ` · revoked ${formatDateTime(t.revokedAt)}`
-                      : t.expiresAt
-                        ? ` · expires ${formatDateTime(t.expiresAt)}`
-                        : ''}
+      {role !== 'CLIENT' && (
+        <Card>
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            API tokens
+          </h2>
+          <p className="mb-3 text-sm text-slate-600">
+            A token lets a script use the JSON API as you, with your role. It is shown once, when it
+            is made. Keep it like a password. See <code>docs/api.md</code>.
+          </p>
+          {result?.token && (
+            <Alert tone="success">
+              <div>Your token “{result.token.name}”. Copy it now: it is not shown again.</div>
+              <code className="mt-2 block break-all rounded bg-white px-2 py-1 text-slate-900">
+                {result.token.value}
+              </code>
+            </Alert>
+          )}
+          {result?.tokenError && <Alert>{result.tokenError}</Alert>}
+          <Form method="post" className="space-y-3">
+            <input type="hidden" name="intent" value="token-create" />
+            <Field label="Name" htmlFor="token-name">
+              <Input
+                id="token-name"
+                name="name"
+                maxLength={80}
+                required
+                placeholder="Nightly import"
+              />
+            </Field>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="write" />
+              It may write (import batches). Without this the token can only read.
+            </label>
+            <label className="block text-sm">
+              <span className="mb-1 block text-slate-600">Expires</span>
+              <select
+                name="expiresInDays"
+                defaultValue="90"
+                className="block rounded-md border-0 py-2 pl-2 pr-8 text-sm ring-1 ring-slate-300"
+              >
+                {lifetimes.map((days) => (
+                  <option key={days} value={days}>
+                    after {days} days
+                  </option>
+                ))}
+                <option value="0">never</option>
+              </select>
+            </label>
+            <Button type="submit" variant="secondary">
+              Make a token
+            </Button>
+          </Form>
+          {tokens.length > 0 && (
+            <ul className="mt-4 divide-y divide-slate-100 text-sm">
+              {tokens.map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>
+                    <span className="font-medium">{t.name}</span>{' '}
+                    <code className="text-slate-500">{t.prefix}…</code>{' '}
+                    <span className="text-slate-500">
+                      {t.readOnly ? 'read-only' : 'read and write'} · made{' '}
+                      {formatDateTime(t.createdAt)}
+                      {t.lastUsedAt
+                        ? ` · last used ${formatDateTime(t.lastUsedAt)}`
+                        : ' · never used'}
+                      {t.revokedAt
+                        ? ` · revoked ${formatDateTime(t.revokedAt)}`
+                        : t.expiresAt
+                          ? ` · expires ${formatDateTime(t.expiresAt)}`
+                          : ''}
+                    </span>
                   </span>
-                </span>
-                {!t.revokedAt && (
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="token-revoke" />
-                    <input type="hidden" name="tokenId" value={t.id} />
-                    <Button type="submit" variant="secondary">
-                      Revoke
-                    </Button>
-                  </Form>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+                  {!t.revokedAt && (
+                    <Form method="post">
+                      <input type="hidden" name="intent" value="token-revoke" />
+                      <input type="hidden" name="tokenId" value={t.id} />
+                      <Button type="submit" variant="secondary">
+                        Revoke
+                      </Button>
+                    </Form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

@@ -734,6 +734,21 @@ describe('notices', () => {
     expect(await prisma.mailNotice.count()).toBe(0);
   });
 
+  it('are only those for clients once somebody is a client', async () => {
+    const s = await setup();
+    await choose(s, all('now'));
+    await prisma.membership.updateMany({ where: { userId: s.user.id }, data: { role: 'CLIENT' } });
+    await tell(s, 'review.sent_back');
+    await tell(s, 'comment.mention');
+    await work();
+    expect(smtp.mails).toEqual([]);
+    await tell(s, 'client.batch_ready', '/client/projects/p1');
+    await work();
+    expect(smtp.mails).toHaveLength(1);
+    expect(smtp.mails[0].text).toContain('ready for you to look at');
+    expect(await prisma.mailNotice.count()).toBe(0);
+  });
+
   it('go to nobody who left, or who never took up the invitation', async () => {
     const s = await setup();
     const admin = await createMember(s.org.id, 'ADMIN');

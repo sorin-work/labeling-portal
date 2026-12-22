@@ -563,16 +563,45 @@ async function busy() {
     data: { isQualification: true, goldAnswer: answer('A') },
   });
 
+  // a finished task that a client looked at and sent back
+  const client = await createMember(s.org.id, 'CLIENT');
+  await prisma.projectClient.create({ data: { projectId: s.project.id, userId: client.id } });
+  const [finished] = await createTasks(s.project.id, [row(FALCON, HERON)]);
+  await submission(s.project.id, finished.id, ann.id, answer('A'));
+  await prisma.task.update({
+    where: { id: finished.id },
+    data: { status: 'COMPLETE', consensus: answer('A') },
+  });
+  await prisma.commentThread.update({
+    where: { id: thread.thread.id },
+    data: { clientSeesAt: new Date() },
+  });
+  const verdict = await prisma.clientVerdict.create({
+    data: {
+      projectId: s.project.id,
+      batchId: finished.batchId,
+      round: 1,
+      decision: 'SENT_BACK',
+      tasks: 1,
+      decidedById: client.id,
+      returns: {
+        create: { projectId: s.project.id, batchId: finished.batchId, taskId: finished.id },
+      },
+    },
+    include: { returns: true },
+  });
+
   const assignments = [claim.assignment, own.assignment, back, second, pending, done];
   const values: Record<string, string[]> = {
     projectId: [s.project.id, test.id],
     assignmentId: assignments.map((a) => a.id),
-    taskId: [claimed, returned, waiting, stuck].map((t) => t.id),
+    taskId: [claimed, returned, waiting, stuck, finished].map((t) => t.id),
     threadId: [thread.thread.id],
     disputeId: [dispute.dispute.id],
     auditId: [audit.id],
     itemId: audit.items.map((i) => i.id),
-    batchId: [claimed.batchId],
+    batchId: [claimed.batchId, finished.batchId],
+    returnId: verdict.returns.map((r) => r.id),
     userId: [ann.id],
     runId: ['none'],
     templateId: ['none'],
@@ -587,6 +616,7 @@ async function busy() {
   const queries = { views: ['', `?${query}&view=${view.id}`], places };
   return {
     ...s,
+    client,
     thread: thread.thread,
     values,
     queries,
@@ -635,9 +665,24 @@ describe('who learns which model wrote what', () => {
         'routes/project-dispute.tsx',
         'routes/quality-audit-item.tsx',
         'routes/task-detail.tsx',
+        'routes/client-return.tsx',
       ]),
     );
   });
+
+  it('is not a client on a page, though it is in the file they download', async () => {
+    const s = await busy();
+    await prisma.project.update({
+      where: { id: s.project.id },
+      data: { clientsMayExport: true },
+    });
+    const answers = await walk(await s.cookie(s.client), s.values, s.queries);
+    const told = new Set(leaks(answers).map((where) => where.split(' at ')[0]));
+    expect([...told]).toEqual(['routes/client-download.ts']);
+    const pages = opened(answers);
+    expect(pages).toContain('routes/client-task.tsx');
+    expect(pages).toContain('routes/client-question.tsx');
+  }, 60_000);
 
   it(
     'is a manager, but not where they judge or label themselves',
@@ -659,6 +704,7 @@ describe('who learns which model wrote what', () => {
         'project-qualification.tsx',
         'comment-threads.ts',
         'comment-thread.tsx',
+        'client-return.tsx',
       ]) {
         expect(told, file).not.toContain(`routes/${file}`);
       }

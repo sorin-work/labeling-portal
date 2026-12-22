@@ -1,6 +1,7 @@
 import type { Role } from '@prisma/client';
 import { data, Form, Link } from 'react-router';
 
+import { ClientsCard } from '~/components/client/clients-card';
 import { MemberTags } from '~/components/member-tags';
 import { Alert, Badge, Button, Card, EmptyState } from '~/components/ui';
 import { parseTags } from '~/domain/audience';
@@ -12,6 +13,12 @@ import { formatRelative } from '~/lib/format';
 import { badRequest } from '~/lib/http';
 import { can, ROLE_LABELS } from '~/lib/permissions';
 import { logActivity } from '~/models/activity.server';
+import {
+  addClient,
+  clientSettings,
+  removeClient,
+  setClientsMayExport,
+} from '~/models/client-access.server';
 import { listHolds } from '~/models/annotator-holds.server';
 import { setMemberTags } from '~/models/audience.server';
 import { confirmations } from '~/models/instructions.server';
@@ -74,6 +81,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     projectId: project.id,
     qualificationRequired: project.qualificationRequired,
+    clients: await clientSettings(project),
     members: members.map((m) => ({
       id: m.id,
       userId: m.userId,
@@ -108,6 +116,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       include: { user: { select: { name: true } } },
     });
     if (!membership) throw badRequest('That person is not in this organisation');
+    if (membership.role === 'CLIENT') throw badRequest('Clients are added under Clients');
     await prisma.$transaction(async (tx) => {
       // logged only when the person was not on the project yet
       const added = await tx.projectMember.createMany({
@@ -123,6 +132,19 @@ export async function action({ request, params }: Route.ActionArgs) {
         detail: { userId, userName: membership.user.name },
       });
     });
+    return { ok: true };
+  }
+  if (intent === 'client-add') {
+    const added = await addClient(project, userId, current.user.id);
+    if (!added.ok) return data({ error: 'That person is no client here.' }, { status: 400 });
+    return { ok: true };
+  }
+  if (intent === 'client-remove') {
+    await removeClient(project, userId, current.user.id);
+    return { ok: true };
+  }
+  if (intent === 'client-export') {
+    await setClientsMayExport(project, form.get('allowed') === 'yes', current.user.id);
     return { ok: true };
   }
   if (intent === 'tags') {
@@ -263,31 +285,34 @@ export default function ProjectMembers({ loaderData, actionData }: Route.Compone
           </ul>
         )}
       </div>
-      <Card className="h-fit">
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          Add people
-        </h2>
-        {candidates.length === 0 ? (
-          <p className="text-sm text-slate-500">Everyone in the organisation is already here.</p>
-        ) : (
-          <Form method="post" className="space-y-3">
-            <select
-              name="userId"
-              className="block w-full rounded-md border-0 px-3 py-2 text-sm ring-1 ring-slate-300"
-              aria-label="Person to add"
-            >
-              {candidates.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({ROLE_LABELS[c.role]})
-                </option>
-              ))}
-            </select>
-            <Button name="intent" value="add" className="w-full">
-              Add to project
-            </Button>
-          </Form>
-        )}
-      </Card>
+      <div className="space-y-6">
+        <Card className="h-fit">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            Add people
+          </h2>
+          {candidates.length === 0 ? (
+            <p className="text-sm text-slate-500">Everyone in the organisation is already here.</p>
+          ) : (
+            <Form method="post" className="space-y-3">
+              <select
+                name="userId"
+                className="block w-full rounded-md border-0 px-3 py-2 text-sm ring-1 ring-slate-300"
+                aria-label="Person to add"
+              >
+                {candidates.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({ROLE_LABELS[c.role]})
+                  </option>
+                ))}
+              </select>
+              <Button name="intent" value="add" className="w-full">
+                Add to project
+              </Button>
+            </Form>
+          )}
+        </Card>
+        <ClientsCard settings={loaderData.clients} />
+      </div>
     </div>
   );
 }
