@@ -3,6 +3,7 @@
 node_modules
 build
 .react-router
+site
 coverage
 test-results
 playwright-report
