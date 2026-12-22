@@ -623,7 +623,9 @@ describe('the daily job', () => {
     expect(JOB_HANDLERS[FORECAST_JOB].daily).toBe(true);
     const now = new Date();
     await addDailyJobs(JOB_HANDLERS, now);
-    expect(await processDueJobs(JOB_HANDLERS, now)).toEqual({ taken: 1, done: 1 });
+    // this one and the other kinds that run once a day
+    const daily = Object.values(JOB_HANDLERS).filter((handler) => handler.daily).length;
+    expect(await processDueJobs(JOB_HANDLERS, now)).toEqual({ taken: daily, done: daily });
     expect(await prisma.notification.findMany({ select: { userId: true, kind: true } })).toEqual([
       { userId: fx.manager.id, kind: 'forecast.due' },
     ]);

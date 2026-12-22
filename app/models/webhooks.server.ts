@@ -210,7 +210,14 @@ export async function deliverMessage(
     });
     return;
   }
-  if (!test && webhook.holdUntil && webhook.holdUntil > at) throw new JobLater(webhook.holdUntil);
+  if (!test && webhook.holdUntil && webhook.holdUntil > at) {
+    // so the page says when, and does not wait for it as if it were going out now
+    await prisma.webhookMessage.updateMany({
+      where: waiting,
+      data: { nextAttemptAt: webhook.holdUntil },
+    });
+    throw new JobLater(webhook.holdUntil);
+  }
 
   const secret = secretOf(webhook);
   const body = JSON.stringify(message.payload);

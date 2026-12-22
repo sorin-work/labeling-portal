@@ -446,6 +446,8 @@ describe('sending webhooks', () => {
     await submitWork(project, people[0].id, yes);
     await runAt(at(1000));
     expect(received).toHaveLength(1);
+    const held = await prisma.webhookMessage.findFirstOrThrow({ where: { attempts: 0 } });
+    expect(held.nextAttemptAt).toEqual(at(30_000));
     respond = (res) => res.writeHead(200).end();
     await runAt(at(30_000));
     expect(received).toHaveLength(3);
