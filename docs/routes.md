@@ -51,8 +51,9 @@ lists who can open each page.
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/comments`                         | Threads on your own work                 | signed in                                    |
 | `/comments/:threadId`               | One thread; where notifications lead     | whoever may see the thread                   |
-| `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
+| `/earnings`                         | Your own pay for a date range            | whoever can be paid here (all four roles)    |
 | `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
+| `/payouts/lines`                    | Bonuses and corrections; make (admin)    | admin, project manager                       |
 | `/people`                           | Members, roles, passwords, sessions      | admin                                        |
 | `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
@@ -159,7 +160,17 @@ nothing. `/projects/:id/activity` shows one project's entries in pages to the
 managers of the project.
 
 `/earnings` takes no person from the request. Whose earnings it shows comes
-from the session, so nobody can open someone else's.
+from the session, so nobody can open someone else's. It needs the
+`viewEarnings` capability and answers 403 without it.
+
+`/payouts/lines` takes POSTs from admins only. `intent=make` takes `userId`,
+`direction` (`add` or `take`), `amount` without a sign, `reason`, an optional
+`projectId` and `day`, and the `requestKey` of the form. The same form again
+makes nothing new, and the same key with other values gets 409.
+`intent=approve`, `decline` and `withdraw` take a `lineId` and answer 409 when
+the line was decided in the meantime. `intent=limit` takes the `limit` over
+which a line needs a second admin; empty is never. `?correct=<lineId>` starts
+the form with the opposite of a line.
 
 `/projects/:id/tasks` keeps all of its state in the address: `show` (`board`
 or `gallery`, else the table), `q`, `batch`, `status`, `stage` (`open`,
@@ -199,7 +210,7 @@ These are resource routes that return files or JSON instead of pages.
 | `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
 | `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
 | `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |
-| `GET /payouts/export?from=&to=`                                          | Payout CSV, one row per person, project, rate                            |
+| `GET /payouts/export?from=&to=`                                          | Pay CSV: a row per person, project, rate; reviews; pay lines             |
 | `GET /payouts/runs/:runId/export`                                        | The CSV of a closed pay run, read from its copied lines                  |
 | `GET /audit/export?person=&action=&project=&from=&to=`                   | Audit CSV with the filters of `/audit`, oldest first (admins)            |
 | `GET /templates/:templateId/export`                                      | A project template as a JSON file, without its rate (managers)           |
