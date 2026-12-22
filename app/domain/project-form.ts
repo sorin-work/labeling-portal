@@ -5,6 +5,7 @@ import { parseAgreementThreshold, parseMaxExtraAnnotators } from './adjudication
 import { DEFAULT_DISPUTE_WINDOW_DAYS } from './disputes';
 import { readOptionalNumber } from './form-fields';
 import { parseDailyTaskLimit } from './daily-limit';
+import { parseReviewRate } from './pay-lines';
 import { parseMoney } from './payouts';
 import { parseGoldEvery, parseQueueOrder } from './queue-order';
 import { readSamplePercent } from './review-sampling';
@@ -36,6 +37,8 @@ export const projectFormSchema = z.object({
 export type ProjectInput = z.infer<typeof projectFormSchema> & {
   schema: TaskSchema;
   rateCents: number;
+  /** null: reviews are not paid; undefined: the form did not say, so it stays as it is */
+  reviewRateCents?: number | null;
   queueOrder: QueueOrder;
   /** about one gold task in every N; null leaves gold where its position puts it */
   goldEvery: number | null;
@@ -82,6 +85,8 @@ export function parseProjectForm(form: FormData): ProjectFormResult {
   if (!schema.ok) errors.schema = schema.errors.join('; ');
   const rateCents = parseMoney(String(form.get('rate') ?? '0'));
   if (rateCents === null) errors.rate = 'Enter the rate as an amount like 0.25 or 18.00';
+  const reviewRate = parseReviewRate(form.get('reviewRate'));
+  if (!reviewRate.ok) errors.reviewRate = reviewRate.error;
   const queueOrder = parseQueueOrder(form.get('queueOrder'));
   if (!queueOrder.ok) errors.queueOrder = queueOrder.error;
   const goldEvery = parseGoldEvery(form.get('goldEvery'));
@@ -99,6 +104,7 @@ export function parseProjectForm(form: FormData): ProjectFormResult {
     !parsed.success ||
     !schema.ok ||
     rateCents === null ||
+    !reviewRate.ok ||
     !queueOrder.ok ||
     !goldEvery.ok ||
     !threshold.ok ||
@@ -114,6 +120,7 @@ export function parseProjectForm(form: FormData): ProjectFormResult {
       ...parsed.data,
       schema: schema.schema,
       rateCents,
+      reviewRateCents: reviewRate.value,
       queueOrder: queueOrder.value,
       goldEvery: goldEvery.value,
       agreementThreshold: threshold.value,

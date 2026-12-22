@@ -16,6 +16,7 @@ import type { PreviewTask } from './builder/preview';
 import { TaskBuilder } from './builder/task-builder';
 import { useTaskBuilder, type TaskBuilderState } from './builder/use-task-builder';
 import { MarkdownBody } from './markdown';
+import { ReviewPayFields } from './review-pay-fields';
 
 import { Alert, Button, Field, Input } from './ui';
 import { WorkLayoutFields } from './work-layout-fields';
@@ -41,6 +42,8 @@ export type ProjectFormDefaults = {
   qualificationPassPercent: number;
   payMode: 'PER_TASK' | 'HOURLY';
   rate: string;
+  /** empty when reviews are not paid */
+  reviewRate: string;
   workLayout: WorkLayout;
   workLayoutLocked: boolean;
 };
@@ -65,6 +68,7 @@ export const EMPTY_PROJECT: ProjectFormDefaults = {
   qualificationPassPercent: 80,
   payMode: 'PER_TASK',
   rate: '0.00',
+  reviewRate: '',
   workLayout: 'STANDARD',
   workLayoutLocked: false,
 };
@@ -382,6 +386,8 @@ function ProjectSettingsFields({
           <Input id="rate" name="rate" inputMode="decimal" defaultValue={defaults.rate} />
         </Field>
       </fieldset>
+
+      <ReviewPayFields rate={defaults.reviewRate} error={errors?.reviewRate} />
 
       <WorkLayoutFields
         layout={defaults.workLayout}

@@ -81,6 +81,7 @@ export const PROJECT_PARTS = {
   qualificationPassPercent: 'setup',
   payMode: 'pay',
   rateCents: 'pay',
+  reviewRateCents: 'pay',
   dueDate: 'own',
   budgetCents: 'own',
   dueNoticeAt: 'own',
@@ -117,6 +118,7 @@ export const PROJECT_PARTS = {
   annotatorHolds: 'own',
   // an address outside, with a secret: decided per project
   webhooks: 'own',
+  reviewPay: 'own',
 } as const satisfies Record<ProjectPart, Fate>;
 
 type PartsWith<F extends Fate> = {
