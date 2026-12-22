@@ -7,6 +7,7 @@ import {
   panelView,
   removeComment,
   replyToThread,
+  setThreadForClients,
   setThreadResolved,
   type CommentError,
   type CommentResult,
@@ -70,7 +71,10 @@ function answer(result: CommentResult, more: object = {}, headers: HeadersInit =
   );
 }
 
-/** POST: `intent` is open, reply, edit, resolve, reopen or remove. */
+/**
+ * POST: `intent` is open, reply, edit, resolve, reopen, open-to-clients,
+ * close-to-clients or remove.
+ */
 export async function action({ request }: Route.ActionArgs) {
   requireSameOrigin(request);
   const current = await requireUser(request);
@@ -111,6 +115,10 @@ export async function action({ request }: Route.ActionArgs) {
       return answer(await setThreadResolved(current, threadId, true));
     case 'reopen':
       return answer(await setThreadResolved(current, threadId, false));
+    case 'open-to-clients':
+      return answer(await setThreadForClients(current, threadId, true));
+    case 'close-to-clients':
+      return answer(await setThreadForClients(current, threadId, false));
     case 'remove':
       return answer(await removeComment(current, commentId));
     default:

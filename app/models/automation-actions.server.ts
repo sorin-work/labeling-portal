@@ -13,7 +13,7 @@ import {
 } from '~/domain/automations';
 import { webhookHost } from '~/domain/webhooks';
 import { publicUrl } from '~/lib/env.server';
-import { can } from '~/lib/permissions';
+import { can, ROLES } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
 import { HOLD_COLUMN } from './annotator-holds.server';
@@ -57,7 +57,7 @@ export function actorOf(automation: { name: string }) {
 async function audience(ctx: ActionContext, to: string) {
   const { tx, project } = ctx;
   const members = await tx.membership.findMany({
-    where: { orgId: project.orgId, role: { not: 'ANNOTATOR' } },
+    where: { orgId: project.orgId, role: { in: ROLES.filter((r) => can(r, 'viewQuality')) } },
     select: {
       userId: true,
       role: true,

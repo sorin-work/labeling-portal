@@ -41,6 +41,7 @@ export function ThreadLines({
     lastAt: Date;
     resolvedBy: string | null;
     last?: { author: string; text: string | null };
+    toClients?: boolean;
   };
 }) {
   return (
@@ -55,6 +56,7 @@ export function ThreadLines({
       <p className="mt-0.5 text-xs text-slate-500">
         {thread.comments} comment{thread.comments === 1 ? '' : 's'}, the last on{' '}
         {formatDateTime(thread.lastAt)}
+        {thread.toClients && ' · the client reads it'}
         {thread.status === 'RESOLVED' && ` · resolved by ${thread.resolvedBy ?? 'someone'}`}
       </p>
     </>

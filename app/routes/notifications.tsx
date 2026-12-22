@@ -21,10 +21,11 @@ export function meta() {
  * nothing: a link from another site or a prefetch cannot mark anything read.
  */
 export async function loader({ request }: Route.LoaderArgs) {
-  const { user, membership } = await requireUser(request);
+  const { user, membership } = await requireUser(request, { clients: true });
+  const { role } = membership;
   const page = readPage(new URL(request.url));
-  const list = await listNotifications(user.id, membership.orgId, page);
-  return { page, ...list, upTo: list.upTo?.toISOString() ?? null };
+  const list = await listNotifications(user.id, membership.orgId, page, role);
+  return { client: role === 'CLIENT', page, ...list, upTo: list.upTo?.toISOString() ?? null };
 }
 
 /**
@@ -34,7 +35,7 @@ export async function loader({ request }: Route.LoaderArgs) {
  */
 export async function action({ request }: Route.ActionArgs) {
   requireSameOrigin(request);
-  const { user, membership } = await requireUser(request);
+  const { user, membership } = await requireUser(request, { clients: true });
   const form = await request.formData();
   const upTo = new Date(String(form.get('upTo') ?? ''));
   if (!Number.isNaN(upTo.getTime())) await markRead(user.id, membership.orgId, upTo);
@@ -69,7 +70,9 @@ export default function Notifications({ loaderData }: Route.ComponentProps) {
       />
       {notifications.length === 0 ? (
         <EmptyState title="Nothing yet">
-          Send-backs, corrections, disputes and other news about your work show up here.
+          {loaderData.client
+            ? 'Finished batches and answers to your questions show up here.'
+            : 'Send-backs, corrections, disputes and other news about your work show up here.'}
         </EmptyState>
       ) : (
         <ul className="divide-y divide-slate-100 rounded-lg bg-white text-sm shadow-sm ring-1 ring-slate-200">

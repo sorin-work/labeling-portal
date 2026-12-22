@@ -1,4 +1,4 @@
-import { Form, Link } from 'react-router';
+import { Form, Link, redirect } from 'react-router';
 
 import { Badge, Button, Card, EmptyState, StatCard } from '~/components/ui';
 import { startOfUtcDay } from '~/domain/daily-limit';
@@ -19,7 +19,9 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const current = await requireUser(request);
+  const current = await requireUser(request, { clients: true });
+  // where everyone lands after signing in; clients have a start page of their own
+  if (current.membership.role === 'CLIENT') throw redirect('/client');
   const { user, membership } = current;
   const projects = await listProjects(current);
   const canAnnotate = can(membership.role, 'annotate');

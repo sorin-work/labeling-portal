@@ -2,6 +2,7 @@ import type { Membership, Role, User } from '@prisma/client';
 import { redirect } from 'react-router';
 
 import { prisma } from './db.server';
+import { forbidden } from './http';
 import { verifyPassword } from './password.server';
 import { RateLimiter } from './rate-limit.server';
 import { getSession, sessionVersionOf } from './session.server';
@@ -67,7 +68,18 @@ export async function getCurrentUser(request: Request): Promise<CurrentUser | nu
   };
 }
 
-export async function requireUser(request: Request): Promise<CurrentUser> {
+/**
+ * The signed-in person, or the way to the sign-in page. Clients are turned
+ * away unless the caller lets them in with `clients: true`: a route written
+ * for the people who do the work is closed to them without having to think of
+ * it. Whoever opens a route to clients answers for everything it sends them
+ * (docs/architecture.md, "Access for clients"), and
+ * tests/integration/client-walk.test.ts has to be told.
+ */
+export async function requireUser(
+  request: Request,
+  { clients = false }: { clients?: boolean } = {},
+): Promise<CurrentUser> {
   // closed by default: an API route that forgot `apiRoute` answers 401, not a sign-in page
   if (isApiPath(request)) throw apiError(401, 'The API takes a token, not a session.');
   const current = await getCurrentUser(request);
@@ -79,6 +91,7 @@ export async function requireUser(request: Request): Promise<CurrentUser> {
   if (current.mustSetUpTwoStep && !SETUP_PATHS.includes(new URL(request.url).pathname)) {
     throw redirect('/account?twoStep=required');
   }
+  if (current.membership.role === 'CLIENT' && !clients) throw forbidden();
   return current;
 }
 
@@ -153,6 +166,8 @@ export async function requireApiUser(request: Request, now = new Date()): Promis
       'The organisation requires two-step sign-in for this role. Its owner has to set it up on the account page before the token works again.',
     );
   }
+  // no API for clients: its answers name people and mark gold tasks
+  if (membership.role === 'CLIENT') throw apiError(403, 'The API is not open to clients.');
   const limit = await apiLimiter.hit(token.id, now.getTime());
   if (!limit.allowed) {
     throw apiError(429, 'Too many requests with this token.', {

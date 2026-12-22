@@ -1,6 +1,7 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 
 import {
+  CLIENT_NOTIFICATIONS,
   describeNotification,
   NOTIFICATION_RETENTION_DAYS,
   NOTIFICATIONS_SHOWN,
@@ -50,9 +51,14 @@ export async function managersOf(db: Db, orgId: string): Promise<string[]> {
   return rows.map((r) => r.userId);
 }
 
+/** What someone of this role gets to see of their notifications: all, but for clients. */
+function readable(role?: Role): Prisma.NotificationWhereInput {
+  return role === 'CLIENT' ? { kind: { in: [...CLIENT_NOTIFICATIONS] } } : {};
+}
+
 /** The unread count in the header: one count on `(userId, readAt)`. */
-export function unreadCount(userId: string, orgId: string): Promise<number> {
-  return prisma.notification.count({ where: { userId, readAt: null, orgId } });
+export function unreadCount(userId: string, orgId: string, role: Role): Promise<number> {
+  return prisma.notification.count({ where: { userId, readAt: null, orgId, ...readable(role) } });
 }
 
 /**
@@ -61,8 +67,8 @@ export function unreadCount(userId: string, orgId: string): Promise<number> {
  * unread is ever behind a page of read ones. Reading changes nothing; the
  * page marks them read with a POST (`markRead`).
  */
-export async function listNotifications(userId: string, orgId: string, page = 1) {
-  const where = { userId, orgId };
+export async function listNotifications(userId: string, orgId: string, page = 1, role?: Role) {
+  const where = { userId, orgId, ...readable(role) };
   const [total, unread, rows] = await Promise.all([
     prisma.notification.count({ where }),
     prisma.notification.count({ where: { ...where, readAt: null } }),
