@@ -101,6 +101,11 @@ or fix the work.
   history of who changed it and why), rescore the stored answers against it
   after seeing what that changes, retire a gold task, and turn completed
   tasks into gold. After submitting, annotators see how they did
+- **Quality audits**: a manager draws a random sample of accepted work, by
+  batch, annotator, reviewer or date, and people who had no hand in it say
+  what is right and what is wrong, with a category and a severity. The result
+  is an error rate with its likely range, by annotator, reviewer and
+  category, and a CSV. An audit changes nothing about the work or its pay
 - **Time tracking** of active time per task and a **payouts** report (per task
   or hourly) with CSV download. Each submission keeps the rate its project
   had when it was made, and work counts in the period it became payable

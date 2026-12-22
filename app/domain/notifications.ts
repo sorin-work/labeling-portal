@@ -18,6 +18,7 @@ export const NOTIFICATION_KINDS = {
   'project.instructions': 'Instructions changed',
   'forecast.due': 'Forecast past the due date',
   'forecast.budget': 'Forecast over the budget',
+  'quality_audit.asked': 'Asked to audit',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -66,6 +67,8 @@ export function describeNotification(kind: string, detail: unknown): string {
     // no amounts: someone may read this after losing the role that sees money
     case 'forecast.budget':
       return `The cost of ${project}, with the estimate for what is left, is over its budget.`;
+    case 'quality_audit.asked':
+      return `${who} asked you to work on the quality audit “${String(d.name)}” in ${project}.`;
     default:
       return kind;
   }

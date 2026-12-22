@@ -33,6 +33,9 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `GoldRevision`         | A change to a gold task: who, when, why, the answer before and after |
 | `QueueSecret`          | The key of a project's queue hashes; no page ever gets it            |
 | `QualificationAttempt` | A graded attempt at a project's qualification test                   |
+| `QualityAudit`         | A random sample of accepted work, to measure how much of it is right |
+| `QualityAuditItem`     | One drawn submission: its answer as it stood, and what was found     |
+| `QualityAuditor`       | A reviewer a manager asked to work on a quality audit                |
 | `Activity`             | The audit trail: changes, sign-ins and downloads, never changed      |
 | `LlmCheck`             | A project's language model check: switch, rules, model, share, limit |
 | `LlmCheckResult`       | What came of checking one version of one answer                      |
@@ -521,7 +524,7 @@ time counts on from the saved value.
 ## Keyboard shortcuts
 
 Every shortcut is a row in one key map, `app/domain/hotkeys.ts`: the keys of
-the work page and the review page (`PAGES`), the keys of each labeling
+the work page, the review page and the audit view (`PAGES`), the keys of each labeling
 interface (`INTERFACE_KEYS`) and the label keys (`1` to `9`, `0` for the
 tenth, then letters). The key handlers, the list behind `?` and the hints
 next to buttons are all made from these tables, so they cannot drift apart.
@@ -529,8 +532,11 @@ A new shortcut is added there first; the unit tests fail when a key gets two
 meanings on one page.
 
 - **Modes.** A page key can be limited to a mode: `labeling` or `skipping` on
-  the work page, `viewing`, `approving` or `fixing` on the review page. Each
-  page names the one mode in which the labeling interface gets its keys. That
+  the work page, `viewing`, `approving` or `fixing` on the review page,
+  `auditing` or `looking` in the audit view. Each page names the one mode in
+  which the labeling interface gets its keys, or none: the audit view never
+  edits an answer, so digits add findings there and only zooming is left to
+  the interface. That
   is why `a` is for approving while a reviewer looks at a submission and picks
   response A while they fix it, and why the label keys are off while the skip
   form is open.
@@ -974,6 +980,74 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
   the project for categorical answers (labels, preferences); span and box F1
   for entities and bounding boxes.
 - **Qualification**: a project can require a passed test before claiming work.
+- **Quality audits** measure what came out of all that: see the next section.
+
+## Quality audits
+
+An audit draws a random sample of accepted work and has people who had no
+hand in it say how much of it is right. It measures and changes nothing.
+
+**Two things called audit.** The audit trail (`Activity`, `/audit`, "Audit"
+in the main menu) is the record of who changed what. A quality audit is a
+sample of work. In code, tables, trail actions and the project's tab the
+second one is always "quality audit" (`QualityAudit`, `quality-audits.server.ts`,
+`quality_audit.*`); only its addresses (`/projects/:id/audits`) and the text on
+its own pages say "audit" for short.
+
+- **The pool** (`poolSql` in `app/models/quality-audits.server.ts`) is accepted
+  work on ordinary tasks: `APPROVED`, `FIXED` or `NOT_REQUIRED`. Gold and
+  qualification tasks have a known answer and are scored against it. Work
+  with an open dispute is left out, since someone is about to decide on it.
+  The filters are a batch, the annotator, the reviewer whose standing decision
+  accepted the work, and the days it became payable, in UTC. An item is a
+  submission, not the merged result of a task.
+- **The draw** (`drawSample` in `app/domain/quality-audit.ts`) is a pure
+  function of the pool's ids, sorted, the size and the seed. The server makes
+  the seed; nobody can choose one, or draw again until they like the
+  sample: an audit cannot be redrawn, reopened or removed, and every one made
+  is in the trail with its seed. The size of the pool is stored, since it can
+  change. A unit test pins one draw, so a stored seed keeps its meaning. The
+  pool is not stored, so a draw can only be repeated while the work is as it was.
+- **A copy from the draw.** An item keeps the final answer, the review status
+  and the reviewer as they were, and the audit keeps the project's schema. The
+  draw reads one snapshot (repeatable read), so the copies agree with the pool.
+- **When the work changes afterwards**, by a dispute, a take-back or a
+  revision, the audit stays about the drawn answer and its result stays what it
+  was. The item says what changed (`changesSinceDraw`) and the timeline marks
+  what came after the draw. Being in an audit holds nobody up: it does
+  not block a dispute, a take-back or an edit.
+- **The timeline** (`domain/quality-audit-timeline.ts`) is made from the rows
+  there are: the claim, the submission, reviews and spot checks, disputes, the
+  adjudication, a take-back and the draw. Every answer that is still stored can
+  be looked at. Only the last version of a submission is stored, and the
+  timeline says so where an earlier one is missing.
+- **Who audits.** Admins and project managers, and the reviewers they ask.
+  Nobody audits work they had a hand in (`handsOn`, the one place for the
+  rule): they answered the task or corrected an answer to it, reviewed or
+  spot checked the submission, settled a dispute on it or adjudicated the task.
+  It is read when a page opens and again in the transaction that saves. The
+  results rate the reviewers, so reviewers who were asked see the items and
+  their own findings, not the results or what others found.
+- **When nobody there may take an item**, the page tells the manager how many
+  such items there are and how many each other reviewer could take. They ask
+  someone, or close the audit without those items.
+- **What is recorded** is right or wrong, findings (a category, a severity and
+  a note) and a note on the whole. Wrong needs a finding; right allows minor
+  ones only. The categories are a fixed list per kind in
+  `domain/error-categories.ts`, stored by key.
+- **Two people at once.** Each auditor starts at a place of their own in the
+  list and goes round to the next open item. A save names the revision its
+  form started from and an item that is nobody's or their own: the first one
+  stays, the second is told and still sees what they wrote. Saves and changes to the
+  auditors take the audit's row `FOR SHARE` and check that it is open;
+  closing takes it `FOR NO KEY UPDATE`, so it waits for the saves under way and
+  none gets in after it. That row is the only lock an audit takes.
+  The form that makes an audit has a key that is unique in the project, so a
+  form posted twice makes one audit.
+- **The numbers** are explained in [quality](quality.md#quality-audits).
+- **The trail** has who made and closed an audit, who was asked and who
+  downloaded the CSV. Single findings are not in it: the items hold them, with
+  the auditor and the time.
 
 ## Keeping an eye on things
 
@@ -1220,6 +1294,7 @@ after the settings save has committed and do not hold the project row.
 | A claim released by a manager (`releaseClaim`)  | the annotator                              |
 | Changed instructions (settings save)            | the project's members                      |
 | The forecast passes the due date or the budget  | the organisation's admins and managers     |
+| A reviewer asked to work on a quality audit     | that reviewer                              |
 
 A notification holds what its sentence needs (a task number, an outcome,
 two scores, who acted), never an answer, feedback or a reason. A rescore
@@ -1245,8 +1320,9 @@ turns an entry into the sentence both pages show, and covers every action.
   and the QA score); settled disputes; people added to the organisation, role
   changes, passwords an admin set, people removed, own password changes,
   sessions ended (signing out everywhere, or an admin ending them);
-  sign-ins and lockouts; and the downloads of labels, the quality table and
-  the pay report. Tasks settled in adjudication or sent there by hand are
+  sign-ins and lockouts; quality audits made and closed, and reviewers asked
+  to work on one or taken off it; and the downloads of labels, the quality
+  table, the pay report and the results of a quality audit. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11).
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
@@ -1562,7 +1638,7 @@ saved. The rule lives in the model, so it holds for any form post, not only
 for the settings page. The page gets the same counts from its loader and
 shows what an edit would do while the manager types.
 
-"Stored answers" are the seven places an answer is kept: submissions
+"Stored answers" are the seven places an answer is kept that has to fit the project's schema: submissions
 (`Assignment.answer`), reviewer corrections (`Review.correctedAnswer`), gold
 answers (`Task.goldAnswer`), the expected answers a gold task had before it
 was edited (`GoldRevision.previousAnswer`, which its history still shows),
@@ -1575,7 +1651,9 @@ example "2 stored answers use it (1 submission, 1 gold answer)", so the
 manager knows where to look. An attempt keeps the posted map of answers as it
 came, and only the entries of the project's test questions were validated, so
 only those count. The answer a review keeps for comparing (`Review.answer`) is
-history and does not count.
+history and does not count. The answers copied into a quality audit are not counted
+either: an audit keeps the schema it was drawn with and shows them with that,
+so an audit never stands in the way of an edit.
 
 | Edit                                               | Outcome                                                   |
 | -------------------------------------------------- | --------------------------------------------------------- |

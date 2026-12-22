@@ -7,6 +7,7 @@ import { can } from '~/lib/permissions';
 import { countAdjudication } from '~/models/adjudication.server';
 import { countOpenDisputes } from '~/models/disputes.server';
 import { requireProject } from '~/models/projects.server';
+import { qualityAuditTab } from '~/models/quality-audits.server';
 import { countPendingReviews } from '~/models/reviews.server';
 
 import type { Route } from './+types/project-layout';
@@ -22,6 +23,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     pendingReviews,
     openDisputes,
     adjudication,
+    audits: await qualityAuditTab(current, project.id),
     // the tab is there while the rule is on, or while tasks still wait for it
     lowAgreement: project.agreementThreshold !== null || adjudication > 0,
     project: {
@@ -59,6 +61,12 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
       count: loaderData.adjudication,
     },
     { to: `${base}/quality`, label: 'Quality', show: can.quality },
+    {
+      to: `${base}/audits`,
+      label: 'Quality audits',
+      show: loaderData.audits?.show,
+      count: loaderData.audits?.open,
+    },
     { to: `${base}/batches`, label: 'Batches', show: can.manage },
     { to: `${base}/export`, label: 'Export', show: can.export },
     { to: `${base}/members`, label: 'Members', show: can.manage },

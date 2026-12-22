@@ -96,6 +96,8 @@ describe('the key map', () => {
     ['the review page, looking', { ...at('review', 'viewing'), readOnly: true }],
     ['the review page, about to approve', { ...at('review', 'approving'), readOnly: true }],
     ['the review page, fixing', editing(at('review', 'fixing'))],
+    ['the audit view, writing findings', { ...at('qualityAudit', 'auditing'), readOnly: true }],
+    ['the audit view, only looking', { ...at('qualityAudit', 'looking'), readOnly: true }],
     ['the open cheat sheet', editing(at('work', 'labeling', { dialog: true }))],
   ];
 
@@ -170,9 +172,13 @@ describe('the key map', () => {
     const modes: Record<Page, string[]> = {
       work: ['labeling', 'skipping'],
       review: ['viewing', 'approving', 'fixing'],
+      qualityAudit: ['auditing', 'looking'],
     };
     for (const page of Object.keys(PAGES) as Page[]) {
-      expect(modes[page]).toContain(PAGES[page].labeling);
+      const { labeling } = PAGES[page];
+      // the audit view never edits an answer
+      if (page === 'qualityAudit') expect(labeling).toBeNull();
+      else expect(modes[page]).toContain(labeling);
       for (const binding of PAGES[page].keys) {
         if (binding.when) expect(modes[page]).toContain(binding.when);
       }
@@ -183,6 +189,7 @@ describe('the key map', () => {
     const all = [
       ...pageKeys('work'),
       ...pageKeys('review'),
+      ...pageKeys('qualityAudit'),
       ...Object.values(INTERFACE_KEYS).flat(),
     ];
     const destructive = all.filter((b) => b.destructive);
@@ -204,7 +211,12 @@ describe('keys that commit', () => {
   );
 
   it('always name the one mode they belong to', () => {
-    expect(committing.map((b) => b.action).sort()).toEqual(['approve', 'confirmSkip', 'submit']);
+    expect(committing.map((b) => b.action).sort()).toEqual([
+      'approve',
+      'confirmSkip',
+      'saveAudit',
+      'submit',
+    ]);
     for (const binding of committing) expect(binding.when, binding.action).toBeTruthy();
     // and a key that commits in two modes of a page commits something else in each
     for (const page of pages) {
@@ -288,6 +300,32 @@ describe('page keys', () => {
     expect(pageAction('s', at('review', 'viewing'))).toBe('feedback');
     expect(pageAction('Escape', at('review', 'viewing'))).toBeNull();
     expect(pageAction('Escape', at('review', 'fixing'))).toBe('cancelFix');
+  });
+
+  it('writes findings in the audit view only while they can be written, and never edits the answer', () => {
+    const auditing = at('qualityAudit', 'auditing');
+    const looking = at('qualityAudit', 'looking');
+    expect(pageAction('r', auditing)).toBe('verdictRight');
+    expect(pageAction('w', auditing)).toBe('verdictWrong');
+    expect(pageAction('2', auditing)).toBe('addFinding');
+    expect(pageAction('Mod+Enter', auditing)).toBe('saveAudit');
+    expect(pageAction('Mod+Enter', { ...auditing, typing: true })).toBe('saveAudit');
+    for (const key of ['r', 'w', '2', 'e', 'Mod+Enter']) {
+      expect(pageAction(key, looking), key).toBeNull();
+      if (key !== 'Mod+Enter') expect(pageAction(key, { ...auditing, typing: true })).toBeNull();
+    }
+    for (const context of [auditing, looking]) {
+      expect(pageAction('n', context)).toBe('nextItem');
+      expect(pageAction('p', context)).toBe('previousItem');
+      expect(interfaceKeysOn(context)).toBe(false);
+      expect(interfaceAction(boxes, '1', { ...context, readOnly: true })).toBeNull();
+      expect(interfaceAction(boxes, '+', { ...context, readOnly: true })?.action).toBe('zoomIn');
+    }
+    const [own, zoom] = helpSections('qualityAudit', boxes);
+    expect(own.title).toBe('Audit');
+    expect(zoom.rows.map((r) => r.label)).toContain('Zoom in');
+    expect(zoom.rows.map((r) => r.label)).not.toContain('Undo');
+    expect(helpSections('qualityAudit', classification)).toHaveLength(1);
   });
 
   it('opens the skip form with "s" and closes it with Escape', () => {

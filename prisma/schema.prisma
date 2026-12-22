@@ -89,6 +89,12 @@ enum QueueOrder {
   SHUFFLED
 }
 
+/// What an auditor said about one piece of work in a quality audit.
+enum QualityVerdict {
+  RIGHT
+  WRONG
+}
+
 enum PayMode {
   PER_TASK
   HOURLY
@@ -167,6 +173,9 @@ model User {
   credited              CreditedInterval[]
   apiTokens             ApiToken[]
   notifications         Notification[]
+  qualityAuditsAsked    QualityAuditor[]
+  qualityItemsAudited   QualityAuditItem[]     @relation("QualityAuditedBy")
+  qualityItemsAccepted  QualityAuditItem[]     @relation("QualityAuditReviewer")
 }
 
 model Membership {
@@ -261,6 +270,7 @@ model Project {
   llmResults               LlmCheckResult[]
   llmTrials                LlmTrial[]
   llmUsage                 LlmUsageDay[]
+  qualityAudits            QualityAudit[]
 
   @@index([orgId])
 }
@@ -459,6 +469,7 @@ model Assignment {
   reviews        Review[]
   disputes       Dispute[]
   llmResults     LlmCheckResult[]
+  qualityAuditItems QualityAuditItem[]
   project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   task           Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -806,4 +817,85 @@ model LlmUsageDay {
   project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, day])
+}
+
+/// A quality audit: a random sample of accepted work, measured by people who
+/// had no hand in it. It changes nothing about the work. Not the audit trail,
+/// which is `Activity`.
+model QualityAudit {
+  id            String             @id @default(cuid())
+  projectId     String
+  name          String
+  /// what it was drawn from: batch, annotator, reviewer, dates, with the names as they were
+  scope         Json
+  /// the project's schema at the draw, so the stored answers can always be shown
+  schema        Json
+  /// the draw is a function of this and the pool in id order (domain/quality-audit.ts)
+  seed          String
+  /// how many submissions matched the scope when it was drawn
+  population    Int
+  /// how many items were asked for; the sample is smaller when the pool is
+  requestedSize Int
+  /// from the form that made it: the same form posted again finds this audit
+  requestKey    String
+  createdById   String
+  createdByName String
+  createdAt     DateTime           @default(now())
+  /// once set, nothing in the audit changes any more
+  closedAt      DateTime?
+  closedByName  String?
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  auditors      QualityAuditor[]
+  items         QualityAuditItem[]
+
+  @@unique([projectId, requestKey])
+  @@index([projectId, createdAt])
+}
+
+/// A reviewer a manager asked to work on a quality audit. Managers need no row.
+model QualityAuditor {
+  id        String       @id @default(cuid())
+  auditId   String
+  userId    String
+  createdAt DateTime     @default(now())
+  audit     QualityAudit @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([auditId, userId])
+  @@index([userId])
+}
+
+/// One drawn submission. The first block is a copy from the moment of the
+/// draw and never changes; the second is what the auditor wrote.
+model QualityAuditItem {
+  id           String          @id @default(cuid())
+  auditId      String
+  /// its place in the drawn order, from 1
+  position     Int
+  assignmentId String
+  /// the final answer as it stood: the reviewer's correction, or the annotator's own
+  answer       Json
+  reviewStatus ReviewStatus
+  submittedAt  DateTime?
+  /// whose decision had accepted the work; empty when no reviewer's did
+  reviewerId   String?
+
+  verdict      QualityVerdict?
+  /// a list of { category, severity, note }; categories by key (domain/error-categories.ts)
+  findings     Json            @default("[]")
+  note         String          @default("")
+  auditedById  String?
+  auditedAt    DateTime?
+  /// goes up with every save; a save names the revision it started from
+  revision     Int             @default(0)
+  audit        QualityAudit    @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  assignment   Assignment      @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  reviewer     User?           @relation("QualityAuditReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  auditedBy    User?           @relation("QualityAuditedBy", fields: [auditedById], references: [id], onDelete: SetNull)
+
+  @@unique([auditId, position])
+  @@unique([auditId, assignmentId])
+  @@index([assignmentId])
+  @@index([auditedById])
+  @@index([reviewerId])
 }

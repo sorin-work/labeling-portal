@@ -62,6 +62,11 @@ export const ACTIVITY_ACTIONS = {
   'export.quality': 'Quality table downloaded',
   'export.payouts': 'Pay report downloaded',
   'payrun.closed': 'Pay period closed as paid',
+  'quality_audit.created': 'Quality audit made',
+  'quality_audit.asked': 'Reviewer asked to audit',
+  'quality_audit.unasked': 'Reviewer taken off an audit',
+  'quality_audit.closed': 'Quality audit closed',
+  'export.quality_audit': 'Quality audit downloaded',
 } as const;
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTIONS;
@@ -368,6 +373,20 @@ export function describeActivity(action: string, detail: unknown): string {
         typeof d.totalCents === 'number' ? `$${centsToDecimal(d.totalCents)}` : 'an amount';
       return `closed ${String(d.from)} to ${String(d.to)} as paid: ${total} for ${plural(d.people, 'person', 'people')}`;
     }
+    case 'quality_audit.created':
+      return `made the quality audit “${String(d.name)}”: ${plural(d.items, 'item')} drawn from ${String(d.population)}`;
+    case 'quality_audit.asked':
+      return `asked ${who} to work on the quality audit “${String(d.name)}”`;
+    case 'quality_audit.unasked':
+      return `took ${who} off the quality audit “${String(d.name)}”`;
+    case 'quality_audit.closed':
+      return `closed the quality audit “${String(d.name)}”: ${String(d.wrong)} of ${plural(d.audited, 'audited item')} wrong${
+        typeof d.items === 'number' && typeof d.audited === 'number' && d.items > d.audited
+          ? `, ${d.items - d.audited} not audited`
+          : ''
+      }`;
+    case 'export.quality_audit':
+      return `downloaded the results of the quality audit “${String(d.name)}”${d.open === true ? ' while it was open' : ''}`;
     default:
       return action;
   }
