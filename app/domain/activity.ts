@@ -22,6 +22,7 @@ export const ACTIVITY_ACTIONS = {
   'project.checks': 'Rule checks changed',
   'project.llm_check': 'Language model check changed',
   'project.llm_trial': 'Language model check tried',
+  'project.limits': 'Due date or budget changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -247,6 +248,19 @@ export function describeActivity(action: string, detail: unknown): string {
       return describeCheckChanges(d.changes);
     case 'project.llm_trial':
       return `tried the language model check, which sent ${plural(d.submissions, 'reviewed submission')} to an outside service (${llmModelName(String(d.model))})`;
+    case 'project.limits': {
+      const day = (value: unknown) => (typeof value === 'string' ? value : 'none');
+      const money = (value: unknown) =>
+        typeof value === 'number' ? `$${centsToDecimal(value)}` : 'none';
+      const parts: string[] = [];
+      if (Array.isArray(d.dueDate)) {
+        parts.push(`the due date from ${day(d.dueDate[0])} to ${day(d.dueDate[1])}`);
+      }
+      if (Array.isArray(d.budgetCents)) {
+        parts.push(`the budget from ${money(d.budgetCents[0])} to ${money(d.budgetCents[1])}`);
+      }
+      return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
+    }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':

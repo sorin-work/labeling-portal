@@ -195,6 +195,7 @@ const settings: Data<typeof settingsLoader> = {
     maxExtraAnnotators: 0,
     dailyTaskLimit: null,
   },
+  limits: { dueDate: '2027-01-10', budget: '250.00' },
   usage: {
     tasks: 10,
     answers: { submission: 4 },

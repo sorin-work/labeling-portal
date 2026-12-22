@@ -15,6 +15,7 @@ lists who can open each page.
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
+| `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget | reviewers, managers; the money: managers     |
 | `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
 | `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
 | `/work/:assignmentId`               | Label, skip, release; take the last back | the annotator who claimed it                 |
@@ -59,6 +60,12 @@ form. It answers 409 while the last try runs, without a key, and when nothing
 was reviewed yet. The verdicts themselves are on `/review/:assignmentId` and
 the task page, for reviewers and managers and never on their own work; no page
 or answer an annotator gets mentions them.
+
+The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
+`budget` (an amount), both optional; empty takes the limit away.
+
+`/projects/:id/progress` loads no amount, and not that there is a budget, for
+someone without the `viewPayouts` capability.
 
 `/audit` takes `person`, `action`, `project`, `from`, `to` (days in UTC,
 both included; no dates means all of them) and `page`. Every read names the

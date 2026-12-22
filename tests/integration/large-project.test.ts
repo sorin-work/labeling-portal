@@ -13,6 +13,8 @@ import {
   skipAssignment,
   submitAssignment,
 } from '~/models/queue.server';
+import { projectForecast, projectMoney } from '~/models/forecast.server';
+import { payoutReport } from '~/models/payouts.server';
 import { openDispute, resolveDispute } from '~/models/disputes.server';
 import { recordReview } from '~/models/reviews.server';
 
@@ -295,6 +297,29 @@ describe('a project with 20,000 tasks', () => {
     const positive = usage.names.get('positive');
     const negative = usage.names.get('negative');
     expect((positive?.submission ?? 0) + (negative?.submission ?? 0)).toBe(submissions);
+  });
+
+  it('counts the progress page in the database, and its cost is the pay report', async () => {
+    const findMany = vi.spyOn(prisma.assignment, 'findMany');
+    const base = await projectForecast(fx.project);
+    const money = await projectMoney(fx.project, base);
+    // 36,000 submissions, and none of them is loaded
+    expect(findMany).not.toHaveBeenCalled();
+    findMany.mockRestore();
+
+    const range = { from: '2000-01-01', to: '2100-01-01' };
+    const report = await payoutReport(fx.org.id, range, fx.project.id);
+    expect(money.soFarCents).toBe(report.totalCents);
+    // 400 gold tasks; half of the rest is complete, and two answers each wait
+    // for review on the next 40%, one each on a third of the last 10%
+    expect(base.backlog).toMatchObject({
+      tasks: 19_600,
+      complete: 9_800,
+      pendingReview: 2 * 7_840 + 653,
+    });
+    expect(base.left.toAccept - base.left.toHandIn).toBe(
+      base.backlog.pendingReview + base.backlog.sentBack,
+    );
   });
 
   it('reads the quality page in two statements, not per relation', async () => {

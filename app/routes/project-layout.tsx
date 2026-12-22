@@ -44,6 +44,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
   const base = `/projects/${project.id}`;
   const tabs = [
     { to: base, label: 'Overview', show: true },
+    { to: `${base}/progress`, label: 'Progress', show: can.quality },
     { to: `${base}/review`, label: 'Review', show: can.review, count: loaderData.pendingReviews },
     {
       to: `${base}/disputes`,

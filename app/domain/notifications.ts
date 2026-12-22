@@ -16,6 +16,8 @@ export const NOTIFICATION_KINDS = {
   'gold.rescored': 'Gold score changed',
   'claim.released': 'Claim released',
   'project.instructions': 'Instructions changed',
+  'forecast.due': 'Forecast past the due date',
+  'forecast.budget': 'Forecast over the budget',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -57,6 +59,13 @@ export function describeNotification(kind: string, detail: unknown): string {
       return `${who} released your claim on ${task} in ${project}. Your draft is gone and the task went back to the queue.`;
     case 'project.instructions':
       return `${who} changed the instructions of ${project}.`;
+    case 'forecast.due':
+      return `The forecast for ${project} is past its due date${
+        typeof d.dueDate === 'string' ? ` (${d.dueDate})` : ''
+      }.`;
+    // no amounts: someone may read this after losing the role that sees money
+    case 'forecast.budget':
+      return `The cost of ${project}, with the estimate for what is left, is over its budget.`;
     default:
       return kind;
   }

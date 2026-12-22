@@ -26,6 +26,15 @@ const WORK_SELECT = {
   project: { select: { id: true, name: true } },
 } satisfies Prisma.AssignmentSelect;
 
+/**
+ * What the reports pay for, next to a payable date. A claim a manager
+ * released carries that date only when it was credited time on an hourly
+ * project (`releaseClaim`).
+ */
+const PAYABLE = {
+  status: { in: ['SUBMITTED', 'RELEASED'] },
+} satisfies Prisma.AssignmentWhereInput;
+
 type WorkRow = Prisma.AssignmentGetPayload<{ select: typeof WORK_SELECT }>;
 
 /**
@@ -61,13 +70,7 @@ function toPaidWork(row: WorkRow): PaidWork {
  */
 async function payableWork(db: Db, where: Prisma.AssignmentWhereInput, range: PayoutRange) {
   const rows = await db.assignment.findMany({
-    where: {
-      ...where,
-      // a claim a manager released carries a payable date only when it was
-      // credited time on an hourly project (`releaseClaim`)
-      status: { in: ['SUBMITTED', 'RELEASED'] },
-      payableAt: bounds(range),
-    },
+    where: { ...where, ...PAYABLE, payableAt: bounds(range) },
     select: WORK_SELECT,
   });
   return rows.map(toPaidWork);
@@ -170,5 +173,50 @@ export async function paidSplit(orgId: string, userId: string, range: PayoutRang
       closedAt: run.closedAt,
       ...ownBlocks((byRun.get(run.id) ?? []).map(toPaidWork)),
     })),
+  };
+}
+
+/**
+ * What a project cost so far, over its whole life, and what the work that is
+ * handed in but not accepted yet would add. It is the pay report of the
+ * project for every day there is: the same rows, in the same blocks (person,
+ * pay mode, rate), priced by the same `computePayouts`. The database only adds
+ * up the time and the number of submissions of each block first, so a large
+ * project does not load a row per submission.
+ */
+export async function projectCost(projectId: string, db: Db = prisma) {
+  const blocks = (where: Prisma.AssignmentWhereInput) =>
+    db.assignment.groupBy({
+      by: ['userId', 'payMode', 'rateCents', 'status'],
+      where: { ...where, projectId },
+      _count: { _all: true },
+      _sum: { activeSeconds: true },
+    });
+  const priced = (rows: Awaited<ReturnType<typeof blocks>>) =>
+    computePayouts(
+      rows.map((row) => ({
+        ...toPaidWork({
+          status: row.status,
+          payRunId: null,
+          activeSeconds: row._sum.activeSeconds ?? 0,
+          rateCents: row.rateCents,
+          payMode: row.payMode,
+          // totals only: nobody's name leaves this function
+          user: { id: row.userId, name: '', email: '' },
+          project: { id: projectId, name: '' },
+        }),
+        count: row._count._all,
+      })),
+    ).totalCents;
+  const notPayable = (reviewStatus: ReviewStatus) => blocks({ status: 'SUBMITTED', reviewStatus });
+  const [payable, waiting, sentBack] = await Promise.all([
+    blocks({ ...PAYABLE, payableAt: { not: null } }),
+    notPayable('PENDING'),
+    notPayable('SENT_BACK'),
+  ]);
+  return {
+    soFarCents: priced(payable),
+    waitingCents: priced(waiting),
+    sentBackCents: priced(sentBack),
   };
 }
