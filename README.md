@@ -50,6 +50,14 @@ or fix the work.
   reserves a submission for one reviewer, for 15 minutes and for as long as
   they keep working on it, so two reviewers never work on the same one. The
   reviewer can let go of it sooner, and a manager can release it
+- **A view for reviewing**: the task with the answer, what is known about it
+  beside it (earlier rounds with their feedback, time spent, how the
+  annotator's other work went, the instructions), and a decision bar that
+  stays in sight. Revised work opens with what changed since it was sent
+  back; it can also be compared with the suggestion or with another accepted
+  answer, which stays closed until the reviewer opens it. The queue is a strip
+  on the same page, with filters for annotator, batch and why the work was
+  picked
 - **Review sampling**: review a share of the work instead of all of it. New
   annotators and annotators with low gold accuracy are always reviewed.
   Reviewers can spot check work that was accepted unseen: a score, a verdict
@@ -131,7 +139,7 @@ test. Every demo account uses the password `labeling-demo`:
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |
 | `admin@example.com`      | Admin           | People, payouts, everything below                                                                |
 | `pm@example.com`         | Project manager | Import a batch, quality, payouts, export, settle a dispute                                       |
-| `reviewer@example.com`   | Reviewer        | Review queue of _Product review sentiment_ (a 50% sample)                                        |
+| `reviewer@example.com`   | Reviewer        | Review queue of _Product review sentiment_ (a 50% sample); revised work in every project         |
 | `annotator@example.com`  | Annotator       | Label tasks; take the qualification test for the pairwise project                                |
 | `annotator2@example.com` | Annotator       | Qualified for the pairwise project, has returned work, and Earnings shows a project at two rates |
 | `annotator3@example.com` | Annotator       | Lower gold accuracy, shows up in "needs attention"                                               |

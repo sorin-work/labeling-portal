@@ -310,6 +310,47 @@ background job that clears it.
   form carries the holder the page showed, and the write only goes through
   while that reviewer still holds it, so a hold that changed hands since is
   left alone. The release is in the audit trail (`review.hold_released`).
+- The queue can be filtered by annotator, batch and why the work went to
+  review (`app/domain/review-queue.ts`). The filters live in the address and
+  go along from "Start reviewing" through every decision. With a filter on,
+  `reserveNextReview` only looks at what it leaves, the reviewer's current hold
+  included, and lets go of a hold that the filter leads away from.
+
+## The review view
+
+`/review/:assignmentId` has three parts: the task with the answer, a side
+panel, and a decision bar. The parts are in `app/components/review/`, the
+queries in `app/models/review-view.server.ts`.
+
+- **The decision bar** is `sticky` at the bottom of the window, so at the end
+  of the page it stands below the content and not over it. Everything above
+  it has a scroll margin as high as the bar, so what gets keyboard focus is
+  never under it. It takes at most half of the window. What it holds depends on
+  the state: the decision form for the reviewer who has the submission, the
+  button that reserves it, the spot check, or a line that says why there is
+  nothing to decide.
+- **The side panel** is a plain list of `PanelSection`s in
+  `app/routes/review.tsx`. A feature that knows something about a submission
+  adds one.
+- **Earlier versions.** A resubmission replaces `Assignment.answer`, so every
+  review and spot check keeps the answer it was about in `Review.answer`. The
+  migration filled in what was certain for older reviews: the copy a dispute
+  had kept, and the latest review of work that is not waiting. For the other
+  older rounds the page says that the version was not kept. These copies are
+  history: they do not count as stored answers when a schema is edited, and
+  `diffAnswers` shows a label that the schema no longer has as it was.
+- **Comparing.** `diffAnswers` in `app/domain/answer-diff.ts` compares two
+  answers of one task and returns the differences as entries in words, with
+  the spans, boxes or changed words to mark. Every mark on the text or the
+  image has the number of its entry, and lines differ in style as well as in
+  colour. What is open is the `compare` parameter of the address. Without it
+  the page opens the version that was sent back last, or the suggestion when
+  the annotator started from it and changed it.
+- **Not steering the reviewer.** Another accepted answer is only named. Its
+  content leaves the server when the reviewer opens it, and never for a
+  viewer who labels the same task. The page does not say that a task is gold
+  or what is expected. All it says about gold is the reason of the sample,
+  when work is reviewed because its annotator was flagged.
 
 ## Disputes
 
@@ -1347,7 +1388,8 @@ counts: the review row is kept and shown. The error names the places, for
 example "2 stored answers use it (1 submission, 1 gold answer)", so the
 manager knows where to look. An attempt keeps the posted map of answers as it
 came, and only the entries of the project's test questions were validated, so
-only those count.
+only those count. The answer a review keeps for comparing (`Review.answer`) is
+history and does not count.
 
 | Edit                                               | Outcome                                                   |
 | -------------------------------------------------- | --------------------------------------------------------- |
@@ -1419,9 +1461,11 @@ schema union:
    answers name labels in a new place, `schemaUsage` in
    `app/models/projects.server.ts` has to count them.
 6. `app/components/labeling/`: the interface, wired up in `index.tsx`.
-7. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
+7. `app/domain/answer-diff.ts`: how two answers differ, in words, and what to
+   mark in the task.
+8. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
    keys it needs.
-8. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
+9. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
    (`app/lib/format.ts`), which is keyed by that enum.
 
 TypeScript finds the places above. It does not find these, which compare
