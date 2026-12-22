@@ -178,6 +178,7 @@ describe('more pages have no axe violations', () => {
 });
 
 const settings: Data<typeof settingsLoader> = {
+  version: 'v1',
   errorCategories: {
     list: [
       { key: 'missed', label: 'Something was missed' },

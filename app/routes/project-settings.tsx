@@ -18,6 +18,7 @@ import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
 import { parseProjectLimits } from '~/domain/project-limits';
+import { STATUS_FROM } from '~/domain/project-status';
 import { readStages } from '~/domain/review-stages';
 import { refusalMessage } from '~/domain/schema-diff';
 import { requireUser } from '~/lib/auth.server';
@@ -29,6 +30,7 @@ import { setProjectChecks } from '~/models/checks.server';
 import { projectCategories, setErrorCategories } from '~/models/error-categories.server';
 import { setProjectLimits } from '~/models/forecast.server';
 import { previewTasks } from '~/models/preview-tasks.server';
+import { settingsVersion } from '~/models/project-settings.server';
 import {
   duplicateProject,
   projectSchema,
@@ -44,9 +46,9 @@ import { saveAsTemplate } from '~/models/templates.server';
 import type { Route } from './+types/project-settings';
 
 const STATUS_ACTIONS: Record<string, { to: ProjectStatus; from: ProjectStatus[] }> = {
-  activate: { to: 'ACTIVE', from: ['DRAFT', 'PAUSED', 'ARCHIVED'] },
-  pause: { to: 'PAUSED', from: ['ACTIVE'] },
-  archive: { to: 'ARCHIVED', from: ['DRAFT', 'ACTIVE', 'PAUSED'] },
+  activate: { to: 'ACTIVE', from: STATUS_FROM.ACTIVE },
+  pause: { to: 'PAUSED', from: STATUS_FROM.PAUSED },
+  archive: { to: 'ARCHIVED', from: STATUS_FROM.ARCHIVED },
 };
 
 export function meta({ matches }: Route.MetaArgs) {
@@ -85,6 +87,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       workLayout: project.workLayout,
       workLayoutLocked: project.workLayoutLocked,
     },
+    // which settings the form shows, so that a save does not undo somebody else's
+    version: settingsVersion(project),
     limits: {
       dueDate: project.dueDate ? toDay(project.dueDate) : '',
       budget: project.budgetCents === null ? '' : centsToDecimal(project.budgetCents),
@@ -305,6 +309,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       { status: 400 },
     );
   }
+  const version = form.get('version');
   // the save writes its entry in the audit trail itself, with what changed
   const result = await updateProject(
     project.id,
@@ -312,7 +317,20 @@ export async function action({ request, params }: Route.ActionArgs) {
     current.user.id,
     new Date(),
     parseInstructionChange(form),
+    { from: version === null ? undefined : String(version) },
   );
+  if (!result.ok && result.changedTo !== undefined) {
+    return data(
+      {
+        errors: undefined,
+        saved: false,
+        warnings: [],
+        prelabelErrors: undefined,
+        changedTo: result.changedTo,
+      },
+      { status: 409 },
+    );
+  }
   if (!result.ok) {
     return data(
       {
@@ -332,9 +350,19 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
   const { project, usage, previewTasks, prelabel, checks, limits, errorCategories, stages } =
     loaderData;
   const navigation = useNavigation();
+  // somebody saved between the opening of this page and its save: said once,
+  // and the next save goes out from what they saved
+  const changedTo = actionData && 'changedTo' in actionData ? actionData.changedTo : undefined;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
+        {changedTo !== undefined && (
+          <Alert>
+            Nothing was saved: somebody changed these settings after you opened this page, here or
+            through the API. Open the page again to see them; the Activity tab says who changed
+            what. If you save again now, everything in this form replaces what they saved.
+          </Alert>
+        )}
         {actionData?.saved && <Alert tone="success">Settings saved.</Alert>}
         {actionData?.warnings.map((warning) => (
           <Alert key={warning} tone="info">
@@ -349,6 +377,9 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           errors={actionData?.errors}
           submitLabel="Save changes"
           allowTemplates={false}
+          extras={
+            <input type="hidden" name="version" value={changedTo ?? loaderData.version} readOnly />
+          }
         />
         <CheckEditor
           checks={checks.list}
