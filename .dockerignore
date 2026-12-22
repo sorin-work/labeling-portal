@@ -4,6 +4,8 @@ node_modules
 build
 .react-router
 coverage
+test-results
+playwright-report
 .env
 .env.*
 !.env.example

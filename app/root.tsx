@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   isRouteErrorResponse,
   Links,
@@ -11,6 +12,12 @@ import type { Route } from './+types/root';
 import './app.css';
 
 export function Layout({ children }: { children: React.ReactNode }) {
+  // Buttons, keys and pointer drags of a page work once React has taken it
+  // over. This says so on <html>, after the effects of everything inside it,
+  // which is what the browser tests wait for before they touch a page.
+  useEffect(() => {
+    document.documentElement.dataset.ready = 'true';
+  }, []);
   return (
     <html lang="en">
       <head>
