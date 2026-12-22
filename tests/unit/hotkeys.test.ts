@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   activeInterface,
   ANY_OTHER_KEY,
+  BUILDER_KEYS,
+  builderAction,
+  builderHelp,
   DECISION_PAUSE_MS,
   decisionsOpen,
   hasReadOnlyKeys,
@@ -585,5 +588,55 @@ describe('the cheat sheet', () => {
     expect(fixing.rows.map((r) => r.label)).toEqual(
       expect.arrayContaining(['Cancel the fix', 'A is better']),
     );
+  });
+});
+
+describe('the task builder', () => {
+  const canvas = { canvas: true, full: false, typing: false };
+
+  it('gives no key two meanings', () => {
+    const keys = BUILDER_KEYS.flatMap((b) => b.keys);
+    expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([]);
+  });
+
+  it('removes nothing with a letter or a digit', () => {
+    for (const b of BUILDER_KEYS.filter((k) => k.destructive)) {
+      for (const key of b.keys) expect(key.length, key).toBeGreaterThan(1);
+    }
+  });
+
+  it('acts on a component only from the canvas, and never while typing', () => {
+    expect(builderAction('Shift+ArrowDown', canvas)).toEqual({ action: 'move', index: 1 });
+    expect(builderAction('Delete', canvas)?.action).toBe('remove');
+    for (const key of ['Delete', 'd', 'ArrowUp', 'Shift+ArrowUp', 'Enter']) {
+      expect(builderAction(key, { ...canvas, canvas: false }), key).toBeNull();
+      expect(builderAction(key, { ...canvas, typing: true }), key).toBeNull();
+    }
+    // undo works from every button of the builder; a text box keeps its own
+    expect(builderAction('Mod+z', { ...canvas, canvas: false })?.action).toBe('undo');
+    expect(builderAction('Mod+z', { ...canvas, typing: true })).toBeNull();
+  });
+
+  it('leaves the full size with Escape, also from a text box', () => {
+    expect(builderAction('Escape', canvas)).toBeNull();
+    expect(builderAction('Escape', { ...canvas, full: true, typing: true })?.action).toBe(
+      'leaveFull',
+    );
+  });
+
+  it('repeats walking and moving, and nothing else', () => {
+    const held = { ...canvas, repeat: true };
+    expect(builderAction('ArrowDown', held)?.action).toBe('step');
+    expect(builderAction('Shift+ArrowDown', held)?.action).toBe('move');
+    for (const key of ['d', 'Delete', 'Mod+z', 'Enter'])
+      expect(builderAction(key, held)).toBeNull();
+  });
+
+  it('lists its keys in words', () => {
+    expect(builderHelp()[0]).toEqual({
+      keys: '↑ / ↓',
+      label: 'Go to the component above or below',
+    });
+    expect(builderHelp()).toHaveLength(BUILDER_KEYS.length);
   });
 });
