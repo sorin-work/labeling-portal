@@ -452,3 +452,19 @@ export function describeWho(who: StageWho, names: readonly string[]): string {
       return names.length ? names.join(', ') : 'nobody who can still review this project';
   }
 }
+
+/**
+ * How many reviews a submission goes through by the settings, as an average:
+ * the shares of the stages added up. A stage after the first draws from
+ * everything that reaches it, also what the project's draw left out.
+ */
+export function plannedReviews(project: {
+  reviewRequired: boolean;
+  reviewSamplePercent: number;
+  reviewStages: unknown;
+}): number {
+  if (!project.reviewRequired) return 0;
+  const later = readStages(project.reviewStages)?.slice(1) ?? [];
+  const percent = later.reduce((sum, stage) => sum + stage.share, project.reviewSamplePercent);
+  return percent / 100;
+}

@@ -28,6 +28,11 @@ export const NOTIFICATION_KINDS = {
   'automation.proposal': 'Proposal from an automation',
   'automation.turned_off': 'Automation turned itself off',
   'webhook.off': 'Webhook turned off',
+  'pay.line': 'Bonus or correction in your pay',
+  'pay.carried': 'Pay carried over',
+  'pay.line_waiting': 'Pay line needs a second admin',
+  'pay.line_decided': 'Pay line decided',
+  'pay.limit': 'Second admin for pay lines changed',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -108,6 +113,19 @@ export function describeNotification(kind: string, detail: unknown): string {
       return `The automation “${String(d.name)}” in ${project} failed several times in a row and turned itself off.`;
     case 'webhook.off':
       return `The webhook to ${String(d.host)} in ${project} was turned off: nothing reached it for a day.`;
+    // no amounts and no reasons: the pages have them, for who may still open them
+    case 'pay.line':
+      return `${who} ${d.adds === false ? 'took something off' : 'added something to'} your pay${
+        typeof d.projectName === 'string' ? ` for ${project}` : ''
+      }. The amount and the reason are on your earnings page.`;
+    case 'pay.carried':
+      return `Your pay for ${String(d.from)} to ${String(d.to)} came out below zero, because more was taken off than you earned. Nothing was paid for it and you do not have to do anything: the difference is taken off what you earn next.`;
+    case 'pay.line_waiting':
+      return `${who} made a pay line that needs a second admin. It counts for nothing until somebody approves it.`;
+    case 'pay.line_decided':
+      return `${who} ${d.approved === true ? 'approved' : 'declined'} a pay line you made.`;
+    case 'pay.limit':
+      return `${who} changed the amount from which a pay line needs a second admin.`;
     default:
       return kind;
   }

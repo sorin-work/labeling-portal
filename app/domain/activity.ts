@@ -12,7 +12,7 @@ import { checkTitle } from './checks';
 import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { describeRunEvent, describeSuggestChanges } from './llm-suggest';
-import { centsToDecimal } from './payouts';
+import { centsToDecimal, formatCents } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
 import { sameText } from './text-diff';
@@ -86,6 +86,9 @@ export const ACTIVITY_ACTIONS = {
   'export.payouts': 'Pay report downloaded',
   'export.template': 'Project template downloaded',
   'payrun.closed': 'Pay period closed as paid',
+  'payline.made': 'Bonus or correction of pay made',
+  'payline.decided': 'Bonus or correction of pay decided',
+  'org.pay_line_limit': 'Second admin for pay lines changed',
   'quality_audit.created': 'Quality audit made',
   'quality_audit.asked': 'Reviewer asked to audit',
   'quality_audit.unasked': 'Reviewer taken off an audit',
@@ -134,6 +137,8 @@ export type ProjectSettings = {
   qualificationPassPercent: number;
   payMode: string;
   rateCents: number;
+  /** left out by a save that did not have the field */
+  reviewRateCents?: number | null;
   workLayout: string;
   workLayoutLocked: boolean;
 };
@@ -156,6 +161,7 @@ const COMPARED = [
   'qualificationPassPercent',
   'payMode',
   'rateCents',
+  'reviewRateCents',
   'workLayout',
   'workLayoutLocked',
 ] as const satisfies ReadonlyArray<keyof ProjectSettings>;
@@ -172,7 +178,8 @@ export type SettingsChanges = Record<string, [unknown, unknown]>;
 export function settingsChanges(before: ProjectSettings, after: ProjectSettings): SettingsChanges {
   const changes: SettingsChanges = {};
   for (const field of COMPARED) {
-    if (before[field] !== after[field]) changes[field] = [before[field], after[field]];
+    if (after[field] !== undefined && before[field] !== after[field])
+      changes[field] = [before[field], after[field]];
   }
   if (!sameText(before.instructions, after.instructions)) {
     changes.instructions = [before.instructions.length, after.instructions.length];
@@ -198,6 +205,7 @@ const FIELD_NAMES: Record<string, string> = {
   qualificationPassPercent: 'the pass mark',
   payMode: 'the pay mode',
   rateCents: 'the rate',
+  reviewRateCents: 'the pay for a review decision',
   workLayout: 'the labeling layout',
   workLayoutLocked: 'one layout for everyone',
 };
@@ -207,6 +215,7 @@ function formatValue(field: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? 'on' : 'off';
   switch (field) {
     case 'rateCents':
+    case 'reviewRateCents':
       return typeof value === 'number' ? `$${centsToDecimal(value)}` : String(value);
     case 'timeLimitMinutes':
       return `${String(value)} minutes`;
@@ -502,7 +511,25 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'payrun.closed': {
       const total =
         typeof d.totalCents === 'number' ? `$${centsToDecimal(d.totalCents)}` : 'an amount';
-      return `closed ${String(d.from)} to ${String(d.to)} as paid: ${total} for ${plural(d.people, 'person', 'people')}`;
+      const carried =
+        typeof d.carriedCents === 'number'
+          ? `, with ${formatCents(d.carriedCents)} carried over into the next period`
+          : '';
+      return `closed ${String(d.from)} to ${String(d.to)} as paid: ${total} for ${plural(d.people, 'person', 'people')}${carried}`;
+    }
+    case 'payline.made':
+      return `${lineText(d, who)}${project ? ` for the project${project}` : ''}${
+        d.waits === true ? ', which waits for a second admin' : ''
+      }`;
+    case 'payline.decided': {
+      const did =
+        d.decision === 'approve' ? 'approved' : d.decision === 'decline' ? 'declined' : 'withdrew';
+      return `${did} a pay line: ${lineAmount(d)} for ${who}`;
+    }
+    case 'org.pay_line_limit': {
+      const limit = (value: unknown) =>
+        typeof value === 'number' ? `lines over ${formatCents(value)}` : 'no line';
+      return `changed what needs a second admin from ${limit(d.from)} to ${limit(d.to)}`;
     }
     case 'quality_audit.created':
       return `made the quality audit “${String(d.name)}”: ${plural(d.items, 'item')} drawn from ${String(d.population)}`;
@@ -564,6 +591,18 @@ export function describeActivity(action: string, detail: unknown): string {
     default:
       return action;
   }
+}
+
+function lineAmount(d: Detail): string {
+  const cents = typeof d.amountCents === 'number' ? d.amountCents : 0;
+  return `${cents > 0 ? '+' : ''}${formatCents(cents)}`;
+}
+
+function lineText(d: Detail, who: string): string {
+  const cents = typeof d.amountCents === 'number' ? d.amountCents : 0;
+  return cents < 0
+    ? `took ${formatCents(-cents)} off the pay of ${who}`
+    : `added ${formatCents(cents)} to the pay of ${who}`;
 }
 
 function aboutPerson(kind: unknown, who: string): string {
