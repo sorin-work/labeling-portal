@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import type { Prisma } from '@prisma/client';
 
 import {
@@ -7,6 +9,9 @@ import {
   type NotificationKind,
 } from '~/domain/notifications';
 import { prisma } from '~/lib/db.server';
+import { mailOn } from '~/lib/mail.server';
+
+import { queueNoticeMails } from './mail-notices.server';
 
 type Db = typeof prisma | Prisma.TransactionClient;
 
@@ -23,13 +28,20 @@ export type NotificationInput = {
 /**
  * Writes notifications. Pass the transaction that makes the change, as with
  * `logActivity`, so a change that is refused or rolled back tells nobody.
- * Nobody is told about their own action.
+ * Nobody is told about their own action. With mail on, the ones their people
+ * want by mail are queued in the same transaction.
  */
-export async function notify(db: Db, inputs: NotificationInput[], actorId?: string) {
-  const rows = inputs.filter((n) => n.userId !== actorId);
+export async function notify(db: Db, inputs: NotificationInput[], actorId?: string): Promise<void> {
+  const rows = inputs.filter((n) => n.userId !== actorId).map((n) => ({ ...n, id: randomUUID() }));
   if (rows.length === 0) return;
+  if (mailOn() && '$transaction' in db) return db.$transaction((tx) => write(tx, rows));
+  await write(db, rows);
+}
+
+async function write(db: Db, rows: Array<NotificationInput & { id: string }>) {
   await db.notification.createMany({
     data: rows.map((n) => ({
+      id: n.id,
       userId: n.userId,
       orgId: n.orgId,
       projectId: n.projectId ?? null,
@@ -39,6 +51,7 @@ export async function notify(db: Db, inputs: NotificationInput[], actorId?: stri
       ...(n.createdAt ? { createdAt: n.createdAt } : {}),
     })),
   });
+  if (mailOn()) await queueNoticeMails(db, rows);
 }
 
 /** The admins and project managers of an organisation, who see every project. */

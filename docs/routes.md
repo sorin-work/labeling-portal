@@ -12,6 +12,8 @@ lists who can open each page.
 | ----------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | `/login`, `/logout`                 | Sign in and out                          | everyone                                     |
 | `/login/two-step`                   | The code after the password              | a sign-in that has passed the password       |
+| `/forgot-password`                  | Ask for a link; 404 without mail         | everyone                                     |
+| `/set-password?token=`              | Set a password; 404 without mail         | whoever has a link from a mail               |
 | `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
@@ -53,11 +55,19 @@ lists who can open each page.
 | `/comments/:threadId`               | One thread; where notifications lead     | whoever may see the thread                   |
 | `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
 | `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
-| `/people`                           | Members, roles, passwords, sessions      | admin                                        |
+| `/people`                           | Members, roles, passwords, invitations   | admin                                        |
 | `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
-| `/account`                          | Password, sessions, tokens, teams        | signed in                                    |
+| `/account`                          | Password, sessions, tokens, teams, mail  | signed in                                    |
 | `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
+
+`/forgot-password` answers 200 with `sent` for every email address, 400 for
+something that is none and 429 past the limits. `/set-password` answers 410
+when the link does not work (any more), and otherwise leads to `/login`; it
+never signs anybody in. With mail on, `/people` also takes `intent=add` with
+`how=invite` and no password, `intent=invite` with a `userId`, and
+`intent=mail-hour` with `hour`; `/account` takes `intent=mail` with a
+`mail:<kind>` (`now`, `daily` or `off`) per kind of notification.
 
 The project's rule checks are saved on the settings page by a form of their
 own (`intent=checks`, the list as JSON in `checks`), which answers 400 with

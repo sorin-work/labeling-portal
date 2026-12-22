@@ -189,6 +189,8 @@ model Organization {
   slug            String             @unique
   /// admins and project managers must have two-step sign-in on
   twoStepRequired Boolean            @default(false)
+  /// the hour of the day, UTC, at which the daily mail of notices goes out
+  mailHour        Int                @default(6)
   createdAt       DateTime           @default(now())
   memberships     Membership[]
   projects        Project[]
@@ -199,6 +201,7 @@ model Organization {
   payRuns         PayRun[]
   templates       ProjectTemplate[]
   teams           Team[]
+  mailNotices     MailNotice[]
 }
 
 model User {
@@ -251,6 +254,13 @@ model User {
   proposalsDecided      AutomationProposal[]   @relation("ProposalDecidedBy")
   holds                 AnnotatorHold[]
   webhooksMade          Webhook[]
+  /// invited by mail and has not set a password yet
+  invitePending         Boolean                @default(false)
+  /// notification kind to `now`, `daily` or `off`; a kind that is not here has
+  /// the default of NOTICE_MAIL in app/domain/mail.ts
+  mailChoices           Json                   @default("{}")
+  mailTokens            MailToken[]
+  mailNotices           MailNotice[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -951,8 +961,59 @@ model Notification {
   user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   project   Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  mail      MailNotice?
 
   @@index([userId, readAt])
+}
+
+enum MailPurpose {
+  /// the first password of someone an admin invited
+  INVITE
+  /// a new password for someone who forgot theirs
+  RESET
+}
+
+/// The link in a mail that sets a password. It works once, until `expiresAt`,
+/// and only while the person's session version is the one it was made under: a
+/// new password and "sign out everywhere" end it.
+model MailToken {
+  id             String      @id @default(cuid())
+  userId         String
+  purpose        MailPurpose
+  /// SHA-256 of the token; the token itself is only in the mail
+  tokenHash      String      @unique
+  sessionVersion Int
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime    @default(now())
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// When a notification goes out by mail.
+enum MailWhen {
+  NOW
+  DAILY
+}
+
+/// A notification that waits for its mail. The row goes when the mail is sent.
+model MailNotice {
+  id             String       @id @default(cuid())
+  notificationId String       @unique
+  userId         String
+  orgId          String
+  when           MailWhen
+  /// the job that took it into its mail, so that no other one sends it too
+  jobId          String?
+  createdAt      DateTime     @default(now())
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, when, userId])
+  @@index([userId])
+  @@index([jobId])
 }
 
 /// Where the message of a webhook stands.

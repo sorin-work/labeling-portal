@@ -1,12 +1,13 @@
 import QRCode from 'qrcode';
 import { data, Form } from 'react-router';
 
+import { MailChoices } from '~/components/mail-choices';
 import { Alert, Button, Card, Field, Input, PageHeader } from '~/components/ui';
 import { beforeSignOut } from '~/components/use-draft-save';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '~/lib/password.server';
-import { ROLE_LABELS } from '~/lib/permissions';
+import { can, ROLE_LABELS } from '~/lib/permissions';
 import { formatDateTime } from '~/lib/format';
 import { destroyUserSession, renewSessionCookie } from '~/lib/session.server';
 import { logActivity } from '~/models/activity.server';
@@ -18,8 +19,11 @@ import {
   revokeApiToken,
   TOKEN_LIFETIMES,
 } from '~/models/api-tokens.server';
+import { hourLabel, mailableKinds, mailChoiceOf } from '~/domain/mail';
 import { groupSecret, otpauthUri } from '~/domain/totp';
 import { TotpKeyMissing } from '~/lib/env.server';
+import { mailOn } from '~/lib/mail.server';
+import { saveMailChoices } from '~/models/mail-notices.server';
 import { endSessions } from '~/models/people.server';
 import { teamNamesOf } from '~/models/teams.server';
 import {
@@ -54,9 +58,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     twoStepStatus(user.id),
     prisma.organization.findUniqueOrThrow({
       where: { id: membership.orgId },
-      select: { twoStepRequired: true },
+      select: { twoStepRequired: true, mailHour: true },
     }),
   ]);
+  const { mailChoices } = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { mailChoices: true },
+  });
   let setup: { secret: string; qr: string } | null = null;
   try {
     const pending = twoStep.enabledAt ? null : await pendingTwoStepSecret(user.id);
@@ -73,6 +81,15 @@ export async function loader({ request }: Route.LoaderArgs) {
     lifetimes: TOKEN_LIFETIMES,
     // the names only, never who else is in them
     teams: await teamNamesOf(membership.orgId, user.id),
+    mail: mailOn()
+      ? {
+          dailyAt: hourLabel(org.mailHour),
+          kinds: mailableKinds((capability) => can(membership.role, capability)).map((kind) => ({
+            kind,
+            choice: mailChoiceOf(mailChoices, kind),
+          })),
+        }
+      : null,
     twoStep: {
       ...twoStep,
       required: twoStepRequiredFor(membership.role, org.twoStepRequired),
@@ -94,6 +111,7 @@ type ActionData = {
   twoStepMessage?: string;
   /** the recovery codes that were just made, shown this once */
   recoveryCodes?: string[];
+  mailMessage?: string;
 };
 
 const KEY_MISSING =
@@ -199,6 +217,11 @@ export async function action({ request }: Route.ActionArgs) {
     await endSessions(membership.orgId, user.id, user.id);
     return destroyUserSession(request);
   }
+  if (intent === 'mail' && mailOn()) {
+    const kinds = mailableKinds((capability) => can(membership.role, capability));
+    await saveMailChoices(user.id, kinds, (kind) => form.get(`mail:${kind}`));
+    return data<ActionData>({ mailMessage: 'Saved.' });
+  }
   if (intent !== 'password') return data<ActionData>({ error: 'Unknown action.' }, { status: 400 });
   const current = String(form.get('current') ?? '');
   const next = String(form.get('next') ?? '');
@@ -255,7 +278,7 @@ function tokensStillWork(count: number) {
 }
 
 export default function Account({ loaderData, actionData }: Route.ComponentProps) {
-  const { user, role, tokens, activeTokens, lifetimes, twoStep, teams } = loaderData;
+  const { user, role, tokens, activeTokens, lifetimes, twoStep, teams, mail } = loaderData;
   const result = actionData as ActionData | undefined;
   return (
     <div className="max-w-xl space-y-6">
@@ -454,6 +477,7 @@ export default function Account({ loaderData, actionData }: Route.ComponentProps
           </Button>
         </Form>
       </Card>
+      {mail && <MailChoices {...mail} email={user.email} message={result?.mailMessage} />}
       <Card>
         <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-slate-500">
           API tokens

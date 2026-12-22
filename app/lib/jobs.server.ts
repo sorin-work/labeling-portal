@@ -57,6 +57,9 @@ export class JobLater extends Error {
   }
 }
 
+/** Thrown by a handler when another try cannot help: the job fails now, as after its last attempt. */
+export class JobFailed extends Error {}
+
 export type JobHandler = {
   /**
    * The work is mostly waiting for another service, so the jobs of one take
@@ -249,7 +252,7 @@ async function runJob(
       return false;
     }
     const message = errorText(error);
-    const last = job.attempts >= job.maxAttempts;
+    const last = error instanceof JobFailed || job.attempts >= job.maxAttempts;
     const at = now();
     const put = await prisma.job.updateMany({
       where: mine,

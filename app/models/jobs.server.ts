@@ -11,6 +11,15 @@ import { AUTOMATION_JOB } from './automation-events.server';
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
+import {
+  MAIL_DAY_JOB,
+  MAIL_NOTICES_JOB,
+  MAIL_ORG_DAY_JOB,
+  mailDayJob,
+  mailNoticesJob,
+  mailOrgDayJob,
+} from './mail-notices.server';
+import { MAIL_INVITE_JOB, MAIL_RESET_JOB, mailInviteJob, mailResetJob } from './mail.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
 import { WEBHOOK_CLEANUP_JOB, WEBHOOK_JOB, webhookCleanupJob, webhookJob } from './webhooks.server';
 
@@ -25,6 +34,11 @@ export const JOB_HANDLERS: JobHandlers = {
   [AUTOMATION_TIME_JOB]: automationTimeJob,
   [WEBHOOK_JOB]: webhookJob,
   [WEBHOOK_CLEANUP_JOB]: webhookCleanupJob,
+  [MAIL_INVITE_JOB]: mailInviteJob,
+  [MAIL_RESET_JOB]: mailResetJob,
+  [MAIL_NOTICES_JOB]: mailNoticesJob,
+  [MAIL_ORG_DAY_JOB]: mailOrgDayJob,
+  [MAIL_DAY_JOB]: mailDayJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

@@ -1,18 +1,26 @@
 import type { Role } from '@prisma/client';
 import { data, Form, useNavigation } from 'react-router';
 
+import { FirstPassword, InviteAgain, InviteNote, PeopleMail } from '~/components/people-mail';
+import type { PeopleMailData } from '~/components/people-mail';
 import { Alert, Badge, Button, Card, Field, Input, PageHeader } from '~/components/ui';
+import { readMailHour } from '~/domain/mail';
 import { requireRole } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { formatDate } from '~/lib/format';
 import { fieldErrors } from '~/lib/http';
+import { wakeJobs } from '~/lib/jobs.server';
+import { mailSettings } from '~/lib/mail.server';
 import { ROLE_LABELS, ROLES } from '~/lib/permissions';
 import { listActiveApiTokens, revokeApiTokenOf } from '~/models/api-tokens.server';
+import { inviteAgain, inviteStates } from '~/models/mail.server';
+import { lastMailTrouble, setMailHour } from '~/models/mail-notices.server';
 import { resetTwoStep, setTwoStepRule } from '~/models/two-step.server';
 import {
   addPerson,
   changeRole,
   endSessions,
+  invitedPersonSchema,
   listPeople,
   newPersonSchema,
   removePerson,
@@ -25,20 +33,43 @@ export function meta() {
   return [{ title: 'People · Labeling Portal' }];
 }
 
+/** The state of the mails, or null when no mail server is set. */
+async function mailData(orgId: string, hour: number): Promise<PeopleMailData> {
+  const settings = mailSettings();
+  if (!settings.on) return settings.reason ? { on: false, reason: settings.reason } : null;
+  return {
+    on: true,
+    from: settings.from.address,
+    hour,
+    trouble: await lastMailTrouble(orgId),
+  };
+}
+
 export async function loader({ request }: Route.LoaderArgs) {
   const { user, membership } = await requireRole(request, ['ADMIN']);
   const [people, org] = await Promise.all([
     listPeople(membership.orgId),
     prisma.organization.findUniqueOrThrow({
       where: { id: membership.orgId },
-      select: { twoStepRequired: true },
+      select: { twoStepRequired: true, mailHour: true },
     }),
   ]);
+  const mail = await mailData(membership.orgId, org.mailHour);
+  const invites = mail?.on
+    ? await inviteStates(
+        membership.orgId,
+        people.map((m) => m.user).filter((p) => p.invitePending),
+      )
+    : null;
   return {
     me: user.id,
+    mail,
     twoStepRequired: org.twoStepRequired,
-    people: people.map(({ user: { totpEnabledAt, ...person }, ...m }) => ({
-      ...person,
+    people: people.map(({ user: { totpEnabledAt, id, name, email }, ...m }) => ({
+      id,
+      name,
+      email,
+      invite: invites?.get(id) ?? null,
       twoStep: totpEnabledAt !== null,
       role: m.role,
       joinedAt: m.createdAt,
@@ -80,13 +111,31 @@ export async function action({ request }: Route.ActionArgs) {
   const userId = String(form.get('userId') ?? '');
 
   if (intent === 'add') {
-    const parsed = newPersonSchema.safeParse(Object.fromEntries(form));
+    const invite = form.get('how') === 'invite' && mailSettings().on;
+    const parsed = (invite ? invitedPersonSchema : newPersonSchema).safeParse(
+      Object.fromEntries(form),
+    );
     if (!parsed.success) {
       return data<ActionData>({ errors: fieldErrors(parsed.error.issues) }, { status: 400 });
     }
     const result = await addPerson(membership.orgId, user.id, parsed.data);
     if (!result.ok) return data<ActionData>({ errors: { email: result.error } }, { status: 400 });
-    return data<ActionData>({ message: `${parsed.data.name} was added.` });
+    if (invite) wakeJobs();
+    return data<ActionData>({
+      message: `${parsed.data.name} was added${invite ? ' and gets a mail' : ''}.`,
+    });
+  }
+  if (intent === 'invite' && mailSettings().on) {
+    const result = await inviteAgain(membership.orgId, user.id, userId);
+    if (!result.ok) return data<ActionData>({ error: result.error }, { status: 400 });
+    wakeJobs();
+    return data<ActionData>({ message: 'The invitation goes out again.' });
+  }
+  if (intent === 'mail-hour' && mailSettings().on) {
+    const hour = readMailHour(form.get('hour'));
+    if (hour === null) return data<ActionData>({ error: 'Unknown hour.' }, { status: 400 });
+    await setMailHour(membership.orgId, user.id, hour);
+    return data<ActionData>({ message: 'The hour of the daily mail is saved.' });
   }
   if (intent === 'role') {
     const role = String(form.get('role'));
@@ -173,7 +222,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function People({ loaderData, actionData }: Route.ComponentProps) {
-  const { people, me, twoStepRequired } = loaderData;
+  const { people, me, twoStepRequired, mail } = loaderData;
   const result = actionData as ActionData | undefined;
   const navigation = useNavigation();
 
@@ -211,7 +260,7 @@ export default function People({ loaderData, actionData }: Route.ComponentProps)
           <ul className="divide-y divide-slate-200 rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
             {people.map((person) => (
               <li key={person.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-56 break-words">
                   <div className="font-medium">
                     {person.name} {person.id === me && <Badge tone="indigo">You</Badge>}
                   </div>
@@ -219,6 +268,7 @@ export default function People({ loaderData, actionData }: Route.ComponentProps)
                     {person.email} · joined {formatDate(person.joinedAt)}
                     {person.twoStep ? ' · two-step on' : ''}
                   </div>
+                  {person.invite && <InviteNote invite={person.invite} />}
                 </div>
                 {person.id === me ? (
                   <span className="text-sm text-slate-500">{ROLE_LABELS[person.role]}</span>
@@ -275,6 +325,9 @@ export default function People({ loaderData, actionData }: Route.ComponentProps)
                         End sessions
                       </Button>
                     </Form>
+                    {person.invite && person.invite.state !== 'waiting' && (
+                      <InviteAgain userId={person.id} name={person.name} />
+                    )}
                     {person.twoStep && (
                       <Form
                         method="post"
@@ -361,14 +414,7 @@ export default function People({ loaderData, actionData }: Route.ComponentProps)
                   ))}
                 </select>
               </Field>
-              <Field
-                label="Temporary password"
-                htmlFor="password"
-                error={result?.errors?.password}
-                hint="Share it privately; they can change it after signing in."
-              >
-                <Input id="password" name="password" type="text" autoComplete="off" required />
-              </Field>
+              <FirstPassword mailOn={mail?.on === true} error={result?.errors?.password} />
               <Button
                 name="intent"
                 value="add"
@@ -379,6 +425,7 @@ export default function People({ loaderData, actionData }: Route.ComponentProps)
               </Button>
             </Form>
           </Card>
+          <PeopleMail mail={mail} />
         </div>
       </div>
     </div>
