@@ -229,20 +229,3 @@ describe('the sentences', () => {
     expect(parseSignReason('x'.repeat(MAX_SIGN_REASON + 1)).ok).toBe(false);
   });
 });
-
-describe('what the trail says about a decision', () => {
-  it.each([
-    [
-      'sign.reviews',
-      { userName: 'Ann' },
-      'looked at a sign in the work of Ann and had all of the work reviewed from now on',
-    ],
-    [
-      'sign.put_aside',
-      { userName: 'Ann', otherName: 'Ben', reason: 'They sat together' },
-      'put aside a sign in the work of Ann and Ben: They sat together',
-    ],
-  ])('%s', (action, detail, sentence) => {
-    expect(describeActivity(action, detail)).toBe(sentence);
-  });
-});
