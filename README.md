@@ -54,6 +54,12 @@ or fix the work.
   annotators and annotators with low gold accuracy are always reviewed.
   Reviewers can spot check work that was accepted unseen: a score, a verdict
   and feedback, counted apart and changing nothing about the work
+- **Language model check**, off by default: a manager writes rules in plain
+  words, and Claude holds each submission (or a share of them) against them.
+  Reviewers see a verdict and a reason per rule. A verdict never approves,
+  sends back or changes pay; at most it lists work accepted unseen for a spot
+  check. With a daily limit, token totals, and "Try it" on reviewed work. See
+  [Language model check](#language-model-check)
 - **Disputes**: an annotator can contest a send-back or a correction within a
   time limit set on the project. Someone other than the reviewer upholds or
   overturns the decision, and an overturned decision is undone everywhere it
@@ -171,12 +177,13 @@ npm run dev              # http://localhost:4421
 | `TOTP_KEY`             | dev-only value        | Encrypts the two-step secrets; required (16+) in production to use it |
 | `TRUST_PROXY`          | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket |
 | `JOBS_IN_WEB`          | `true`                | `false` leaves the background jobs to the `worker` service            |
+| `ANTHROPIC_API_KEY`    | (empty)               | Claude API key for the language model check; empty: nothing is sent   |
 
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule over an imported
-batch, is a row in the `Job` table, so a restart does not lose it and
-several processes can share it. The app runs the job loop itself. To run it
+batch and the language model check of a submission, is a row in the `Job`
+table, so a restart does not lose it and several processes can share it. The app runs the job loop itself. To run it
 in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
 
@@ -188,6 +195,32 @@ Both can run at once too: a job is only ever taken by one of them at a time.
 A job that fails is tried again later, with a longer wait each time, and
 after its last attempt it stays in the table with the error. On a stop the
 loop takes no more jobs and lets the one it runs finish.
+
+## Language model check
+
+The check sends data to an outside service, the Claude API of Anthropic, so
+it takes two decisions: whoever runs the server sets `ANTHROPIC_API_KEY`, for
+the app and for the `worker` service, and a manager switches the check on for
+a project ("Settings", then "Open the rule check"). The switch is in the
+audit trail. The key stays in the environment: it is never stored, logged or
+shown.
+
+Sent are the task's columns, the answer, the labels, the instructions and the
+rules. Not sent are the names, addresses and ids of people, gold answers, and
+for image projects the picture and its address. Text inside a task goes out
+as it is, so do not switch the check on for data that may not leave.
+
+- The default model, Claude Opus 5.6, needs an Anthropic account with 30-day
+  data retention. An account with zero data retention picks Claude Opus 5.5
+  in the settings.
+- When the model declines a submission, the service asks the model it
+  recommends for that case within the same call. The verdict names the model
+  that answered. If no model answers, the submission is "not checked".
+- Every call costs money. The limit per project and day counts tries and
+  repeats too; what is over it is not checked later. Token totals are on the
+  settings page. No price is shown.
+- A submission without verdicts always says why: still waiting, outside the
+  share, over the limit, timed out, declined, cut off, malformed, no key.
 
 ## Backup and restore
 

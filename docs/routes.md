@@ -31,6 +31,7 @@ lists who can open each page.
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
+| `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
@@ -43,6 +44,13 @@ lists who can open each page.
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
 in [architecture](architecture.md#changing-the-schema-once-work-exists).
+
+`/projects/:id/llm-check` takes `intent=save` and `intent=try`. A try runs the
+rules in the form over up to ten reviewed submissions and saves none of the
+form. It answers 409 while the last try runs, without a key, and when nothing
+was reviewed yet. The verdicts themselves are on `/review/:assignmentId` and
+the task page, for reviewers and managers and never on their own work; no page
+or answer an annotator gets mentions them.
 
 `/audit` takes `person`, `action`, `project`, `from`, `to` (days in UTC,
 both included; no dates means all of them) and `page`. Every read names the
