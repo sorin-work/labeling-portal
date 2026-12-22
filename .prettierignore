@@ -1,6 +1,7 @@
 node_modules
 build
 .react-router
+site/public/fonts
 coverage
 package-lock.json
 prisma/migrations
