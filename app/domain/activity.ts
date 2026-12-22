@@ -7,6 +7,7 @@
  * a gold edit names the task, not what was answered.
  */
 import { checkTitle } from './checks';
+import { describeCheckChanges, llmModelName } from './llm-check';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
@@ -19,6 +20,8 @@ export const ACTIVITY_ACTIONS = {
   'project.duplicated': 'Project copied',
   'project.prelabel': 'Suggestion rule changed',
   'project.checks': 'Rule checks changed',
+  'project.llm_check': 'Language model check changed',
+  'project.llm_trial': 'Language model check tried',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -240,6 +243,10 @@ export function describeActivity(action: string, detail: unknown): string {
         ? `set the rule checks: ${plural(d.blocks, 'block')} and ${plural(d.warnings, 'warning')} (${rules.join(', ')})`
         : 'turned the rule checks off';
     }
+    case 'project.llm_check':
+      return describeCheckChanges(d.changes);
+    case 'project.llm_trial':
+      return `tried the language model check, which sent ${plural(d.submissions, 'reviewed submission')} to an outside service (${llmModelName(String(d.model))})`;
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':

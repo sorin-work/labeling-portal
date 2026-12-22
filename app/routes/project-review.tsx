@@ -1,5 +1,6 @@
 import { Form, Link, redirect } from 'react-router';
 
+import { FlaggedByCheck } from '~/components/llm-check-panel';
 import { QueueFilters } from '~/components/review/queue-strip';
 import { Alert, Badge, Button, EmptyState } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
@@ -20,6 +21,7 @@ import { paginate, readPage } from '~/lib/pagination';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { formatDateTime } from '~/lib/format';
 import { can } from '~/lib/permissions';
+import { flaggedForSpotCheck } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import { queueFacets } from '~/models/review-view.server';
 import {
@@ -57,6 +59,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     // managers can free a reservation a reviewer walked away from
     canRelease: can(current.membership.role, 'manageProjects'),
     done: url.searchParams.has('done'),
+    flagged: await flaggedForSpotCheck(project.id, current.user.id),
     page,
     filter,
     facets,
@@ -116,7 +119,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectReview({ loaderData }: Route.ComponentProps) {
-  const { pending, done, filter, facets, page, canRelease } = loaderData;
+  const { pending, done, filter, facets, page, canRelease, flagged } = loaderData;
   const filtered = isFiltered(filter);
   // worth a column only where work waits for different reasons
   const showWhy = facets.samples.length > 1;
@@ -223,6 +226,7 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
           <Pagination info={page} />
         </>
       )}
+      <FlaggedByCheck flagged={flagged} />
     </div>
   );
 }

@@ -226,6 +226,7 @@ describe('every state of the page has no axe violations', () => {
       inProject: true,
       loaderData: {
         canRelease: true,
+        flagged: { total: 0, items: [] },
         done: true,
         page: { page: 1, pages: 1, total: 1, skip: 0, take: 25, from: 1, to: 1 },
         filter: { annotator: 'u1' },

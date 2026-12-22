@@ -46,6 +46,20 @@ export const stripItem = (id: string, more: Partial<StripItem>): StripItem => ({
 
 const at = new Date('2026-11-20T10:00:00Z');
 
+/** What the language model check said, with every verdict there is. */
+export const llmCheck = {
+  state: 'DONE' as const,
+  note: null,
+  verdicts: [
+    { rule: 'Every person is marked', verdict: 'pass' as const, reason: 'Both are.' },
+    { rule: 'Titles are not marked', verdict: 'fail' as const, reason: '“Dr” is part of a mark.' },
+    { rule: 'Places are cities', verdict: 'unclear' as const, reason: 'No place is named.' },
+  ],
+  model: 'claude-opus-5-6',
+  finishedAt: at,
+  flagged: false,
+};
+
 /** What the review page gets for a submission that was sent back once and is back. */
 export function review(kind: Kind): Data<typeof reviewLoader> {
   return {
@@ -55,6 +69,7 @@ export function review(kind: Kind): Data<typeof reviewLoader> {
     spotCheck: false,
     hold: { reviewer: 'Rita Reviewer', mine: true, until: new Date(at.getTime() + 15 * 60_000) },
     sampleNote: null,
+    llmCheck,
     assignment: {
       id: 'a1',
       annotator: 'Ann Annotator',

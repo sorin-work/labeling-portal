@@ -45,6 +45,12 @@ export type JobRun = {
 };
 
 export type JobHandler = {
+  /**
+   * The work is mostly waiting for another service, so the jobs of one take
+   * run at the same time, beside the others: a slow service then holds up
+   * neither them nor its own later jobs until their leases run out.
+   */
+  beside?: boolean;
   run: (payload: unknown, run: JobRun) => Promise<void>;
   /** after the last attempt failed */
   giveUp?: (payload: unknown, error: string) => Promise<void>;
@@ -203,9 +209,10 @@ async function runJob(
 }
 
 /**
- * Takes the jobs that are due at `now` and runs them one after the other.
- * The loop calls this, and so do the tests, in place of timers. Returns how
- * many it took and how many of those worked.
+ * Takes the jobs that are due at `now` and runs them one after the other,
+ * except for kinds marked `beside`, which run at the same time. The loop
+ * calls this, and so do the tests, in place of timers. Returns how many it
+ * took and how many of those worked.
  */
 export async function processDueJobs(
   handlers: JobHandlers,
@@ -227,10 +234,18 @@ export async function processDueJobs(
   }
   let done = 0;
   const clock = options.clock ?? (() => new Date());
-  for (const job of jobs) {
+  const runOne = async (job: Job) => {
     const lease = options.leaseMs ?? LEASE_MS;
     if (await runJob(handlers, job, clock, lease, options.heartbeatMs ?? HEARTBEAT_MS)) done += 1;
-  }
+  };
+  const inTurn = async () => {
+    for (const job of jobs) if (!handlers[job.kind]?.beside) await runOne(job);
+  };
+  const beside = jobs.filter((job) => handlers[job.kind]?.beside);
+  // all of them settle before the loop goes on, also when one throws
+  const ends = await Promise.allSettled([inTurn(), ...beside.map(runOne)]);
+  const broken = ends.find((end) => end.status === 'rejected');
+  if (broken) throw broken.reason;
   return { taken: jobs.length, done };
 }
 

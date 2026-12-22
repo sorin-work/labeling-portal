@@ -79,3 +79,12 @@ export class TotpKeyMissing extends Error {
 export function trustProxy(): boolean {
   return process.env.TRUST_PROXY === 'true';
 }
+
+/**
+ * The key of the language model service (`ANTHROPIC_API_KEY`), or null. With
+ * no key nothing is ever sent there. It is read when it is needed and passed
+ * to the client only: never stored, logged or shown.
+ */
+export function anthropicKey(): string | null {
+  return process.env.ANTHROPIC_API_KEY?.trim() || null;
+}

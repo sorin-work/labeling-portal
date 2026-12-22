@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { data, Link, redirect, useLocation, useNavigation } from 'react-router';
 
 import { LabelingInterface } from '~/components/labeling';
+import { LlmCheckPanel } from '~/components/llm-check-panel';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
 import { ComparePanel } from '~/components/review/compare-panel';
@@ -38,6 +39,7 @@ import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
+import { checksOf } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
   annotatorRecord,
@@ -103,6 +105,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       reviews: assignment._count.reviews,
       ownWork: assignment.userId === current.user.id,
     }) === null;
+  const checks = await checksOf(project.id, assignment.task, [assignment], current.user.id);
 
   const schema = projectSchema(project);
   const taskData = assignment.task.data as Record<string, unknown>;
@@ -136,6 +139,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     ownWork: assignment.userId === current.user.id,
     spotCheck,
     hold: hold && { reviewer: hold.reviewer, mine: hold.mine, until: hold.until },
+    llmCheck: checks.get(assignment.id) ?? null,
     sampleNote: assignment.reviewSample ? SAMPLE_LABELS[assignment.reviewSample] : null,
     assignment: {
       id: assignment.id,
@@ -483,6 +487,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
             submission goes here as a `PanelSection` of its own. */}
           <SidePanel>
             <IgnoredWarnings warnings={assignment.checkWarnings} />
+            <LlmCheckPanel check={loaderData.llmCheck} />
             <AboutSubmission
               submittedAt={assignment.submittedAt}
               activeSeconds={assignment.activeSeconds}

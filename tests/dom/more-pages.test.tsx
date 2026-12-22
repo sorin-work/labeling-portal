@@ -15,7 +15,7 @@ import TaskDetail, { type loader as taskLoader } from '~/routes/task-detail';
 import { expectAccessible } from './axe';
 import { KIND_NAMES, KINDS, type Kind } from './fixtures';
 import { renderPage } from './render';
-import { answers, review } from './review-fixture';
+import { answers, llmCheck as check, review } from './review-fixture';
 
 type Data<L extends (...args: never[]) => unknown> = Awaited<ReturnType<L>>;
 
@@ -95,6 +95,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     claimedAt: at,
     submittedAt: at,
     activeSeconds: 80,
+    llmCheck: check,
     goldScore: null,
     skipReason: null,
     release: null,

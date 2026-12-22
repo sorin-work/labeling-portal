@@ -41,6 +41,7 @@ export default [
       route('tasks/:taskId', 'routes/task-detail.tsx'),
       route('members', 'routes/project-members.tsx'),
       route('settings', 'routes/project-settings.tsx'),
+      route('llm-check', 'routes/project-llm-check.tsx'),
       route('work', 'routes/project-work.tsx'),
       route('qualification', 'routes/project-qualification.tsx'),
       route('review', 'routes/project-review.tsx'),

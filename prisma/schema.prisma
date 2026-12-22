@@ -94,6 +94,26 @@ enum PayMode {
   HOURLY
 }
 
+/// What a failed rule of a language model check does with the work.
+enum LlmFailAction {
+  /// reviewers see the verdicts, nothing else happens
+  SHOW
+  /// work that was accepted unseen is also listed for a spot check
+  SPOT_CHECK
+}
+
+/// Where one check of one answer stands.
+enum LlmCheckState {
+  WAITING
+  DONE
+  /// the service was asked and gave no usable reply; `error` says why
+  FAILED
+  /// the service was not asked (daily limit, no key, switched off); `error` says why
+  SKIPPED
+  /// the answer changed before the reply was stored
+  DROPPED
+}
+
 enum Role {
   ADMIN
   PROJECT_MANAGER
@@ -229,6 +249,10 @@ model Project {
   notifications            Notification[]
   queueSecret              QueueSecret?
   checkFirings             CheckFiring[]
+  llmCheck                 LlmCheck?
+  llmResults               LlmCheckResult[]
+  llmTrials                LlmTrial[]
+  llmUsage                 LlmUsageDay[]
 
   @@index([orgId])
 }
@@ -426,6 +450,7 @@ model Assignment {
   checkFirings   CheckFiring[]
   reviews        Review[]
   disputes       Dispute[]
+  llmResults     LlmCheckResult[]
   project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   task           Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -692,4 +717,85 @@ model RateLimitHit {
 
   @@index([expiresAt])
   @@index([name, subject])
+}
+
+/// The language model check of a project: the rules a manager wrote and how
+/// they are used. A table of its own, so that a project without one costs
+/// nothing. The key of the service is never here; it is in the environment.
+model LlmCheck {
+  projectId     String        @id
+  enabled       Boolean       @default(false)
+  /// the rules in plain words, in order: an array of strings
+  rules         Json
+  model         String
+  /// share of the submissions that are checked, 1 to 100
+  samplePercent Int           @default(100)
+  onFail        LlmFailAction @default(SHOW)
+  /// calls to the service per UTC day, tries and retries included
+  dailyLimit    Int           @default(200)
+  updatedAt     DateTime      @updatedAt
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+/// One check of one version of an answer. A resubmission gets a row of its
+/// own, so a result is only shown while `submittedAt` is still the
+/// assignment's. Reviewers and managers see it, annotators do not.
+model LlmCheckResult {
+  id           String        @id @default(cuid())
+  projectId    String
+  assignmentId String
+  /// the submission it is about: `Assignment.submittedAt` at that moment
+  submittedAt  DateTime
+  /// set for a try from the settings page; such a row is shown only there
+  trialId      String?
+  state        LlmCheckState @default(WAITING)
+  /// one of LLM_ERRORS in app/domain/llm-check.ts; while WAITING, why the last attempt failed
+  error        String?
+  /// per rule: its text at the time, the verdict and the reason
+  verdicts     Json?
+  /// a rule failed on work that was accepted unseen: listed for a spot check
+  flagged      Boolean       @default(false)
+  /// the model that answered
+  model        String?
+  inputTokens  Int           @default(0)
+  outputTokens Int           @default(0)
+  createdAt    DateTime      @default(now())
+  finishedAt   DateTime?
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignment   Assignment    @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  trial        LlmTrial?     @relation(fields: [trialId], references: [id], onDelete: Cascade)
+
+  @@index([assignmentId, submittedAt])
+  @@index([projectId, flagged])
+  @@index([projectId, trialId, createdAt])
+  @@index([trialId])
+}
+
+/// "Try it": rules run over a few past submissions, before they are switched
+/// on. A project keeps only its last one.
+model LlmTrial {
+  id        String           @id @default(cuid())
+  projectId String
+  /// the rules as they were typed, saved or not
+  rules     Json
+  model     String
+  createdAt DateTime         @default(now())
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  results   LlmCheckResult[]
+
+  @@index([projectId])
+}
+
+/// What a project used of the language model service per UTC day. `calls` is
+/// counted before each call, in one statement that stops at the limit.
+model LlmUsageDay {
+  projectId    String
+  /// midnight UTC
+  day          DateTime
+  calls        Int      @default(0)
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, day])
 }

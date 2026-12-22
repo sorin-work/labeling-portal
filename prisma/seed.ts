@@ -15,6 +15,7 @@ import {
 } from './seed-activity';
 import { seedReviewRounds } from './seed-review';
 import { seedChecks } from './seed-checks';
+import { seedLlmCheck } from './seed-llm-check';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
 
@@ -251,6 +252,7 @@ async function main() {
       annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
     };
     if (spec.kind === 'TEXT_CLASSIFICATION') await seedSentimentActivity(prisma, project.id, ids);
+    if (spec.kind === 'TEXT_CLASSIFICATION') await seedLlmCheck(prisma, project.id);
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'PAIRWISE') await seedChecks(prisma, project.id);
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);

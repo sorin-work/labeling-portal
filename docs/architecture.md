@@ -34,6 +34,10 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `QueueSecret`          | The key of a project's queue hashes; no page ever gets it            |
 | `QualificationAttempt` | A graded attempt at a project's qualification test                   |
 | `Activity`             | The audit trail: changes, sign-ins and downloads, never changed      |
+| `LlmCheck`             | A project's language model check: switch, rules, model, share, limit |
+| `LlmCheckResult`       | What came of checking one version of one answer                      |
+| `LlmTrial`             | The last "Try it" of a project; its results hang on it               |
+| `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
 
 ## Task lifecycle
 
@@ -707,8 +711,8 @@ from an answer to what is wrong with it. A new rule needs nothing else.
 it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
-`JOB_HANDLERS` in `app/models/jobs.server.ts`. Today there is one,
-`prelabel`.
+`JOB_HANDLERS` in `app/models/jobs.server.ts`. Today there are two,
+`prelabel` and `llm-check`.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -728,6 +732,12 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   loop locks, and never together with anything else, so the claim path's
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
+- **Beside.** Jobs of one take run one after the other. A kind marked
+  `beside` (`llm-check`) spends its time waiting for another service, so its
+  jobs of one take run at the same time and next to the others. Otherwise ten
+  slow calls would hold up an import, and the leases of the last ones would
+  run out before their turn. The loop still waits for the whole take, at most
+  one call's timeout.
 - **After.** Done sets `doneAt`. A failure stores the first line of the error
   and puts the job back after `retryDelayMs` (30 seconds, doubling, at most
   an hour); after the last attempt it sets `failedAt` and calls the
@@ -756,8 +766,72 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Tests** call `runDueJobs(now)` instead of waiting for timers.
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
-- **Not here**: done and failed jobs are never removed (one per import), and
-  there is no page that lists jobs.
+- **Not here**: done and failed jobs are never removed (one per import and
+  one per checked submission), and there is no page that lists jobs.
+
+## Language model checks
+
+A manager writes up to ten rules, and a language model holds submissions
+against them. `domain/llm-check.ts` has the rules' form, what is sent and how
+the reply is read; `lib/llm.server.ts` makes the call;
+`models/llm-check.server.ts` has the job and the queries.
+
+- **A hint, nothing more.** The job writes `LlmCheckResult` and
+  `LlmUsageDay`. It never writes an assignment, a task, a review or anything
+  about pay, and takes no lock on them.
+- **Failed rules on accepted work.** Work that sampling left unseen is
+  accepted in the submission's own transaction: it is payable from then on, it
+  can complete the task, and a pay run may have closed over it. So a failed
+  rule does not undo that. With `onFail = SPOT_CHECK` the result is `flagged`,
+  and the review page lists it for a spot check, which records a verdict and
+  changes nothing either. The other way, holding work back until the check is
+  done, was turned down: pay and completion would wait for an outside service,
+  and a passing verdict would then be what accepts the work.
+- **When.** `startLlmCheck` runs in the transaction of a submission or a
+  resubmission, after the answer is written: it draws the share, and adds the
+  row and the job. Gold and qualification answers are left out. They have a
+  known answer already, and a check that is missing or there must not tell
+  anybody which tasks are gold.
+- **Which answer.** `Assignment.submittedAt` moves with every hand-in and the
+  answer is written at no other time, so it is the version of the answer. The
+  job compares it before the call and again when it stores the reply; a
+  result about another version ends as `DROPPED`. The pages compare it too.
+- **Twice.** Only a row that is `WAITING` is worked on, and the reply is
+  written only while the attempt holds its job. A run that lost its job still
+  adds its tokens. Lock order: job, result, day.
+- **How it ends.** `DONE` with a verdict per rule, `FAILED` (asked, no usable
+  reply), `SKIPPED` (not asked) or `DROPPED`; `error` is a key of
+  `LLM_ERRORS`, which has the words. A busy or unreachable service is asked
+  again up to five times, a timeout or a malformed reply once, the rest never.
+- **The daily limit** is one upsert on `LlmUsageDay` before each call that adds
+  one only while the count is under the limit, so two workers cannot both take
+  the last one. A call the service rejected without running it is given back;
+  a timeout is not, since it may have run. A process that dies during a call
+  leaves the call counted.
+- **Untrusted text.** The system text and the rules are ours and the
+  manager's. The task and the answer go as JSON in a tool result, which the
+  model is told to read as data. The reply has a JSON schema with exactly the
+  rules' ids, and `readVerdicts` checks it again: a missing or an extra rule,
+  an unknown verdict or an empty reason is no result. The ids are positions,
+  so there are at most ten different schemas; the service compiles each one.
+  A task can still talk a model into a wrong verdict, which is one more reason
+  it decides nothing.
+- **Not sent**: people's names, addresses and ids, ids of tasks and projects,
+  gold answers and suggestions. The address of an image is left out as well.
+  It can be signed or internal, and passing it on would have a third party
+  fetch it, while this server never fetches addresses from task data. The
+  model is told that the picture is missing and answers "could not tell".
+- **Try it** runs typed rules over the last ten submissions a reviewer decided
+  on, up to half of them sent back or corrected unless there are too few
+  approved ones. It is a job per submission under the same limit, one try at a
+  time per project (the project row is locked while it starts), and the next
+  one replaces it. Its results are shown on the settings page only.
+- **The provider.** `LlmProvider` takes system text, a prompt, one piece of
+  untrusted data and a JSON schema, and returns parsed JSON or a named error,
+  with the tokens. It knows nothing of rules, so other uses can share it. The
+  Claude API is the one implementation. Tests set a fake with
+  `setLlmProvider`; without one `llmProvider()` is null under test, so no test
+  can reach the network.
 
 ## Accessibility
 
