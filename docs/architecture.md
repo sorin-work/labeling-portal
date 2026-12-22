@@ -1272,8 +1272,8 @@ open to who may open the single task page, managers and reviewers, and a row
 says no more than that page does: that a task is gold is shown, its expected
 answer and the scores are not.
 
-The parts are separate, so another way to show the same tasks can use all but
-the last:
+The parts are separate, so that the board and the gallery (below) show the same
+tasks:
 
 - `domain/task-filters.ts` reads an address into a `TaskView` (filter, sort,
   columns) and writes it back in its shortest form. Page, saved views, bulk
@@ -1351,6 +1351,60 @@ nobody else, not even an owner who is no manager any more (`mayChangeView`).
 A change names the version the page showed, so two people saving over the same
 view do not undo each other unseen. Changes to shared views are in the audit
 trail.
+
+### Board and gallery
+
+`show` in the address picks how the tasks are drawn. It is part of the
+`TaskView`, so saved views keep it, and changing it keeps the filters. All
+three read the same `taskWhere` and `taskRows`.
+
+**The stage of a task** is what it waits for. `TASK_STAGES` in
+`domain/task-stage.ts` is the one list of stages with their names, and the
+board, the filter `stage`, the column "Stage" and the SQL are made from it. A
+task with several annotators can wait for several things. It is at the one
+that holds it up the most (`HOLDS_UP`): an answer nobody has started, then
+work that was sent back, then work in progress, then work waiting for review.
+Its other answers are named on the card (`restOf`). `taskStage` works a stage
+out in the domain and `stageSql` in `models/task-stage.server.ts` in SQL;
+`tests/integration/task-stage.test.ts` compares them for every combination of
+up to three claims. A claim that ran out counts for neither. Gold tasks and
+test questions are never done, so they have no stage: the board leaves them
+out, says how many and links to them.
+
+**The board** is one statement (`boardSql`): per stage the number of tasks and
+the five that wait longest, counted from when that wait began (import, claim,
+last hand-in, send-back or take-back, escalation). Complete tasks wait for
+nothing, so there the latest ones are on top. "Show all" leads to the table
+with the stage added to the filters, which finds the same tasks. The board is
+read-only, since a task moves by being worked on.
+
+Measured on 40,000 tasks with 1.4 KB of text and 73,000 answers, of which
+20,000 tasks are open, median of seven runs:
+
+| What                                | Time        |
+| ----------------------------------- | ----------- |
+| Board without a filter              | 138 ms      |
+| The same with the rows of its cards | 143 ms      |
+| Board of one batch or one annotator | 20 to 35 ms |
+| Page of the table by stage          | 1 to 57 ms  |
+| Count of the table by stage         | 1 to 67 ms  |
+
+Without `SET LOCAL jit = off` the first one took 327 ms: PostgreSQL spent 195
+of them on compiling the statement. The answers are looked at for open tasks
+only, through `Assignment(taskId, status)`; there is no index for the board.
+
+**The gallery** is offered where `pictureFields` (`domain/task-picture.ts`)
+names a field: image classification, boxes, and forms that show a picture. On
+a card without a picture there is nothing the table does not say in less
+room, so the other kinds do not have it. A card shows the first picture of
+the row, and for box tasks the boxes of the result (the consensus, never the
+expected answer of a gold task). They are drawn in the pixels stored with the
+answer, so nothing has to be measured. The browser loads the pictures from
+where they are, as on the labeling page and with the same headers, 24 on a
+page and only near the screen. The frame has fixed proportions, so nothing
+moves when a picture arrives, and says so when it does not load. Only http,
+https and paths on this site are used, as at import. Picking tasks is the
+table's own code (`useRowPicks`), and so are the actions.
 
 ## Quality
 
@@ -2254,6 +2308,8 @@ the kind with `===` or ask for one field and have to be checked by hand:
   `app/domain/task-schema.ts`: which field stands for a task in lists, the
   preview and the batch search, and which fields the import checks as image
   addresses (`parseImport`).
+- `pictureFields` in `app/domain/task-picture.ts` is a `switch` and is found, but
+  has to name the same fields as `imageFields`.
 - `TaskContext` hides `width` and `height` only for box tasks, which read
   them themselves.
 - `SPLIT_MEANS` in `app/domain/work-layout.ts`: what source and answer are

@@ -18,6 +18,7 @@ import { payoutReport } from '~/models/payouts.server';
 import { openDispute, resolveDispute } from '~/models/disputes.server';
 import { recordReview } from '~/models/reviews.server';
 import { taskPage, taskPageSql, taskWhere } from '~/models/task-query.server';
+import { boardSql, taskBoard } from '~/models/task-stage.server';
 import { readTaskView } from '~/domain/task-filters';
 
 import {
@@ -378,5 +379,26 @@ describe('a project with 20,000 tasks', () => {
       const all = await plan(taskPageSql(where, sort, { after }, 50));
       expect(rowsRead(all, 'Task')).toBeLessThan(200);
     }
+  });
+
+  it('counts the board in one statement that reads the answers of open tasks only', async () => {
+    const where = (query: string) =>
+      taskWhere(fx.project, readTaskView(new URLSearchParams(query)).filter);
+    const all = await plan(boardSql(fx.project, where(''), 5, new Date()));
+    expect(rowsRead(all, 'Task')).toBeLessThanOrEqual(20_000);
+    // 37,000 answers and skips, of which about 20,000 are on open tasks (gold is always open)
+    expect(rowsRead(all, 'Assignment')).toBeLessThan(22_000);
+
+    const board = await taskBoard(fx.project, where(''), 5);
+    expect(board.columns.map((c) => c.count)).toEqual([1_960, 0, 7_840, 0, 0, 9_800]);
+    expect(board.unstaged).toBe(400);
+    expect(board.columns.map((c) => c.first.length)).toEqual([5, 0, 5, 0, 0, 5]);
+
+    // the table behind "Show all" may look at every open task (how many it
+    // needs for a page is a guess of the planner), but never at the finished half
+    const sort = { key: 'position' as const, desc: false };
+    const page = await plan(taskPageSql(where('stage=in_review'), sort, {}, 50));
+    expect(rowsRead(page, 'Task')).toBeLessThanOrEqual(20_000 - 9_800);
+    expect(rowsRead(page, 'Assignment')).toBeLessThan(22_000);
   });
 });

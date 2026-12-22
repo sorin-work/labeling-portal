@@ -140,7 +140,11 @@ or fix the work.
   text and the fields of the imported row), sorting and views that can be
   saved and shared. Managers move the ticked tasks, or everything the filters
   find, to another batch, use them as gold or export them, after seeing how
-  many that is
+  many that is. The same tasks can be shown as a **board** with a column per
+  stage (open, in progress, in review, sent back, adjudication, complete),
+  with the number of tasks, the longest wait and the tasks that wait longest,
+  or, for projects with pictures, as a **gallery** with the boxes of the
+  result drawn in
 - **Gold tasks** scored automatically and a **qualification test** before an
   annotator may work on a project. Managers can correct a gold answer (with a
   history of who changed it and why), rescore the stored answers against it

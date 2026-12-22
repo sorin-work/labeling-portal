@@ -13,13 +13,19 @@ import {
   PURPOSE_LABELS,
   readTaskView,
   REVIEW_STATUSES,
+  SORT_KEYS,
+  SORT_LABELS,
   STATE_COLUMNS,
   TASK_PURPOSES,
   TASK_STATUSES,
   writeTaskView,
+  type TaskDisplay,
   type TaskView,
 } from '~/domain/task-filters';
+import { STAGE_KEYS, TASK_STAGES } from '~/domain/task-stage';
 import { REVIEW_BADGES, TASK_STATUS_BADGES } from '~/lib/format';
+
+import { DisplaySwitch } from './display-switch';
 
 type Option = { value: string; label: string };
 
@@ -125,7 +131,8 @@ function FieldConditions({ view, fields }: { view: TaskView; fields: string[] })
 }
 
 /**
- * Search, filters and columns: one form that writes the address. Its fields
+ * Search, filters and columns, next to the switch between table, board and
+ * gallery: one form that writes the address. Its fields
  * have the names the address uses, so what is sent is read by the same
  * reader as a link, and the address then comes out in its shortest form.
  */
@@ -136,6 +143,7 @@ export function TaskFilters({
   annotators,
   labels,
   fields,
+  displays,
   href,
 }: {
   view: TaskView;
@@ -145,12 +153,14 @@ export function TaskFilters({
   annotators: Array<{ id: string; name: string }>;
   labels: string[];
   fields: string[];
+  /** the ways this project's tasks can be shown */
+  displays: TaskDisplay[];
   href: (change: Partial<TaskView>) => string;
 }) {
   const navigate = useNavigate();
   const ids = useId();
   const [open, setOpen] = useState<'filters' | 'columns' | null>(null);
-  const { filter, sort, columns } = view;
+  const { show, filter, sort, columns } = view;
   const nameIn = (list: Array<{ id: string; name: string }>) => (id: string) =>
     list.find((entry) => entry.id === id)?.name ?? 'one that is not in this project';
   const parts = filterParts(filter, {
@@ -188,8 +198,14 @@ export function TaskFilters({
     <div className="mb-3">
       <Form method="get" onSubmit={onSubmit} role="search" aria-label="Tasks">
         {viewId && <input type="hidden" name="view" value={viewId} />}
-        <input type="hidden" name="sort" value={sort.key} />
-        {sort.desc && <input type="hidden" name="dir" value="desc" />}
+        <input type="hidden" name="show" value={show} />
+        {/* the table is sorted by its headers; the gallery has none, so its form asks */}
+        {show !== 'gallery' && (
+          <>
+            <input type="hidden" name="sort" value={sort.key} />
+            {sort.desc && <input type="hidden" name="dir" value="desc" />}
+          </>
+        )}
         <div className="flex flex-wrap gap-2">
           <div className="min-w-48 flex-1 sm:max-w-sm">
             <Input
@@ -204,7 +220,10 @@ export function TaskFilters({
           </div>
           <Button variant="secondary">Search</Button>
           {toggle('filters', `Filters${parts.length ? ` (${parts.length})` : ''}`)}
-          {toggle('columns', 'Columns')}
+          {show === 'table' && toggle('columns', 'Columns')}
+          <div className="sm:ml-auto">
+            <DisplaySwitch displays={displays} current={show} href={href} />
+          </div>
         </div>
         {/* a closed panel is hidden and not gone: its fields belong to the form */}
         <div
@@ -227,6 +246,12 @@ export function TaskFilters({
                 label: TASK_STATUS_BADGES[s].label,
               }))}
               chosen={filter.status}
+            />
+            <Checks
+              legend="Stage"
+              name="stage"
+              options={STAGE_KEYS.map((s) => ({ value: s, label: TASK_STAGES[s].label }))}
+              chosen={filter.stages}
             />
             <Checks
               legend="Kind"
@@ -293,6 +318,34 @@ export function TaskFilters({
                 <Input type="date" name="to" defaultValue={filter.to ?? ''} aria-label="To" />
               </div>
             </fieldset>
+            {show === 'gallery' && (
+              <fieldset className="min-w-0">
+                <legend className="mb-1 text-xs font-medium text-slate-600">Order</legend>
+                <div className="space-y-2">
+                  <select
+                    name="sort"
+                    defaultValue={sort.key}
+                    aria-label="Order by"
+                    className={selectClass}
+                  >
+                    {SORT_KEYS.map((key) => (
+                      <option key={key} value={key}>
+                        {SORT_LABELS[key]}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    name="dir"
+                    defaultValue={sort.desc ? 'desc' : 'asc'}
+                    aria-label="Direction"
+                    className={selectClass}
+                  >
+                    <option value="asc">Lowest or earliest first</option>
+                    <option value="desc">Highest or latest first</option>
+                  </select>
+                </div>
+              </fieldset>
+            )}
             <FieldConditions view={view} fields={fields} />
           </div>
           <div className="mt-4">
@@ -301,7 +354,7 @@ export function TaskFilters({
         </div>
         <div
           id={`${ids}-columns`}
-          hidden={open !== 'columns'}
+          hidden={open !== 'columns' || show !== 'table'}
           className="mt-2 rounded-lg bg-white p-4 shadow-sm ring-1 ring-slate-200"
         >
           <div key={address} className="grid gap-4 sm:grid-cols-2">

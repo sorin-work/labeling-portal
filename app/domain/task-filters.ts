@@ -1,8 +1,11 @@
 import { z } from 'zod';
 
+import { STAGE_KEYS, TASK_STAGES, type TaskStage } from './task-stage';
+
 /**
- * What the task table shows, read from its address and written back: the
- * filters, the sort and the columns. This is the one reader. The page, the
+ * What the task page shows, read from its address and written back: the
+ * filters, the sort, the columns and whether it is a table, a board or a
+ * gallery. This is the one reader. The page, the
  * saved views (which keep the address, not a structure of their own), the
  * bulk actions and the download all go through it, so "everything the filter
  * finds" means the same thing everywhere.
@@ -56,6 +59,8 @@ export type TaskFilter = {
   q: string;
   batches: string[];
   status: Array<(typeof TASK_STATUSES)[number]>;
+  /** what the task waits for; gold tasks and test questions are at no stage */
+  stages: TaskStage[];
   purpose: TaskPurpose[];
   /** a submission in one of these states; with `annotators` or `submitted` days, the same submission */
   review: Array<(typeof REVIEW_STATUSES)[number]>;
@@ -77,12 +82,22 @@ export const SORT_KEYS = ['position', 'id', 'status', 'agreement', 'completed', 
 export type SortKey = (typeof SORT_KEYS)[number];
 export type TaskSort = { key: SortKey; desc: boolean };
 
+export const SORT_LABELS: Record<SortKey, string> = {
+  position: 'Task number',
+  id: 'External id',
+  status: 'Status',
+  agreement: 'Agreement',
+  completed: 'Completed',
+  changed: 'Last change',
+};
+
 /** The columns about the task itself. The fields of the row are `data.<name>`. */
 export const STATE_COLUMNS = {
   id: 'External id',
   task: 'Task',
   batch: 'Batch',
   status: 'Status',
+  stage: 'Stage',
   answers: 'Answers',
   review: 'Review',
   annotators: 'Annotators',
@@ -107,7 +122,18 @@ export const DEFAULT_COLUMNS: readonly ColumnKey[] = [
 ];
 export const DEFAULT_SORT: TaskSort = { key: 'position', desc: false };
 
-export type TaskView = { filter: TaskFilter; sort: TaskSort; columns: ColumnKey[] };
+/** The ways to show the tasks, all of them with the same filters. */
+export const TASK_DISPLAYS = { table: 'Table', board: 'Board', gallery: 'Gallery' } as const;
+export type TaskDisplay = keyof typeof TASK_DISPLAYS;
+export const DEFAULT_DISPLAY: TaskDisplay = 'table';
+
+export type TaskView = {
+  /** `show` in the address, since `view` names a saved view there */
+  show: TaskDisplay;
+  filter: TaskFilter;
+  sort: TaskSort;
+  columns: ColumnKey[];
+};
 
 const MAX_VALUES = 50;
 const MAX_ID = 64;
@@ -170,6 +196,7 @@ const filterSchema = z.object({
   q: text(MAX_TEXT).transform((s) => s.trim()),
   batches: listOf(id),
   status: listOf(z.enum(TASK_STATUSES)),
+  stages: listOf(z.enum(STAGE_KEYS)),
   purpose: listOf(z.enum(TASK_PURPOSES)),
   review: listOf(z.enum(REVIEW_STATUSES)),
   annotators: listOf(id),
@@ -209,7 +236,7 @@ function ordered<T extends string | number>(a: T | null, b: T | null): [T | null
   return a !== null && b !== null && a > b ? [b, a] : [a, b];
 }
 
-/** Reads filters, sort and columns from an address (or from a form's fields). */
+/** Reads a view from an address (or from a form's fields). */
 export function readTaskView(params: URLSearchParams): TaskView {
   const names = params.getAll('field');
   const ops = params.getAll('op');
@@ -218,6 +245,7 @@ export function readTaskView(params: URLSearchParams): TaskView {
     q: params.get('q') ?? '',
     batches: params.getAll('batch'),
     status: params.getAll('status'),
+    stages: params.getAll('stage'),
     purpose: params.getAll('purpose'),
     review: params.getAll('review'),
     annotators: params.getAll('annotator'),
@@ -240,7 +268,13 @@ export function readTaskView(params: URLSearchParams): TaskView {
     desc: params.get('dir') === 'desc',
   };
   const columns = listOf(column, MAX_COLUMNS).parse(params.getAll('col'));
-  return { filter, sort, columns: columns.length ? columns : [...DEFAULT_COLUMNS] };
+  const show = params.get('show') ?? '';
+  return {
+    show: Object.hasOwn(TASK_DISPLAYS, show) ? (show as TaskDisplay) : DEFAULT_DISPLAY,
+    filter,
+    sort,
+    columns: columns.length ? columns : [...DEFAULT_COLUMNS],
+  };
 }
 
 function writeFilter(params: URLSearchParams, filter: TaskFilter) {
@@ -248,6 +282,7 @@ function writeFilter(params: URLSearchParams, filter: TaskFilter) {
   for (const [name, list] of [
     ['batch', filter.batches],
     ['status', filter.status],
+    ['stage', filter.stages],
     ['purpose', filter.purpose],
     ['review', filter.review],
     ['annotator', filter.annotators],
@@ -280,6 +315,7 @@ export function filterParams(filter: TaskFilter): URLSearchParams {
 /** The shortest address of a view: what is as usual is left out. */
 export function writeTaskView(view: TaskView): URLSearchParams {
   const params = filterParams(view.filter);
+  if (view.show !== DEFAULT_DISPLAY) params.set('show', view.show);
   if (view.sort.key !== DEFAULT_SORT.key) params.set('sort', view.sort.key);
   if (view.sort.desc) params.set('dir', 'desc');
   if (view.columns.join('\0') !== DEFAULT_COLUMNS.join('\0')) {
@@ -439,6 +475,9 @@ export function filterParts(
   if (filter.q) add(`Search: “${filter.q}”`, { q: '' });
   if (filter.batches.length) add(`Batch: ${or(filter.batches.map(names.batch))}`, { batches: [] });
   if (filter.status.length) add(`Status: ${or(filter.status.map(names.status))}`, { status: [] });
+  if (filter.stages.length) {
+    add(`Stage: ${or(filter.stages.map((s) => TASK_STAGES[s].label))}`, { stages: [] });
+  }
   if (filter.purpose.length) {
     add(`Kind: ${or(filter.purpose.map((p) => PURPOSE_LABELS[p]))}`, { purpose: [] });
   }
