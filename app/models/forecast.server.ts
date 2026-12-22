@@ -1,6 +1,11 @@
 import type { Project } from '@prisma/client';
 
-import { budgetState, costToFinish, type CostEstimate } from '~/domain/cost-forecast';
+import {
+  budgetState,
+  costToFinish,
+  reviewsToFinish,
+  type CostEstimate,
+} from '~/domain/cost-forecast';
 import {
   addDays,
   dueState,
@@ -13,12 +18,14 @@ import {
   type WorkLeft,
 } from '~/domain/forecast';
 import type { ProjectLimits } from '~/domain/project-limits';
+import { plannedReviews } from '~/domain/review-stages';
 import { toDay } from '~/lib/dates';
 import { prisma, utc } from '~/lib/db.server';
 import type { JobHandler } from '~/lib/jobs.server';
 
 import { logActivity } from './activity.server';
 import { managersOf, notify } from './notifications.server';
+import { projectExtras } from './pay-report.server';
 import { projectCost } from './payouts.server';
 import { ACCEPTED_SQL, UNDECIDED, WAITING } from './review-state.server';
 
@@ -36,6 +43,10 @@ type ForecastProject = Pick<
   | 'agreementThreshold'
   | 'payMode'
   | 'rateCents'
+  | 'reviewRateCents'
+  | 'reviewRequired'
+  | 'reviewSamplePercent'
+  | 'reviewStages'
   | 'dueDate'
   | 'budgetCents'
 >;
@@ -243,10 +254,18 @@ export async function projectForecast(
 }
 
 export type ProjectMoney = {
+  /** everything: accepted work, pay for reviews, and pay lines that name the project */
   soFarCents: number;
+  workCents: number;
+  reviewCents: number;
+  /** bonuses and corrections; can be below zero */
+  lineCents: number;
   waitingCents: number;
   sentBackCents: number;
+  /** with the reviews still to come */
   toFinish: CostEstimate;
+  /** the reviews' part of `toFinish`; null when reviews are not paid */
+  reviewsToFinish: { lowCents: number; highCents: number } | null;
   budgetCents: number | null;
   /** null without a budget */
   budget: LimitState | null;
@@ -257,8 +276,13 @@ export async function projectMoney(
   project: ForecastProject,
   base: ProjectForecast,
 ): Promise<ProjectMoney> {
-  const cost = await projectCost(project.id);
-  const toFinish = costToFinish({
+  const [cost, extras, decisions] = await Promise.all([
+    projectCost(project.id),
+    projectExtras(project.id),
+    project.reviewRateCents === null ? 0 : decisionsSince(project.id, base.days[0]?.day),
+  ]);
+  const soFarCents = cost.soFarCents + extras.reviewCents + extras.lineCents;
+  const labeling = costToFinish({
     today: base.today,
     days: base.days,
     firstDay: base.firstDay,
@@ -268,15 +292,45 @@ export async function projectMoney(
     rateCents: project.rateCents,
     notPayableCents: cost.waitingCents + cost.sentBackCents,
   });
+  const reviews = reviewsToFinish({
+    rateCents: project.reviewRateCents,
+    status: project.status,
+    days: base.days,
+    left: base.left,
+    planned: plannedReviews(project),
+    decisions,
+  });
+  const toFinish: CostEstimate =
+    labeling.kind === 'none'
+      ? labeling
+      : {
+          kind: 'range',
+          lowCents: labeling.lowCents + reviews.lowCents,
+          highCents: labeling.highCents + reviews.highCents,
+        };
   return {
     ...cost,
+    soFarCents,
+    workCents: cost.soFarCents,
+    ...extras,
     toFinish,
+    reviewsToFinish: project.reviewRateCents === null ? null : reviews,
     budgetCents: project.budgetCents,
     budget:
-      project.budgetCents === null
-        ? null
-        : budgetState(cost.soFarCents, toFinish, project.budgetCents),
+      project.budgetCents === null ? null : budgetState(soFarCents, toFinish, project.budgetCents),
   };
+}
+
+/** Review decisions made since a day, by anyone; spot checks are none. */
+function decisionsSince(projectId: string, day: string | undefined): Promise<number> {
+  if (!day) return Promise.resolve(0);
+  return prisma.review.count({
+    where: {
+      assignment: { projectId },
+      spotCheck: false,
+      createdAt: { gte: new Date(`${day}T00:00:00Z`) },
+    },
+  });
 }
 
 export type ReviewWait = {
