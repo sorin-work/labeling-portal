@@ -67,6 +67,7 @@ describe('who a batch is for', () => {
     projectId: 'p1',
     fields: ['text'],
     about: null,
+    takesFiles: false,
     audience: {
       teams: [{ id: 't1', name: 'Nurses', people: 3, onProject: 1 }],
       tags: [{ tag: 'french', people: 2 }],

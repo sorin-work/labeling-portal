@@ -126,6 +126,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
       isGold: false,
       goldRetired: false,
       data: KINDS[kind].data,
+      row: KINDS[kind].data,
       consensus: answers[kind] as never,
       majority: null,
       agreement: 1,
