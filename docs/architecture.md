@@ -24,11 +24,11 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | ---------------------- | -------------------------------------------------------------------- |
 | `Organization`         | A labeling vendor or team. Everything below belongs to one org.      |
 | `Membership`           | A user's role in an org: admin, project manager, reviewer, annotator |
-| `Project`              | Instructions, task schema, overlap, time limit, review share, pay    |
+| `Project`              | Instructions, schema, overlap, time limit, review and stages, pay    |
 | `ProjectMember`        | Who may work on or review a project; `qualifiedAt` after the test    |
 | `Batch` / `Task`       | Imported rows. Tasks can be gold (honeypots) or qualification items  |
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
-| `Review`               | A reviewer's decision on a submission: approve, send back or fix     |
+| `Review`               | A reviewer's decision on a submission, and the stage it was made in  |
 | `Dispute`              | An annotator's objection to one review decision, and its outcome     |
 | `CommentThread`        | A question or remark on a task or a submission, open or resolved     |
 | `Comment`              | One message in a thread, plain text                                  |
@@ -227,7 +227,10 @@ a resubmission, a review decision and the overturn of a dispute all lock the
 task row first. A take-back locks it too, to read the task's status under
 the lock. A revision reads the organisation of the assignment without a
 lock (it never changes), then takes the clock, the task row and the
-assignment, in that order. Gold scoring reads the expected answer under the
+assignment, in that order. A review decision and an overturn read the review
+stages with the project row locked `FOR SHARE`, between the task row and the
+assignment; saving the stages takes the project row and then the assignments
+it moves, so it never waits for one that waits for it. Gold scoring reads the expected answer under the
 same `FOR NO KEY UPDATE` lock, not `FOR SHARE`, so a shared lock is never
 upgraded in a circle. Writes that never change an assignment's state and never
 lock a task or a clock (draft saves, extensions, renewing, letting go of or
@@ -286,6 +289,78 @@ work goes to a reviewer:
   the task's overlap and paid like approved work.
 - Changing the share affects work submitted afterwards. Work already waiting
   for review stays in the queue.
+
+## Review stages
+
+A project can have one to three review stages in order
+(`Project.reviewStages`, a list of name, who, share and where a send-back
+goes). The rules are in `app/domain/review-stages.ts`, the queries in
+`app/models/review-stages.server.ts`.
+
+**The decision.** `reviewStatus` keeps its meaning. Work is `PENDING` from
+the moment it is handed in until it leaves the last stage or goes back to its
+annotator, and `Assignment.reviewStage` says which stage it is in. So
+everything that asks whether work is accepted, payable or waiting is right
+without knowing about stages. The other way, a status per stage, would have
+changed the answer nearly everywhere, and money hangs on it. Those
+questions are asked in one place now: `app/domain/outcome.ts` for a row in
+hand, `app/models/review-state.server.ts` for a query. Left out on purpose:
+branching on the answer, stages before the labeling, and layouts per stage.
+
+A project without stages has `reviewStages` null and runs as before: its
+submissions have no stage, its reviews have none, and the migration that
+added the columns rewrote no row.
+
+- **What a stage looks at.** The first stage gets what "Share to review" draws,
+  with the rules for new and flagged annotators. A later stage draws its share
+  of what reaches it, and what it does not draw goes on to the stage after it
+  (`nextStage`). Work the project's draw left out is offered to the later
+  stages in the same way when it is handed in, and is accepted without a review
+  only when none of them draws it. A stage that decided on a submission before
+  sees it again without a draw.
+- **Who works on it**: everyone who can review the project, admins and project
+  managers, or named people. `worksOn` is the only function that answers this,
+  so another kind of choice is one more case there. Being named gives nobody
+  a right they do not have: a person who can no longer review drops out.
+- **Four eyes.** Nobody decides on the same submission in two stages, and
+  settling a dispute counts as deciding in the stage it was about. The same
+  person may decide again in the same stage. `takeableWhere`, `takeableSql`
+  and `decidedElsewhere` are this rule for a filter, for the reservation and
+  for a row in hand.
+- **A decision** (`stepFrom` in `reviews.server.ts`). Approving or correcting
+  passes the work on. A correction goes with it: the next stage looks at the
+  corrected answer and can compare it with the annotator's. Only the decision
+  that takes the work out of the last stage writes `payableAt`, in the same
+  conditional write as the status, at the rate frozen when it was handed in. It
+  is `FIXED` if a correction stands then, and the annotator is told at that
+  point, not before.
+- **Sending back** goes to the annotator or to the stage before, as the stage
+  says; the first one always sends to the annotator. Revised work returns to
+  the stage that sent it. A return to the stage before is stored as `RETURN`
+  and the work stays `PENDING`; the annotator is not told and never sees that
+  note (`decidingReview` picks what they see).
+- **The page and the stage must agree.** The decision form posts the stage and
+  the way of a send-back it showed. If either changed since, nothing is
+  saved, so a note for a colleague cannot reach the annotator.
+- **Reservations** work as in a project with one review, for the stage the work
+  is in. **Take-back** is refused as soon as any stage has decided. **Spot
+  checks** are for work no stage looked at.
+- **Numbers.** Several stages can decide on one version of an answer, which
+  counts once in an annotator's numbers (`countedDecisions`): sent back if a
+  stage sent it back, else corrected, else approved.
+
+**Changing the stages** while work is in them never accepts, pays or sends back
+anything. Work in a stage that stays, stays, also when the stage was renamed
+or moved. Work in a removed stage goes to the next stage after it that is
+still there, or else to the last one. When the first stages are added, waiting
+work goes to the first; when all are removed, it waits for the one review.
+Work that was sent back returns to the stage found by the same rule. When a
+save would move work, or leave a stage without anybody for it, the server
+answers 409 with what would happen and saves nothing. The form then posts that
+plan back (`agree`), which names the moves and not the numbers, so a team
+that keeps working does not make it stale. `base`, the list the form started
+from, stops it from overwriting a save by someone else. Work that nobody on
+its stage may take is named on the review queue.
 
 ## Reviewer reservations
 
@@ -379,6 +454,9 @@ be disputed.
   review in the project (`countResolvers`, by the rule of `requireProject`).
   A dispute that nobody may settle would hold the work for good: unpaid, not
   revisable, its task never complete.
+  With review stages (`disputeTerms`) it has to be someone who works on the
+  stage of the decision, or a manager, and who has not decided on the
+  submission in any stage. The time runs from when the annotator was told.
 - **Revise or dispute, never both.** Opening a dispute and `resubmitAssignment`
   both start by locking the submission row, so the second one waits and then
   sees what the first did: a revision is refused while a dispute is open, and
@@ -413,6 +491,10 @@ be disputed.
     approved work never carries one;
   - if the submission is not in the state the decision left it in, the
     transaction throws and nothing is changed.
+- **With review stages** an overturned send-back stands for an approval in that
+  stage: the work goes on to the stage after it, waiting and not payable, and is
+  accepted only if that stage was the last. The annotator's answer stands, so
+  corrections that earlier stages made to it are marked overturned too.
 - **Who reads an overturned review.** `standingReviews` in
   `app/domain/outcome.ts` leaves it out, and with it the quality page
   (reviewed, approval, sent back, QA score), the reviewer's own numbers (which

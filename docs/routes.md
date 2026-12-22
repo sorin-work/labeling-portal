@@ -73,6 +73,16 @@ was reviewed yet. The verdicts themselves are on `/review/:assignmentId` and
 the task page, for reviewers and managers and never on their own work; no page
 or answer an annotator gets mentions them.
 
+The review stages are saved with `intent=stages`: `stages` (how many),
+`base` (the list the form started from, as the loader gave it), and per stage
+`key.N`, `name.N`, `who.N` (`reviewers`, `managers` or `people`), `people.N`
+(repeated), `share.N` and `sendBack.N` (`annotator` or `previous`). It answers
+400 with errors per stage, and 409 with `stages.plan` when the save would move
+unfinished work or leave a stage without people: the same form with `agree`
+set to the plan's saves it. 409 with `stages.stale` means that someone else
+saved first. The review queue takes `?stage=`, a stage's key, and a decision
+posts `stage` and `sendBack` as the page showed them.
+
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.
 

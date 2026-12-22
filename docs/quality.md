@@ -52,6 +52,17 @@ like approved work and is paid the same. Sent-back work always comes back to
 a reviewer. Gold tasks are scored instead of reviewed, with or without
 sampling.
 
+### Review stages
+
+With review stages ("Review stages" in the settings) the steps above decide
+what the first stage looks at. Each later stage has a share of its own, of
+the work that reaches it. In the table above, one version of an answer counts
+once however many stages decided on it: as sent back if a stage sent it back,
+else as corrected if one corrected it, else as approved. The QA score is the
+average of the scores of all stages. A return from one stage to the one before
+it counts for neither the annotator nor their approval rate, but its score
+does.
+
 ### Spot checks
 
 Work that was accepted without a review (the draw left it out, or the
