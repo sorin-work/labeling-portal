@@ -26,7 +26,8 @@
     "test:dom": "vitest run --project dom",
     "db:seed": "tsx prisma/seed.ts",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "docs:api": "vitest run --project integration tests/integration/api-description.test.ts -u"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.24.0",
