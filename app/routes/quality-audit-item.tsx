@@ -16,7 +16,12 @@ import { QualityAuditTimeline } from '~/components/quality-audit-timeline';
 import { TaskContext } from '~/components/task-context';
 import { Alert, Button, Card } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
-import { categoriesFor, type ErrorCategory } from '~/domain/error-categories';
+import {
+  activeCategories,
+  labelsIn,
+  readCategories,
+  type ErrorCategory,
+} from '~/domain/error-categories';
 import { sameAnswer } from '~/domain/gold';
 import { pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
@@ -104,7 +109,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         : taken
           ? 'Another auditor has done this item.'
           : null,
-    categories: categoriesFor(auditSchema.kind),
+    // the project's list as it was at the draw
+    categories: activeCategories(readCategories(audit.categories, auditSchema.kind)),
     task: {
       id: task.id,
       position: task.position,
@@ -128,7 +134,12 @@ export async function action({ request, params }: Route.ActionArgs) {
   const audit = await requireQualityAudit(current, project.id, params.auditId);
   const form = await request.formData();
   if (form.get('intent') !== 'save') throw badRequest('Unknown action');
-  const parsed = parseAuditEntry(form, projectSchema(audit).kind);
+  const { kind } = projectSchema(audit);
+  const parsed = parseAuditEntry(
+    form,
+    kind,
+    activeCategories(readCategories(audit.categories, kind)),
+  );
   if (!parsed.ok) return data({ error: parsed.error }, { status: 400 });
 
   // who may, that it is open and that nobody else was faster is decided in saveAuditItem
@@ -184,6 +195,7 @@ export default function QualityAuditItem(props: Route.ComponentProps) {
 function AuditView({ loaderData, actionData }: Route.ComponentProps) {
   const { project, audit, item, task, record, editable, answers, nav, categories } = loaderData;
   const base = `/projects/${project.id}/audits/${audit.id}`;
+  const labelOf = labelsIn(categories);
   const stored: AuditDraft = {
     verdict: record?.verdict ?? null,
     findings: record?.findings ?? [],
@@ -416,6 +428,7 @@ function AuditView({ loaderData, actionData }: Route.ComponentProps) {
                 {record ? (
                   <AuditRecordView
                     record={record}
+                    labelOf={labelOf}
                     by={loaderData.auditedBy?.name}
                     at={loaderData.auditedBy?.at}
                   />
@@ -432,7 +445,7 @@ function AuditView({ loaderData, actionData }: Route.ComponentProps) {
                 <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
                   Yours, not saved
                 </h2>
-                <AuditRecordView record={{ ...draft, verdict: draft.verdict }} />
+                <AuditRecordView record={{ ...draft, verdict: draft.verdict }} labelOf={labelOf} />
               </Card>
             )}
           </>

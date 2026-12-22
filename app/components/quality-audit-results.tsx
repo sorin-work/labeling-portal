@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 
-import { categoryLabel } from '~/domain/error-categories';
 import {
   describeInterval,
   MIN_FOR_RATE,
   percent,
   readingNotes,
   type AuditResults,
+  type CategoryResult,
   type GroupResult,
 } from '~/domain/quality-audit';
 
@@ -73,7 +73,10 @@ export function QualityAuditResults({
   population,
   closed,
 }: {
-  results: AuditResults;
+  /** the categories with the names the audit gives them */
+  results: Omit<AuditResults, 'categories'> & {
+    categories: Array<CategoryResult & { label: string }>;
+  };
   population: number;
   closed: boolean;
 }) {
@@ -124,7 +127,7 @@ export function QualityAuditResults({
           {results.categories.map((c) => (
             <tr key={c.category}>
               <th scope="row" className="px-4 py-2 text-left font-medium">
-                {categoryLabel(c.category)}
+                {c.label}
               </th>
               <td className="px-4 py-2 text-right">{c.items}</td>
               <td className="px-4 py-2 text-right">{percent(c.items / results.audited)}</td>

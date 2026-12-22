@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { redirect } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
-import { categoriesFor } from '~/domain/error-categories';
+import { categoriesFor, categoryLabel } from '~/domain/error-categories';
 import { auditResults, type AuditedItem } from '~/domain/quality-audit';
 import QualityAudit, { type loader as auditLoader } from '~/routes/quality-audit';
 import QualityAuditItem, { type loader as itemLoader } from '~/routes/quality-audit-item';
@@ -318,7 +318,13 @@ describe('the pages of the audits', () => {
     forMe: 1,
     started: false,
     nextId: 'i2',
-    results: auditResults(drawn, 40),
+    results: {
+      ...auditResults(drawn, 40),
+      categories: auditResults(drawn, 40).categories.map((c) => ({
+        ...c,
+        label: categoryLabel(c.category),
+      })),
+    },
     stuck: 1,
     people: {
       managers: ['Paula'],

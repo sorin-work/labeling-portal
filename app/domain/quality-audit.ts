@@ -267,6 +267,7 @@ const isSeverity = (value: string): value is Severity =>
 export function parseAuditEntry(
   form: FormData,
   kind: SchemaKind,
+  /** the audit's own list */
   categories: readonly ErrorCategory[] = categoriesFor(kind),
 ): Parsed<AuditEntry> {
   const verdict = String(form.get('verdict') ?? '');
