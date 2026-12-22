@@ -21,7 +21,7 @@ import { renderPage } from './render';
 type Data<L extends (...args: never[]) => unknown> = Awaited<ReturnType<L>>;
 
 const at = new Date('2026-12-10T10:00:00Z');
-const page = { page: 1, pageCount: 1, total: 2, skip: 0, take: 50 };
+const page = { page: 1, pageCount: 1, pageSize: 50, total: 2, skip: 0, take: 50 };
 
 const batch = (more: Partial<Data<typeof batchLoader>['batch']> = {}) => ({
   id: 'b1',
@@ -263,7 +263,7 @@ describe('the other pages of clients', () => {
 
     const thread: Data<typeof questionLoader> = {
       projectId: 'p1',
-      replyKey: 'key-of-the-page',
+      replyKey: '0b0c7a52-1111-4222-8333-444455556666',
       thread: {
         id: 'q1',
         status: 'RESOLVED',
@@ -293,7 +293,9 @@ describe('the other pages of clients', () => {
     await userEvent.type(box, 'The luggage desk.');
     await userEvent.click(screen.getByRole('button', { name: 'Reply and reopen' }));
     expect((await screen.findByRole('alert')).textContent).toBe('This thread is full.');
-    expect(posted).toEqual([{ key: 'key-of-the-page', body: 'The luggage desk.' }]);
+    expect(posted).toEqual([
+      { key: '0b0c7a52-1111-4222-8333-444455556666', body: 'The luggage desk.' },
+    ]);
     // what was typed is still there
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: /Your reply/ }).value).toBe(
       'The luggage desk.',

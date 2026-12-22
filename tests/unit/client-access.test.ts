@@ -140,10 +140,10 @@ describe('what else is opened to clients', () => {
   };
 
   it('is a thread a manager opened, while the project runs', () => {
-    expect(threadScope(viewer, { status: 'ACTIVE' } as never)).toBe('opened');
-    expect(threadScope(viewer, { status: 'ARCHIVED' } as never)).toBe('none');
+    expect(threadScope(viewer, { orgId: 'o1', status: 'ACTIVE' })).toBe('opened');
+    expect(threadScope(viewer, { orgId: 'o1', status: 'ARCHIVED' })).toBe('none');
     const see = (thread: { ownerId: string | null; toClients?: boolean }) =>
-      maySeeThread(viewer, { status: 'ACTIVE' } as never, thread);
+      maySeeThread(viewer, { orgId: 'o1', status: 'ACTIVE' }, thread);
     expect(see({ ownerId: null })).toBe(false);
     expect(see({ ownerId: 'a1', toClients: false })).toBe(false);
     expect(see({ ownerId: 'a1', toClients: true })).toBe(true);
