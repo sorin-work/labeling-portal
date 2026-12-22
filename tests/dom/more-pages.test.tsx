@@ -32,6 +32,7 @@ const answers = {
     imageWidth: 640,
     imageHeight: 480,
   },
+  form: { values: { fits: false, wrong: ['colour'], items: 2, clear: 4 } },
 } as const;
 
 const at = new Date('2026-11-20T10:00:00Z');

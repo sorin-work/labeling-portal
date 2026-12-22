@@ -1,3 +1,4 @@
+import { mostOptions } from './form-answer';
 import { KIND_LABELS, type SchemaKind, type TaskSchema } from './task-schema';
 
 /**
@@ -272,6 +273,16 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
       passive: true,
     },
   ],
+  // The row keeps the action of the label keys: it is cut to the most
+  // options one question has. Text and number boxes take what is typed.
+  form: [
+    {
+      action: 'label',
+      keys: LABEL_KEYS,
+      label:
+        'Answer the question that has focus, or the first open one, with its first, second, … option',
+    },
+  ],
 };
 
 /** The keys of a page, with the cheat sheet's own. Pages without keys still have "?". */
@@ -289,6 +300,8 @@ function labelCount(schema: TaskSchema): number {
       return schema.entities.length;
     case 'pairwise':
       return 0;
+    case 'form':
+      return mostOptions(schema);
   }
 }
 

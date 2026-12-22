@@ -22,8 +22,8 @@ export type CompletionInput = {
   /** the project's threshold, 0 to 1; null turns the rule off */
   threshold: number | null;
   maxExtra: number;
-  /** what `consensus()` returned for the accepted answers */
-  agreement: number;
+  /** what `consensus()` returned for the accepted answers; null when nothing could be compared */
+  agreement: number | null;
 };
 
 /**
@@ -37,6 +37,8 @@ export function decideCompletion(input: CompletionInput): Completion {
   const needed = input.overlap + input.extraSlots;
   if (input.accepted < needed) return { step: 'wait' };
   if (input.threshold === null || input.overlap < 2) return { step: 'complete' };
+  // nothing to compare is not disagreement: a person could settle nothing here
+  if (input.agreement === null) return { step: 'complete' };
   if (asPercent(input.agreement) >= asPercent(input.threshold)) return { step: 'complete' };
   if (input.extraSlots < input.maxExtra) return { step: 'extra' };
   return { step: 'adjudicate' };
@@ -102,6 +104,8 @@ export function agreementExplained(schema: TaskSchema | null): string {
       return 'Span F1 (same start, end and type) averaged over every pair of annotators.';
     case 'bbox':
       return 'Box F1 (same label and an overlap of at least 0.5) averaged over every pair of annotators.';
+    case 'form':
+      return 'Averaged over the questions that at least two annotators were asked, free text left out: the share behind the most given answer, for a multiple choice the share behind each chosen answer, and for a rating how close the ratings are (4 and 5 out of 5 are 75% alike).';
   }
 }
 

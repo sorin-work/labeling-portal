@@ -10,6 +10,16 @@ import {
   type PairwiseAnswer,
 } from './answers';
 import { boxF1, spanF1 } from './consensus';
+import {
+  describeForm,
+  formInputs,
+  isFreeText,
+  shownValues,
+  validateForm,
+  valueOf,
+  type FormPurpose,
+} from './form-answer';
+import type { FormAnswer, FormSchema } from './form-schema';
 import { round } from './geometry';
 import type { TaskSchema } from './task-schema';
 
@@ -27,9 +37,33 @@ function decode(raw: unknown): unknown {
 }
 
 /**
+ * Reads an expected answer or a suggestion for a form. Besides `{ values }`
+ * a bare value is taken as the answer to the form's main question: one of
+ * its choices, or yes or no.
+ */
+export function parseFormAnswer(
+  schema: FormSchema,
+  raw: unknown,
+  purpose: Exclude<FormPurpose, 'answer'>,
+): AnswerResult {
+  const value = decode(raw);
+  if (typeof value !== 'string' && typeof value !== 'boolean') {
+    return validateForm(schema, value, purpose);
+  }
+  const main = formInputs(schema).find((input) => input.id === schema.mainInput);
+  if (!main) {
+    return { ok: false, error: 'It has to be JSON such as {"values": {…}} for this form' };
+  }
+  const said = main.type === 'yes_no' ? YES_NO[String(value).toLowerCase()] : value;
+  return validateForm(schema, { values: { [main.id]: said ?? value } }, purpose);
+}
+
+const YES_NO: Partial<Record<string, boolean>> = { yes: true, no: false, true: true, false: false };
+
+/**
  * Reads a gold answer from an import row. Besides full answer objects, short
- * forms are accepted: "label" or "a|b" for classification and "A", "B" or
- * "tie" for pairwise preferences.
+ * forms are accepted: "label" or "a|b" for classification, "A", "B" or "tie"
+ * for pairwise preferences, and the main question's answer for a form.
  */
 export function parseGold(
   schema: TaskSchema,
@@ -66,6 +100,8 @@ export function parseGold(
         ...box,
       });
     }
+    case 'form':
+      return parseFormAnswer(schema, value, 'gold');
   }
 }
 
@@ -90,11 +126,43 @@ function jaccard(a: string[], b: string[]): number {
 }
 
 /**
+ * The share of the questions with an expected answer that were answered the
+ * same. Multiple choice counts the overlap of the two sets, like a
+ * classification with several labels; everything else is right or wrong, a
+ * rating next to the expected one included. Free text is never scored, and
+ * neither is a question the gold answer leaves open.
+ *
+ * A question the annotator was not asked, because an earlier answer of theirs
+ * differs, has no answer and counts as wrong. A question only they were asked
+ * does not count: the answer that opened it already does.
+ */
+function scoreForm(schema: FormSchema, answer: FormAnswer, gold: FormAnswer): number {
+  const given = shownValues(schema, answer.values);
+  const scores: number[] = [];
+  for (const input of formInputs(schema)) {
+    const expected = valueOf(gold.values, input.id);
+    if (expected === undefined || isFreeText(input)) continue;
+    const value = valueOf(given, input.id);
+    scores.push(
+      Array.isArray(expected)
+        ? jaccard(Array.isArray(value) ? value : [], expected)
+        : value === expected
+          ? 1
+          : 0,
+    );
+  }
+  // gold answers are checked to have something to score, so this is not reached
+  if (scores.length === 0) return 1;
+  return round(scores.reduce((sum, s) => sum + s, 0) / scores.length, 4);
+}
+
+/**
  * How well an answer matches the gold answer, from 0 to 1.
  * - classification: 1 for the same label set, otherwise label-set overlap (Jaccard)
  * - entities: span F1 on exact boundaries and type
  * - pairwise: 1 for the same preference; half credit when one side said "tie"
  * - boxes: F1 of boxes matched by label and IoU >= 0.5
+ * - forms: the share of scored inputs that match (`scoreForm`)
  */
 export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answer): number {
   switch (schema.kind) {
@@ -114,6 +182,8 @@ export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answe
     }
     case 'bbox':
       return round(boxF1((gold as BboxAnswer).boxes, (answer as BboxAnswer).boxes), 4);
+    case 'form':
+      return scoreForm(schema, answer as FormAnswer, gold as FormAnswer);
   }
 }
 
@@ -157,6 +227,8 @@ export function describeGoldAnswer(schema: TaskSchema, answer: unknown): string 
       const boxes = (answer as Partial<BboxAnswer>).boxes ?? [];
       return boxes.length ? `${tally(boxes.map((b) => b.label))}` : 'no boxes';
     }
+    case 'form':
+      return describeForm(schema, answer);
   }
 }
 

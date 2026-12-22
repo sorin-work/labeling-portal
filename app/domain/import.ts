@@ -2,7 +2,7 @@ import type { Answer } from './answers';
 import { parseCsv, sniffDelimiter, unguardFormula, type Delimiter } from './csv';
 import { parseGold } from './gold';
 import { parsePrediction } from './prelabel';
-import { isImageKind, requiredFields, type TaskSchema } from './task-schema';
+import { imageFields, requiredFields, type TaskSchema } from './task-schema';
 
 /**
  * Reading an uploaded file into tasks. Everything here is pure: bytes or text
@@ -435,8 +435,8 @@ export function isInternalHost(hostname: string): boolean {
 }
 
 /**
- * Where the image of an image task is (image classification and boxes, see
- * `isImageKind`). Either an absolute http or https URL, or a path on the
+ * Where an image of a task is (image classification, boxes and the image
+ * fields of a form, see `imageFields`). Either an absolute http or https URL, or a path on the
  * portal itself. The server never requests it: the address is
  * stored as text and only an annotator's browser loads it. Anything else
  * (`javascript:`, `data:`, `file:`, a `//host` address that borrows the
@@ -494,6 +494,7 @@ export function parseImport(
   const rows: ImportRow[] = [];
   const seenIds = new Map<string, number>();
   const required = requiredFields(schema);
+  const images = imageFields(schema);
 
   if (records.length > MAX_IMPORT_ROWS) {
     return {
@@ -519,10 +520,11 @@ export function parseImport(
       errors.push({ line: record.line, message: `Missing ${missing.join(', ')}` });
       continue;
     }
-    if (isImageKind(schema) && !isImageRef(data[schema.imageField], options.internalImageHosts)) {
+    const badImage = images.find((f) => !isImageRef(data[f], options.internalImageHosts));
+    if (badImage !== undefined) {
       errors.push({
         line: record.line,
-        message: `${schema.imageField} must be a public http(s) URL or a path starting with /`,
+        message: `${badImage} must be a public http(s) URL or a path starting with /`,
       });
       continue;
     }

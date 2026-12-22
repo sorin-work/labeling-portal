@@ -68,7 +68,7 @@ export async function refreshTaskStatus(
     extraSlots: task.extraSlots,
     threshold: task.project.agreementThreshold,
     maxExtra: task.project.maxExtraAnnotators,
-    agreement: merged.agreement ?? 1,
+    agreement: merged.agreement,
   });
   switch (decision.step) {
     case 'extra':

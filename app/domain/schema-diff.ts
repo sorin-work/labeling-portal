@@ -2,6 +2,7 @@ import {
   KIND_LABELS,
   parseTaskSchema,
   type BboxSchema,
+  type FormSchema,
   type NerSchema,
   type PairwiseSchema,
   type TaskSchema,
@@ -390,6 +391,22 @@ function bboxChanges(before: BboxSchema, after: BboxSchema, usage: SchemaUsage):
   return changes;
 }
 
+function formChanges(before: FormSchema, after: FormSchema, usage: SchemaUsage): SchemaChange[] {
+  if (JSON.stringify(before) === JSON.stringify(after)) return [];
+  const summary = 'changed the form';
+  const stored = total(usage.answers);
+  if (stored === 0 && usage.tasks === 0) return [safe('components', summary)];
+  return [
+    {
+      field: 'components',
+      impact: 'breaking',
+      summary,
+      reason: 'the form cannot change once the project has tasks',
+      affected: usage.tasks,
+    },
+  ];
+}
+
 /**
  * Lists what an edit changes in a task schema. Every difference between the
  * two schemas gives at least one change, so an empty list means they are the
@@ -413,6 +430,8 @@ export function diffSchema(
       return pairwiseChanges(before, after as PairwiseSchema, usage);
     case 'bbox':
       return bboxChanges(before, after as BboxSchema, usage);
+    case 'form':
+      return formChanges(before, after as FormSchema, usage);
   }
 }
 

@@ -13,6 +13,7 @@ enum TaskKind {
   NER
   PAIRWISE
   BBOX
+  FORM
 }
 
 enum ProjectStatus {

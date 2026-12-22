@@ -1,4 +1,6 @@
 import type { Answer, ClassificationAnswer, PairwiseAnswer } from './answers';
+import { shownValues, valueOf } from './form-answer';
+import type { FormAnswer } from './form-schema';
 import type { SchemaKind, TaskSchema } from './task-schema';
 
 /**
@@ -6,6 +8,11 @@ import type { SchemaKind, TaskSchema } from './task-schema';
  * (of texts and of images) and pairwise preferences are categorical; spans
  * and boxes use F1 instead (see consensus.ts). Every kind is named here, with
  * no default, so that a new kind does not compile until someone decides.
+ *
+ * Kappa needs one category per task and a form asks several questions, so a
+ * form names at most one of them as its main question and only that one is
+ * read. An answer that leaves it open, or was never asked it, has no
+ * category and is not a rating at all.
  */
 export function categoricalValue(schema: TaskSchema, answer: Answer): string | null {
   switch (schema.kind) {
@@ -17,14 +24,20 @@ export function categoricalValue(schema: TaskSchema, answer: Answer): string | n
     case 'ner':
     case 'bbox':
       return null;
+    case 'form': {
+      if (schema.mainInput === undefined) return null;
+      const value = valueOf(shownValues(schema, (answer as FormAnswer).values), schema.mainInput);
+      return value === undefined ? null : String(value);
+    }
   }
 }
 
 /**
  * An answer of each kind, only to ask `categoricalValue` whether the kind has
- * a categorical value. `Record<SchemaKind, ...>` makes a new kind name one.
+ * a categorical value. The `Record` makes a new kind name one. For a form it
+ * is not the kind that decides but whether it has a main question.
  */
-const PROBES: Record<SchemaKind, Answer> = {
+const PROBES: Record<Exclude<SchemaKind, 'form'>, Answer> = {
   text_classification: { labels: [] },
   image_classification: { labels: [] },
   pairwise: { preference: 'A', scores: { a: {}, b: {} }, rationale: '' },
@@ -37,6 +50,7 @@ const PROBES: Record<SchemaKind, Answer> = {
  * `categoricalValue`, so the two cannot disagree.
  */
 export function isCategorical(schema: TaskSchema): boolean {
+  if (schema.kind === 'form') return schema.mainInput !== undefined;
   return categoricalValue(schema, PROBES[schema.kind]) !== null;
 }
 

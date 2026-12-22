@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { validateForm } from './form-answer';
+import type { FormAnswer } from './form-schema';
 import { storedBox } from './geometry';
 
 import type {
@@ -21,7 +23,8 @@ export type PairwiseAnswer = {
 };
 export type Box = { x: number; y: number; w: number; h: number; label: string };
 export type BboxAnswer = { boxes: Box[]; imageWidth: number; imageHeight: number };
-export type Answer = ClassificationAnswer | NerAnswer | PairwiseAnswer | BboxAnswer;
+export type { FormAnswer };
+export type Answer = ClassificationAnswer | NerAnswer | PairwiseAnswer | BboxAnswer | FormAnswer;
 
 export type AnswerResult<T = Answer> = { ok: true; answer: T } | { ok: false; error: string };
 
@@ -148,6 +151,8 @@ export function validateAnswer(schema: TaskSchema, data: unknown, input: unknown
       return validatePairwise(schema, input);
     case 'bbox':
       return validateBbox(schema, input);
+    case 'form':
+      return validateForm(schema, input);
   }
 }
 
@@ -157,8 +162,9 @@ export type ImageSize = { width: number; height: number };
  * The answer that says "nothing to label here", for the kinds where that is
  * an answer: a text without entities, an image without objects. Gold scoring
  * and consensus count two such answers as full agreement. A classification
- * needs a label and a comparison needs a preference, so they have none. For
- * boxes the answer carries the image size, which is only known once the
+ * needs a label and a comparison needs a preference, so they have none. A
+ * form has one only when none of the questions it starts with is required.
+ * For boxes the answer carries the image size, which is only known once the
  * image has loaded.
  */
 export function emptyAnswer(schema: TaskSchema, image?: ImageSize | null): Answer | null {
@@ -171,6 +177,10 @@ export function emptyAnswer(schema: TaskSchema, image?: ImageSize | null): Answe
     case 'image_classification':
     case 'pairwise':
       return null;
+    case 'form': {
+      const empty = validateForm(schema, { values: {} });
+      return empty.ok ? empty.answer : null;
+    }
   }
 }
 

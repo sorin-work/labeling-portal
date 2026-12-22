@@ -1,5 +1,55 @@
 import { toCsv } from './csv';
+import { formFields, formInputs, isFreeText, shownIds } from './form-answer';
+import type { FormInput, FormSchema, FormValue } from './form-schema';
 import type { TaskSchema } from './task-schema';
+
+/** A value the example gold answer can have. Free text is not scored, so it gives none. */
+function exampleValue(input: FormInput): FormValue | null {
+  switch (input.type) {
+    case 'single_choice':
+      return input.choices[0].value;
+    case 'multi_choice':
+      return [input.choices[0].value];
+    case 'rating':
+      return input.max;
+    case 'yes_no':
+      return true;
+    case 'number': {
+      const low = input.min ?? Math.min(0, input.max ?? 0);
+      const value = input.integer ? Math.ceil(low) : low;
+      return input.max !== undefined && value > input.max ? null : value;
+    }
+    case 'short_text':
+    case 'long_text':
+      return null;
+  }
+}
+
+function formRows(schema: FormSchema): Array<Record<string, unknown>> {
+  const row = (n: number) => {
+    const data: Record<string, unknown> = {};
+    for (const { field, format } of formFields(schema)) {
+      // an image address stays one when the field is also shown as text
+      if (format === 'image') data[field] = `https://example.com/photo-${n}.jpg`;
+      else data[field] ??= `The ${field} of example ${n}`;
+    }
+    return data;
+  };
+  const values: Record<string, FormValue> = {};
+  for (const input of formInputs(schema)) {
+    if (!shownIds(schema, values).has(input.id)) continue;
+    const value = exampleValue(input);
+    if (value !== null) values[input.id] = value;
+  }
+  const scored = formInputs(schema).some(
+    (input) => !isFreeText(input) && Object.hasOwn(values, input.id),
+  );
+  return [
+    { id: 'example-1', ...row(1) },
+    // a form with only free text has no gold tasks
+    scored ? { id: 'gold-1', ...row(2), _gold: { values } } : { id: 'example-2', ...row(2) },
+  ];
+}
 
 /** Two example rows (one of them gold) showing the fields a project expects. */
 export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
@@ -66,6 +116,8 @@ export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
           _gold: { boxes: [{ x: 10, y: 20, w: 100, h: 80, label: schema.labels[0] }] },
         },
       ];
+    case 'form':
+      return formRows(schema);
   }
 }
 

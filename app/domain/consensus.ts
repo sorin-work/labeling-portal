@@ -8,14 +8,19 @@ import type {
   Preference,
   Span,
 } from './answers';
+import { formInputs, isFreeText, shownIds, shownValues, valueOf } from './form-answer';
+import type { FormAnswer, FormInput, FormSchema, FormValue } from './form-schema';
 import { iou, round } from './geometry';
 import type { TaskSchema } from './task-schema';
 
 export type Consensus = {
   /** The merged answer, or null when annotators split evenly. */
   answer: Answer | null;
-  /** 0..1, how strongly annotators agreed. */
-  agreement: number;
+  /**
+   * 0..1, how strongly annotators agreed. Null when there was nothing to
+   * compare, which only a form can give: one with nothing but free text.
+   */
+  agreement: number | null;
   annotators: number;
 };
 
@@ -209,6 +214,125 @@ export function bboxConsensus(answers: BboxAnswer[]): Consensus {
   };
 }
 
+/** Values of one input by how many gave them, most first. Left open counts as an answer too. */
+function tallyValues(values: Array<FormValue | undefined>): Array<[FormValue | undefined, number]> {
+  return tally(values.map((value) => JSON.stringify(value ?? null))).map(([json, count]) => [
+    (JSON.parse(json) as FormValue | null) ?? undefined,
+    count,
+  ]);
+}
+
+/**
+ * The middle value. Between two middle values it is halfway, and for ratings
+ * and whole numbers that is rounded down, so that the result is always a
+ * value a person could have entered (a consensus can become a gold answer).
+ */
+function median(values: number[], whole: boolean): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const low = sorted[Math.floor((sorted.length - 1) / 2)];
+  const high = sorted[Math.floor(sorted.length / 2)];
+  if (low === high) return low;
+  const middle = Number(((low + high) / 2).toPrecision(15));
+  return whole ? Math.floor(middle) : middle;
+}
+
+/** What the people who were asked a question said together, or undefined when they split. */
+function mergeInput(input: FormInput, values: Array<FormValue | undefined>): FormValue | undefined {
+  const n = values.length;
+  if (n === 0 || isFreeText(input)) return undefined;
+  switch (input.type) {
+    case 'multi_choice': {
+      const picked = (choice: string) =>
+        values.filter((v) => Array.isArray(v) && v.includes(choice));
+      const kept = input.choices
+        .map((c) => c.value)
+        .filter((choice) => picked(choice).length >= majority(n));
+      return kept.length ? kept : undefined;
+    }
+    case 'rating':
+    case 'number': {
+      const given = values.filter((v): v is number => typeof v === 'number');
+      if (given.length < majority(n)) return undefined;
+      return median(given, input.type === 'rating' || input.integer);
+    }
+    default: {
+      const [top, next] = tallyValues(values);
+      return next && next[1] === top[1] ? undefined : top[0];
+    }
+  }
+}
+
+/** How much the people who were asked a question agree on it, from 0 to 1. */
+function inputAgreement(input: FormInput, values: Array<FormValue | undefined>): number {
+  const n = values.length;
+  switch (input.type) {
+    case 'multi_choice': {
+      // as for a classification with several labels
+      const ranked = tally(values.flatMap((v) => (Array.isArray(v) ? v : [])));
+      return ranked.length ? ranked.reduce((sum, [, c]) => sum + c / n, 0) / ranked.length : 1;
+    }
+    case 'rating':
+      // a scale has an order: next to each other is nearly the same
+      return meanPairwise(values, (a, b) => {
+        if (typeof a !== 'number' || typeof b !== 'number') return a === b ? 1 : 0;
+        return 1 - Math.abs(a - b) / (input.max - 1);
+      });
+    default:
+      return tallyValues(values)[0][1] / n;
+  }
+}
+
+/**
+ * Merges form answers question by question.
+ *
+ * - Single choice and yes/no: the value most people gave; none on a tie.
+ * - Multiple choice: the choices more than half picked.
+ * - Rating and number: the median, when more than half gave one.
+ * - Free text is never merged. Two people do not write the same sentence, and
+ *   picking one of them would call one person's words the group's.
+ *
+ * Only the people who were asked a question have a say in it. It is part of
+ * the merged answer only when the merged answers before it ask it, so the
+ * result never holds a value that its own answers would hide.
+ *
+ * A question without a result is left out, the others stay. The answer is
+ * null when that leaves nothing of what people entered. One answer alone is
+ * its own consensus, texts included: there is nothing to merge.
+ *
+ * Agreement is the mean over the questions that at least two people were
+ * asked, free text aside. When people disagree on an answer that opens a
+ * further question, that disagreement counts once, there.
+ */
+export function formConsensus(schema: FormSchema, answers: FormAnswer[]): Consensus {
+  const n = answers.length;
+  if (n === 0) return { answer: null, agreement: 0, annotators: 0 };
+  const given = answers.map((a) => shownValues(schema, a.values));
+  if (n === 1) return { answer: { values: given[0] }, agreement: 1, annotators: 1 };
+
+  const asked = given.map((values) => shownIds(schema, values));
+  const merged: Record<string, FormValue> = {};
+  const agreements: number[] = [];
+  for (const input of formInputs(schema)) {
+    if (isFreeText(input)) continue;
+    const values = given
+      .filter((_, i) => asked[i].has(input.id))
+      .map((all) => valueOf(all, input.id));
+    if (values.length >= 2) agreements.push(inputAgreement(input, values));
+    // conditions only look back, so what is merged so far decides
+    if (!shownIds(schema, merged).has(input.id)) continue;
+    const value = mergeInput(input, values);
+    if (value !== undefined) merged[input.id] = value;
+  }
+  const lost = Object.keys(merged).length === 0 && given.some((all) => Object.keys(all).length > 0);
+  return {
+    answer: lost ? null : { values: merged },
+    agreement: agreements.length
+      ? round(agreements.reduce((sum, a) => sum + a, 0) / agreements.length, 4)
+      : null,
+    annotators: n,
+  };
+}
+
 /** Merges the accepted answers of one task into a single consensus answer. */
 export function consensus(schema: TaskSchema, answers: Answer[]): Consensus {
   switch (schema.kind) {
@@ -224,5 +348,7 @@ export function consensus(schema: TaskSchema, answers: Answer[]): Consensus {
       return nerConsensus(answers as NerAnswer[]);
     case 'bbox':
       return bboxConsensus(answers as BboxAnswer[]);
+    case 'form':
+      return formConsensus(schema, answers as FormAnswer[]);
   }
 }
