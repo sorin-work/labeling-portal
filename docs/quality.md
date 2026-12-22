@@ -77,6 +77,13 @@ scored from 0 to 1:
 - **Pairwise**: 1 for the same preference, 0.5 when one side is a tie, else 0.
 - **Boxes**: F1 over boxes matched one to one with the same label and an
   intersection over union of at least 0.5.
+- **Custom forms**: the share of the questions in the gold answer that were
+  answered the same. A multiple choice counts the overlap of the two sets; a
+  rating or number is right or wrong, also when it is close. Free text is
+  never scored, nor is a question the gold answer leaves open. A question the
+  annotator was not asked because an earlier answer differs counts as wrong.
+  One that only they were asked does not count, since the answer that opened
+  it already does.
 
 The qualification test uses the same scores; the attempt passes when the
 average, in percent, reaches the project's pass mark.
@@ -192,6 +199,11 @@ page shows:
 They are described with the usual Landis and Koch bands (slight, fair,
 moderate, substantial, almost perfect).
 
+A custom form asks several questions and kappa needs one category per task, so
+it reads the form's main question (`mainInput`), and the page says which one
+that is. An answer that leaves that question open is not a rating. A form
+without a main question shows the mean agreement of its completed tasks.
+
 Image classification counts as categorical, like text classification: its
 label sets get kappa. Entity and box projects use F1 between annotators
 instead; the page shows the mean agreement of completed tasks. Which kinds
@@ -228,6 +240,29 @@ merged:
 - Entities: spans marked by a majority of annotators.
 - Boxes: boxes clustered by label and overlap; clusters drawn by a majority are
   averaged.
+- Custom forms: question by question.
+  - Single choice and yes/no: the most given answer, none on a tie. Multiple
+    choice: the choices more than half picked.
+  - Rating and number: the median, if more than half gave one. Between two
+    ratings or whole numbers it is rounded down, so the consensus always holds
+    values a person could have entered and can become a gold answer.
+  - Free text is never merged. The texts are in the submissions and in the
+    export. Only when a single answer is all there is, it is the consensus as
+    it stands, texts included.
+  - A question that was only asked in some cases is decided by those who were
+    asked. It is part of the consensus only when the consensus itself would
+    ask it.
+  - A question without a result is left out and the others stay. There is no
+    consensus at all when nothing is left.
+
+The agreement of a form is the mean over the questions that at least two
+annotators were asked, free text aside: for choices, yes/no and numbers the
+share behind the most given answer, for a multiple choice the share behind each
+chosen answer, for a rating how close the ratings are (4 and 5 out of 5 are
+75% alike). An optional question left open counts as an answer of its own.
+Questions weigh the same, so in a long form a split on one important question
+moves the number little. A form of nothing but free text has no agreement, and
+an agreement threshold lets its tasks complete.
 
 ## Low agreement: extra annotators and adjudication
 

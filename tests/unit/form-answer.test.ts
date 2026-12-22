@@ -388,6 +388,33 @@ describe('import and export of a form', () => {
     expect(sampleFile(text, 'jsonl')).not.toContain('_gold');
   });
 
+  it('takes its own export back, without gold where only texts were given', () => {
+    const line = (consensus: object, id: string) =>
+      JSON.stringify({
+        task_id: id,
+        external_id: id,
+        data: { title: 'Kettle', photo: '/k.png' },
+        consensus,
+        annotations: [],
+      });
+    const file = [
+      line({ values: { note: 'Only a text' } }, 'a'),
+      line({ values: {} }, 'b'),
+      line({ values: { state: 'new', note: 'Some text' } }, 'c'),
+    ].join('\n');
+    const parsed = parseImport(file, 'JSONL', product);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.rows.map((r) => r.gold ?? null)).toEqual([
+      null,
+      null,
+      { values: { state: 'new', note: 'Some text' } },
+    ]);
+    // written by hand it is a mistake, and so is another form's answer
+    const own = JSON.stringify({ title: 'K', photo: '/k.png', _gold: { values: {} } });
+    expect(parseImport(own, 'JSONL', product).errors).toHaveLength(1);
+    expect(parseImport(line({ values: { x: 1 } }, 'd'), 'JSONL', product).errors).toHaveLength(1);
+  });
+
   it('previews a task of a form that shows no field', () => {
     const blind = form([{ id: 'x', type: 'yes_no', label: 'X' }]);
     expect(mainField(blind)).toBe('');

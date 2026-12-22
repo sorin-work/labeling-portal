@@ -270,7 +270,7 @@ function OptionQuestion({
           </button>
         )}
       </div>
-      {readOnly && !answered && <NotAnswered />}
+      {readOnly && !answered && <NoAnswer />}
     </fieldset>
   );
 }
@@ -280,8 +280,8 @@ function toggled(picked: string[], choice: string): string[] | undefined {
   return next.length ? next : undefined;
 }
 
-function NotAnswered() {
-  return <p className="mt-1 text-sm italic text-slate-500">Not answered</p>;
+function NoAnswer() {
+  return <p className="mt-1 text-sm italic text-slate-500">No answer</p>;
 }
 
 /** Text and number boxes: the label, the hint, the box, and what is wrong once it was left. */
@@ -314,7 +314,7 @@ function BoxQuestion({
           <Label input={input} />
         </p>
         {value === undefined ? (
-          <NotAnswered />
+          <NoAnswer />
         ) : (
           <p className="mt-1 whitespace-pre-wrap break-words rounded-md bg-slate-50 px-3 py-2 text-sm leading-6">
             {stored}

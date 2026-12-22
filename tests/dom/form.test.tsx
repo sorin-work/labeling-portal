@@ -213,7 +213,7 @@ describe('a custom form', () => {
     expect(screen.getAllByRole('img')).toHaveLength(1);
   });
 
-  it('says in a read-only view what was not answered', async () => {
+  it('says in a read-only view what has no answer', async () => {
     const { container } = render(
       <main>
         <LabelingInterface
@@ -226,7 +226,7 @@ describe('a custom form', () => {
       </main>,
     );
     // brand, clear and size; the hidden question is not one of them
-    expect(screen.getAllByText('Not answered')).toHaveLength(3);
+    expect(screen.getAllByText('No answer')).toHaveLength(3);
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText('0')).toBeTruthy();
     await expectAccessible(container);

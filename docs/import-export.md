@@ -16,6 +16,37 @@ of an imported row it reads.
 | `ner`                  | `textField`                                       | `entities` (`name`, optional `color`)                               |
 | `pairwise`             | `promptField`, `responseAField`, `responseBField` | `dimensions` (rubric, scored 1-5), `allowTie`, `minRationaleLength` |
 | `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels)                                     |
+| `form`                 | the `field` of every `field` component            | `components`, `mainInput` (see below)                               |
+
+### Custom forms
+
+A `form` is a list of components in page order. Every component has an `id`
+(letters, digits and `_`) and a `type`:
+
+| `type`                          | What it is                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| `section`                       | Starts a group: `title`, `columns` (1 or 2). It lasts until the next section         |
+| `heading`, `note`               | Fixed text: `text`, or `markdown`                                                    |
+| `field`                         | A field of the row: `field`, `label`, `format` (`text`, `markdown`, `code`, `image`) |
+| `single_choice`, `multi_choice` | `choices`: 2 to 30 of `value` (stored) and `label` (shown)                           |
+| `rating`                        | 1 to `max` (2 to 10), with `lowLabel` and `highLabel`                                |
+| `yes_no`                        | Stored as `true` or `false`                                                          |
+| `short_text`, `long_text`       | `minLength`, `maxLength`                                                             |
+| `number`                        | `min`, `max`, `integer`                                                              |
+
+The last four rows are questions. They also have a `label`, a `hint` and
+`required` (true unless it says otherwise).
+
+- `showWhen: {"input": "verdict", "equals": "fix"}` shows a component only
+  while an earlier question has that answer (a multiple choice: includes it).
+  On a section it holds for everything in the section. A question that is not
+  shown is not required, and its value is not stored.
+- `mainInput` names the one single choice or yes/no question that kappa on
+  the quality page reads. Without it the project gets no kappa.
+- An answer is `{"values": {"verdict": "fix", "polite": 4}}`, by component id.
+  A question nobody answered has no key. `false` is the answer No.
+- A schema is data. Nothing in it is run, and Markdown is cleaned the way
+  instructions are.
 
 ## Import files
 
@@ -66,9 +97,13 @@ more there are.
 
 Nothing from an import is ever shown as HTML. Text, context columns and
 labels are stored as they were written and shown as plain text. Only a
-project's instructions, which a manager writes, are rendered as Markdown.
+project's instructions, which a manager writes, are rendered as Markdown, and
+in a custom form its notes and the fields it shows with the format `markdown`.
+Raw HTML in them is shown as text, and a picture in a field of the row becomes
+a link, so a text somebody else wrote loads nothing in an annotator's browser.
 
-For image classification and box projects the image address has to be an absolute `http://` or
+For image classification and box projects, and for the fields a custom form
+shows as a picture, the image address has to be an absolute `http://` or
 `https://` URL, or a path on the portal itself that starts with one `/`.
 Anything else is refused: `javascript:`, `data:` and `file:` addresses, and
 `//host/...` addresses that borrow the page's scheme. The server never
@@ -125,6 +160,14 @@ and `suggestion_unchanged`.
 | Entities       |                      | `{"spans": [{"start": 0, "end": 3, "label": "PERSON"}]}`            |
 | Pairwise       | `A`, `B` or `tie`    | `{"preference": "A"}`                                               |
 | Boxes          |                      | `{"boxes": [{"x": 10, "y": 20, "w": 50, "h": 40, "label": "car"}]}` |
+| Custom form    | the main answer      | `{"values": {"verdict": "fix", "polite": 4}}`                       |
+
+The short form of a custom form is the answer to its main question: the value
+of a choice, or `yes` or `no`. The full form may leave questions out, and they
+are then not scored, but it needs at least one that can be: free text cannot.
+An id the form does not have, or a value for a question that would not be
+asked with these answers, fails the line. A `_prediction` for a form may be
+free text alone.
 
 Span offsets count UTF-16 code units, like JavaScript strings. For boxes the
 image size is taken from `width`/`height` columns when the gold answer does not
@@ -217,6 +260,11 @@ annotator for a task that has a consensus. Columns, in this order:
 | Entities       | `entities` (`TYPE:text; TYPE:text`)                                       |
 | Pairwise       | `preference`, `a_<dimension>` and `b_<dimension>` per rubric, `rationale` |
 | Boxes          | `boxes` (JSON list)                                                       |
+| Custom form    | `input_<id>` per question, in page order                                  |
+
+In the columns of a custom form a multiple choice is joined with `|`, yes/no
+is `yes` or `no`, choices are their `value`, and an empty cell is a question
+without an answer.
 
 `answer` holds the whole answer as JSON and `data` the imported row as JSON.
 A task without accepted work has no row. A task waiting for adjudication has
@@ -302,6 +350,7 @@ test" ticked) and the others as ordinary tasks.
 - A gold answer for a pairwise task is the preference. The rubric scores of a
   consensus are not part of it.
 - A multi-label consensus without any label is not an answer, so that task
-  comes back without one.
+  comes back without one. So does a custom form whose consensus is free text
+  only, which cannot be scored.
 - The CSV export has no row for a task without accepted work, so such tasks
   are only in the JSON Lines file.

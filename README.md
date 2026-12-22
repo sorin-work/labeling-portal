@@ -12,10 +12,15 @@ or fix the work.
   sampled share or of nothing, pay rate. The schema can still be edited once
   work exists: edits that would break stored answers are refused, and the
   form says why before the save
-- **Five labeling interfaces**: text and image classification (single or multi-label),
+- **Six labeling interfaces**: text and image classification (single or multi-label),
   named-entity span highlighting, pairwise response comparison with a rubric
   (A vs B preference, 1-5 scores per dimension for both sides, written
-  rationale) and bounding boxes on images
+  rationale), bounding boxes on images and custom forms
+- **Custom forms**: a page put together from texts, Markdown, code and
+  pictures of the task and from questions (single and multiple choice, rating,
+  yes/no, text, number), in sections of one or two columns. A question can
+  wait for an earlier answer. Forms go through the queue, review, consensus,
+  gold scores and export like every other kind
 - **Keyboard shortcuts** for every action: a key for each label (1 to 9, 0,
   then letters), a rubric that can be typed, keys for skipping, reviewing and
   fixing, and a list of them behind `?` on every labeling page
