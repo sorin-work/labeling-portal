@@ -27,10 +27,12 @@ const read = (query: string) => readTaskView(new URLSearchParams(query));
 const empty = read('');
 
 const full: TaskView = {
+  show: 'board',
   filter: {
     q: 'broken & “quoted” #1',
     batches: ['b1', 'b2'],
     status: ['OPEN', 'COMPLETE'],
+    stages: ['in_review', 'sent_back'],
     purpose: ['regular', 'retired'],
     review: ['PENDING', 'SENT_BACK'],
     annotators: ['u1'],

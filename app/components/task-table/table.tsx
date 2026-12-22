@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { Badge, cx } from '~/components/ui';
@@ -9,17 +9,12 @@ import {
   type StateColumn,
   type TaskSort,
 } from '~/domain/task-filters';
+import { restInWords, TASK_STAGES } from '~/domain/task-stage';
 import { formatDateTime, REVIEW_BADGES, TASK_STATUS_BADGES } from '~/lib/format';
 import type { TaskRow } from '~/models/task-query.server';
 
-export type RowSelection = {
-  picked: ReadonlySet<string>;
-  /** all that the filter finds is selected, on every page */
-  everything: boolean;
-  /** how many can be picked one by one */
-  max: number;
-  onChange: (picked: ReadonlySet<string>) => void;
-};
+import { PageCheckbox } from './page-checkbox';
+import { useRowPicks, type RowSelection } from './use-row-picks';
 
 /** The columns a header sorts by, and the way the first press sorts. */
 const SORTS: Partial<Record<ColumnKey, { key: SortKey; desc: boolean }>> = {
@@ -63,6 +58,16 @@ function cellOf(row: TaskRow, key: ColumnKey): ReactNode {
           {TASK_STATUS_BADGES[row.status].label}
         </Badge>
       );
+    case 'stage':
+      if (row.stage === null) return none;
+      return (
+        <>
+          {TASK_STAGES[row.stage].label}
+          {row.rest.length > 0 && (
+            <span className="text-slate-500">, also {restInWords(row.rest)}</span>
+          )}
+        </>
+      );
     case 'answers':
       return (
         <>
@@ -99,41 +104,11 @@ function cellOf(row: TaskRow, key: ColumnKey): ReactNode {
   }
 }
 
-/** The header of the selection column: picks or lets go of the rows on this page. */
-function PageCheckbox({
-  state,
-  disabled,
-  onChange,
-}: {
-  state: 'none' | 'some' | 'all';
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = state === 'some';
-  }, [state]);
-  return (
-    <input
-      ref={ref}
-      type="checkbox"
-      checked={state === 'all'}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.checked)}
-      aria-label="Select all tasks on this page"
-    />
-  );
-}
-
 /**
  * The tasks as a table. The rows are given and nothing here knows how they
  * were found. It scrolls inside itself, so the header row and the task's
  * number stay in view and the page never gets wider than the screen.
- *
- * Rows are picked with their checkboxes. From one of those the up and down
- * arrows go to the next row's, and with Shift they take the row along, as a
- * click with Shift does for all rows in between. These keys only work on the
- * checkboxes, which is why they are not in the page-wide key map.
+ * Rows are picked with their checkboxes (`useRowPicks`).
  */
 export function TaskTable({
   projectId,
@@ -151,45 +126,11 @@ export function TaskTable({
   /** null for people who have nothing to do with a selection */
   selection: RowSelection | null;
 }) {
-  const body = useRef<HTMLTableSectionElement>(null);
-  const lastRow = useRef<number | null>(null);
+  const { list, onKeyDown, onRow, isPicked, page } = useRowPicks<HTMLTableSectionElement>(
+    rows,
+    selection,
+  );
 
-  const pick = (indexes: number[], on: boolean) => {
-    if (!selection) return;
-    const next = new Set(selection.picked);
-    for (const i of indexes) {
-      if (!on) next.delete(rows[i].id);
-      else if (next.size < selection.max) next.add(rows[i].id);
-    }
-    selection.onChange(next);
-  };
-  const onRow = (index: number) => (event: ChangeEvent<HTMLInputElement>) => {
-    const from = lastRow.current;
-    const range = (event.nativeEvent as MouseEvent).shiftKey && from !== null && from < rows.length;
-    const [a, b] = range ? [Math.min(from, index), Math.max(from, index)] : [index, index];
-    lastRow.current = index;
-    pick(
-      Array.from({ length: b - a + 1 }, (_, i) => a + i),
-      event.target.checked,
-    );
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLTableSectionElement>) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const boxes = [...(body.current?.querySelectorAll<HTMLInputElement>('input') ?? [])];
-    const at = boxes.indexOf(event.target as HTMLInputElement);
-    const to = at + (event.key === 'ArrowDown' ? 1 : -1);
-    if (at < 0) return;
-    event.preventDefault();
-    if (!boxes[to]) return;
-    boxes[to].focus();
-    if (event.shiftKey) {
-      pick([to], boxes[at].checked);
-      lastRow.current = to;
-    }
-  };
-
-  const chosen = rows.filter((r) => selection?.everything || selection?.picked.has(r.id)).length;
   const header = (key: SortKey | null, label: string, first: boolean) => {
     if (!key) return label;
     const active = sort.key === key;
@@ -236,16 +177,7 @@ export function TaskTable({
           <tr>
             {selection && (
               <th scope="col" className={cx(headCell, 'left-0 z-20 w-10 min-w-10')}>
-                <PageCheckbox
-                  state={chosen === 0 ? 'none' : chosen === rows.length ? 'all' : 'some'}
-                  disabled={selection.everything}
-                  onChange={(on) =>
-                    pick(
-                      rows.map((_, i) => i),
-                      on,
-                    )
-                  }
-                />
+                <PageCheckbox {...page} disabled={selection.everything} />
               </th>
             )}
             <th
@@ -267,9 +199,9 @@ export function TaskTable({
             ))}
           </tr>
         </thead>
-        <tbody ref={body} onKeyDown={onKeyDown}>
+        <tbody ref={list} onKeyDown={onKeyDown}>
           {rows.map((row, i) => {
-            const on = !!selection && (selection.everything || selection.picked.has(row.id));
+            const on = isPicked(row.id);
             const tone = on ? 'bg-indigo-50' : 'bg-white';
             return (
               <tr key={row.id} className={tone}>

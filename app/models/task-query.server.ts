@@ -17,9 +17,11 @@ import {
   type TaskSort,
 } from '~/domain/task-filters';
 import { mainField, requiredFields, type TaskSchema } from '~/domain/task-schema';
+import { restOf, taskStage } from '~/domain/task-stage';
 import { prisma, utc } from '~/lib/db.server';
 
 import { projectSchema } from './projects.server';
+import { atStage } from './task-stage.server';
 
 /**
  * The tasks of a project by the filters of `domain/task-filters.ts`: which
@@ -131,7 +133,7 @@ const PURPOSES: Record<TaskFilter['purpose'][number], Prisma.Sql> = {
  * back, not any task of Ana's where somebody's work was.
  */
 export function taskWhere(
-  project: Pick<Project, 'id' | 'schema'>,
+  project: Pick<Project, 'id' | 'schema' | 'overlap'>,
   filter: TaskFilter,
   now = new Date(),
 ): Prisma.Sql {
@@ -158,6 +160,7 @@ export function taskWhere(
   if (filter.status.length) {
     all.push(isOneOf(Prisma.sql`t.status`, filter.status, Prisma.sql`"TaskStatus"`));
   }
+  if (filter.stages.length) all.push(atStage(project, filter.stages, now));
   if (filter.purpose.length) {
     all.push(
       Prisma.sql`(${Prisma.join(
@@ -217,7 +220,7 @@ export function taskWhere(
 
 /** The conditions of a selection. Picked ids of another project match nothing. */
 export function selectionWhere(
-  project: Pick<Project, 'id' | 'schema'>,
+  project: Pick<Project, 'id' | 'schema' | 'overlap'>,
   selection: TaskSelection,
   now = new Date(),
 ): Prisma.Sql {
@@ -487,6 +490,9 @@ export async function taskRows(
     for (const a of submitted) {
       if (a.reviewStatus) reviews.set(a.reviewStatus, (reviews.get(a.reviewStatus) ?? 0) + 1);
     }
+    // gold tasks go to everyone and qualification questions to nobody: neither is ever full
+    const needed = t.isGold || t.isQualification ? null : project.overlap + t.extraSlots;
+    const staged = { status: t.status, needed, answers: [...submitted, ...working] };
     return [
       {
         id: t.id,
@@ -495,12 +501,14 @@ export async function taskRows(
         preview: taskPreview(schema, t.data, CELL_LENGTH),
         batch: { id: t.batch.id, name: t.batch.name, paused: t.batch.pausedAt !== null },
         status: t.status,
+        stage: taskStage(staged),
+        /** its answers that are at another stage */
+        rest: restOf(staged),
         isGold: t.isGold,
         goldRetired: t.goldRetiredAt !== null,
         isQualification: t.isQualification,
         submitted: submitted.length,
-        // gold tasks go to everyone and qualification questions to nobody: neither is ever full
-        needed: t.isGold || t.isQualification ? null : project.overlap + t.extraSlots,
+        needed,
         working: working.length,
         reviews: [...reviews].map(([status, count]) => ({ status, count })),
         annotators: unique([...submitted, ...working].map((a) => a.user.name)),
