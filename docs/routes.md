@@ -32,10 +32,10 @@ lists who can open each page.
 | `/projects/:id/audits/new`          | Count what matches and draw a sample     | admin, project manager                       |
 | `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
 | `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
-| `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
+| `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, queue, audience    | admin, project manager                       |
 | `/projects/:id/tasks`               | Every task: filters, views, bulk actions | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
-| `/projects/:id/members`             | Add people, reset qualification          | admin, project manager                       |
+| `/projects/:id/members`             | Add people, tags, reset qualification    | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
@@ -47,8 +47,9 @@ lists who can open each page.
 | `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
 | `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
 | `/people`                           | Members, roles, passwords, sessions      | admin                                        |
+| `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
-| `/account`                          | Your password, sessions, API tokens      | signed in                                    |
+| `/account`                          | Password, sessions, tokens, teams        | signed in                                    |
 | `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
 
 The project's rule checks are saved on the settings page by a form of their

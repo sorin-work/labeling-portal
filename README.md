@@ -53,6 +53,10 @@ or fix the work.
   each annotator, can space gold tasks out ("about one in every N"), can set
   a daily task limit per person and can release a claim someone walked away
   from
+- **Teams and tags**: a batch is for everyone on the project, or only for
+  certain teams, people with a tag ("french", "medical") or people by name.
+  Managers see which batches the people they are for cannot finish, and why.
+  Work that was started is finished and paid, whoever the batch is for by then
 - **Suggested answers**: a `_prediction` column in an import, or a project
   rule (keyword or phrase lists) that runs after the import, suggests an
   answer. Annotators see it as a suggestion and take it or not; it never

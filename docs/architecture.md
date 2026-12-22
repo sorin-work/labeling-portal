@@ -26,6 +26,8 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `Membership`           | A user's role in an org: admin, project manager, reviewer, annotator |
 | `Project`              | Instructions, task schema, overlap, time limit, review share, pay    |
 | `ProjectMember`        | Who may work on or review a project; `qualifiedAt` after the test    |
+| `Team` / `TeamMember`  | People of an org who are given work together; opens no project       |
+| `BatchTeam`            | A team a batch is for; `BatchPerson` is a person it names            |
 | `Batch` / `Task`       | Imported rows. Tasks can be gold (honeypots) or qualification items  |
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
 | `Review`               | A reviewer's decision on a submission: approve, send back or fix     |
@@ -48,8 +50,8 @@ tests/integration/  loaders and actions against a real PostgreSQL
 
 1. An annotator presses **Start**. `claimNextTask` releases expired claims,
    then picks an open task that the annotator may be given (`eligibleFor`:
-   not done or skipped by them, not in a paused batch, fewer live claims and
-   submissions than the project's overlap) in the order described in "Which
+   not done or skipped by them, not in a paused batch or one for other people,
+   fewer live claims and submissions than the project's overlap) in the order described in "Which
    task comes next" below. The task row is locked while the claim is created.
    With a daily task limit on the project (`Project.dailyTaskLimit`), the
    claim is refused (`reason: 'limit'`) once the person's submissions in the
@@ -156,7 +158,8 @@ them what comes next. The order:
    Without the wait, annotators claiming at the same time could get gold as
    their first task and leave a regular slot unused. Without spacing, gold tasks
    stay where their position puts them, as before.
-2. **Batches**: not paused (`Batch.pausedAt`), the highest `Batch.priority`
+2. **Batches**: not paused (`Batch.pausedAt`) and for this annotator (see
+   "Who a batch is for" below), the highest `Batch.priority`
    first, then in the order they were imported (`Batch.createdAt`). The
    batch's lowest task number only settles ties: a task that is moved to
    another batch keeps its number and must not pull that batch forward.
@@ -263,6 +266,57 @@ UPDATE "Task" t SET "takenSlots" = COALESCE((
   WHERE a."taskId" = t.id AND a.status IN ('ACTIVE', 'SUBMITTED')
 ), 0);
 ```
+
+## Who a batch is for
+
+`Batch.audience` is `EVERYONE`, the default, or `CHOSEN`: only the teams
+(`BatchTeam`), tags (`Batch.audienceTags`) and people (`BatchPerson`) chosen
+for it. Being in any of them is enough. Tags are on `ProjectMember` and count
+in that project only. A team lets nobody into a project; its people have to be
+on it too. When the last team, tag or person of a `CHOSEN` batch is gone, the
+batch is for nobody, never for everyone.
+
+- **One rule.** `batchIsFor` in `models/audience.server.ts` is the condition.
+  `eligibleFor` has it, so the claim, its second look under the lock, the
+  dashboard count, extra annotators for low agreement and the "no work" message
+  all follow it. The pick also asks it of the batches, so a batch for other
+  people is passed over once and not task by task. `batchCoverage`, which tells
+  managers what cannot be finished, uses the same condition for everybody.
+- **Its cost.** A batch for everyone is decided by a column of its own row. For
+  the others the database function `batch_names_person` looks the person up. It
+  is a function because three subqueries in the claim were planned on every
+  claim: 0.2 to 0.3 ms more on a claim of 7 ms, also in projects without any
+  such batch. With the function there is no difference to measure there (the
+  20,000 task fixture of the tests, 700 claims each, old and new code taking
+  turns: 7.26 and 7.32 ms, then 15.74 and 15.63 ms on tables that had grown).
+  With all ten batches for a team the claim took 11.10 ms against 10.76.
+- **Only the pick asks.** A held claim, more time for it, its submission, a
+  revision of sent-back work and the pay never look at the audience. Someone
+  who leaves the team, or whose batch is given to others, finishes what they
+  started and is paid. A claim that runs out goes back to the people the batch
+  is for by then, and so does an extra slot. Answers of people who left count.
+- **What cannot be finished.** A person answers a task once, so a task needs as
+  many people as answers. `batchCoverage` counts, per open task, the people who
+  can still answer it (in the audience, able to work on the project, qualified,
+  and not done with the task or skipping it) against the answers it still
+  needs. The batch page, the batch list and the needs-attention list say how
+  many tasks are stuck and why (`coverageProblem` in `domain/audience.ts`). A
+  batch for everyone is only looked at task by task when the project has fewer
+  people than answers per task. Admins may label anywhere, so they count.
+- **Gold** follows the batch it is in. `openBatches` offers batches for the
+  same people as the original's first, and the task table warns before it puts
+  copies among tasks for other people, where they would stand out.
+- **What annotators see.** Their own teams by name on the account page. Not who
+  else is in them, not their tags, and not who a batch is for.
+- **Who manages it.** Teams: admins and project managers (`manageTeams`).
+  Project managers run every project of the organisation already and know who
+  can do what, and a team gives no access. A team cannot be deleted while a
+  batch with work left is for it.
+- **Locks.** Choosing an audience locks the batch row, then the memberships of
+  the people named, then the teams, each by id, before it writes. Removing
+  someone from the organisation deletes their membership first and takes them
+  out of teams and batches after it, so it sees what a change that was faster
+  wrote. No claim waits for any of these.
 
 ## Review sampling
 
@@ -1274,8 +1328,9 @@ its own pages say "audit" for short.
 ## Keeping an eye on things
 
 - The dashboard shows managers a **needs attention** list: submissions waiting
-  for review for more than a day and annotators whose gold accuracy is below
-  80% after at least three gold tasks.
+  for review for more than a day, annotators whose gold accuracy is below
+  80% after at least three gold tasks, and batches the people they are for
+  cannot finish (see "Who a batch is for").
 - Every project has an **activity** tab, and admins have `/audit` for the
   whole organisation. See "Audit trail" below.
 - Sign-in attempts are rate limited per email (ten failures per fifteen
@@ -1538,7 +1593,8 @@ turns an entry into the sentence both pages show, and covers every action.
 
 - **What is recorded**: projects created, copied, launched, paused or
   archived; settings saves with what changed; batches imported, deleted,
-  reprioritised, paused and resumed; people added to or removed from a
+  reprioritised, paused, resumed and given to other people; teams made,
+  renamed, filled and deleted; tags; people added to or removed from a
   project and qualification resets; gold tasks made, edited, retired, brought
   back and rescored; tasks moved to another batch (how many, from where, which
   numbers) and shared views of the task table; review decisions (whose work, which task, the decision
