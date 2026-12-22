@@ -117,6 +117,9 @@ export const PROJECT_PARTS = {
   annotatorHolds: 'own',
   // an address outside, with a secret: decided per project
   webhooks: 'own',
+  // they belong to its tasks
+  storedFiles: 'own',
+  fileUploads: 'own',
 } as const satisfies Record<ProjectPart, Fate>;
 
 type PartsWith<F extends Fate> = {
