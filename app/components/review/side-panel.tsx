@@ -9,6 +9,7 @@ import type { AnnotatorRecord } from '~/models/review-view.server';
 import { MarkdownBody } from '../markdown';
 import { Card, cx } from '../ui';
 import { formatDuration } from '../use-active-time';
+import { PickedCategories } from './category-picker';
 
 /**
  * What is known about a submission, one section under the other. A feature
@@ -95,6 +96,8 @@ export type Round = {
   decision: ReviewDecision;
   qaScore: number | null;
   feedback: string;
+  /** the names of what was picked as wrong */
+  categories: string[];
   createdAt: Date | string;
   overturned: boolean;
   spotCheck: boolean;
@@ -132,6 +135,7 @@ export function EarlierRounds({
               )}
               {r.qaScore !== null && <span className="text-slate-500"> · score {r.qaScore}</span>}
             </div>
+            <PickedCategories labels={r.categories} className="mt-0.5" />
             {r.feedback && (
               <p className="mt-0.5 whitespace-pre-wrap break-words text-slate-600">{r.feedback}</p>
             )}

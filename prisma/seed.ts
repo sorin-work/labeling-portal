@@ -20,6 +20,7 @@ import { seedLlmCheck } from './seed-llm-check';
 import { seedProgressProject } from './seed-progress';
 import { seedQualityAudits } from './seed-quality-audits';
 import { seedComments } from './seed-comments';
+import { seedErrorCategories } from './seed-error-categories';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
 
@@ -270,6 +271,7 @@ async function main() {
     if (spec.kind === 'FORM') await seedFormActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
     await seedReviewRounds(prisma, project.id, spec.kind, ids);
+    await seedErrorCategories(prisma, project.id, spec.kind);
     await seedComments(prisma, project.id, {
       ...ids,
       manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,

@@ -4,6 +4,7 @@ import { parseAgreementThreshold, parseMaxExtraAnnotators } from './adjudication
 import { checkTitle, parseChecks, type Check } from './checks';
 import { parseDailyTaskLimit } from './daily-limit';
 import { DEFAULT_DISPUTE_WINDOW_DAYS } from './disputes';
+import { activeCategories, readCategoryList, type ErrorCategory } from './error-categories';
 import {
   DEFAULT_LLM_DAILY_LIMIT,
   DEFAULT_LLM_MODEL,
@@ -59,6 +60,8 @@ export const PROJECT_PARTS = {
   schema: 'setup',
   prelabel: 'setup',
   checks: 'setup',
+  errorCategories: 'setup',
+  errorCategoryRequired: 'setup',
   status: 'own',
   overlap: 'setup',
   timeLimitMinutes: 'setup',
@@ -272,6 +275,28 @@ const SETTINGS = {
       const left = value.length - fits.length;
       return { value: fits, left: left > 0 ? plural(left, 'rule check') : null };
     },
+  }),
+  // null is the standard list of the kind
+  errorCategories: carried<ErrorCategory[] | null>({
+    usual: null,
+    read: (value) => (value === null ? { ok: true, value: null } : readCategoryList(value)),
+    about: (list) =>
+      list &&
+      `A list of its own of what can be wrong: ${plural(list.length, 'category', 'categories')}`,
+    // the removed ones are kept for old records, which a new project does not have
+    fit: (value) => ({
+      value: Array.isArray(value) ? activeCategories(value as ErrorCategory[]) : value,
+      left: null,
+    }),
+  }),
+  errorCategoryRequired: carried<boolean>({
+    usual: false,
+    read: (value) =>
+      typeof value === 'boolean'
+        ? { ok: true, value }
+        : { ok: false, error: 'must be true or false' },
+    about: (required) =>
+      required ? 'Reviewers have to say what was wrong when they send work back or fix it' : null,
   }),
   overlap: likeForm<number>('overlap', 1),
   timeLimitMinutes: likeForm<number>('timeLimitMinutes', 30),

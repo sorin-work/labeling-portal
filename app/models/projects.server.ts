@@ -3,7 +3,13 @@ import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@pr
 import { settingsChanges } from '~/domain/activity';
 import { parsePrelabel } from '~/domain/prelabel';
 import type { ProjectInput } from '~/domain/project-form';
-import { copiedColumns, type CarriedSetup, type CopiedTable } from '~/domain/project-setup';
+import {
+  copiedColumns,
+  type CarriedSetup,
+  type CopiedTable,
+  carriedValues,
+  USUAL_SETUP,
+} from '~/domain/project-setup';
 import {
   breakingChanges,
   diffSchema,
@@ -19,6 +25,7 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { copiedCategories } from './error-categories.server';
 import { addCheckSettings, copyCheckSettings } from './llm-check.server';
 import { notify } from './notifications.server';
 
@@ -99,7 +106,8 @@ export async function createProject(
   start?: { template: string | null; carried: CarriedSetup },
 ) {
   return prisma.$transaction(async (tx) => {
-    const { prelabel, checks, llmCheck, ...rest } = start?.carried ?? NOTHING_CARRIED;
+    const { prelabel, checks, errorCategories, errorCategoryRequired, llmCheck, ...rest } =
+      start?.carried ?? NOTHING_CARRIED;
     // a carried setting that is not written here would be lost without a word
     rest satisfies Record<string, never>;
     const project = await tx.project.create({
@@ -107,6 +115,8 @@ export async function createProject(
         ...projectData(orgId, input),
         prelabel: prelabel ?? Prisma.DbNull,
         checks: checks as Prisma.InputJsonValue,
+        errorCategories: errorCategories ?? Prisma.DbNull,
+        errorCategoryRequired,
       },
     });
     if (llmCheck) await addCheckSettings(tx, project.id, llmCheck);
@@ -124,7 +134,7 @@ export async function createProject(
   });
 }
 
-const NOTHING_CARRIED: CarriedSetup = { prelabel: null, checks: [], llmCheck: null };
+const NOTHING_CARRIED: CarriedSetup = carriedValues(USUAL_SETUP);
 
 function projectData(orgId: string, input: ProjectInput) {
   return {
@@ -514,7 +524,7 @@ const COPY_TABLE: Record<
  */
 export async function duplicateProject(project: Project, actorId: string) {
   return prisma.$transaction(async (tx) => {
-    const { schema, prelabel, checks, ...columns } = copiedColumns(project);
+    const { schema, prelabel, checks, errorCategories: _, ...columns } = copiedColumns(project);
     const copy = await tx.project.create({
       data: {
         ...columns,
@@ -524,6 +534,7 @@ export async function duplicateProject(project: Project, actorId: string) {
         schema: schema as Prisma.InputJsonValue,
         prelabel: prelabel === null ? Prisma.DbNull : (prelabel as Prisma.InputJsonValue),
         checks: checks as Prisma.InputJsonValue,
+        errorCategories: copiedCategories(project),
       },
     });
     for (const copyTable of Object.values(COPY_TABLE)) await copyTable(tx, project.id, copy.id);

@@ -1,6 +1,7 @@
 import { data, Form, Link, useNavigation } from 'react-router';
 
 import { LabelingInterface } from '~/components/labeling';
+import { PickedCategories } from '~/components/review/category-picker';
 import { Alert, Badge, Button, Card } from '~/components/ui';
 import type { Answer } from '~/domain/answers';
 import {
@@ -9,12 +10,14 @@ import {
   RESOLVER_REFUSALS,
   resolverRefusal,
 } from '~/domain/disputes';
+import { pickedLabels } from '~/domain/error-categories';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { DECISION_WORDS, DISPUTE_BADGES, formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
 import { projectTitle } from '~/lib/meta';
 import { findDispute, resolveDispute } from '~/models/disputes.server';
+import { projectCategories } from '~/models/error-categories.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
 import type { Route } from './+types/project-dispute';
@@ -56,6 +59,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       decision: review.decision,
       qaScore: review.qaScore,
       feedback: review.feedback,
+      categories: pickedLabels(review.categories, projectCategories(project)),
       decidedAt: review.createdAt,
       corrected: (review.correctedAnswer ?? null) as Answer | null,
     },
@@ -139,6 +143,7 @@ export default function ProjectDispute({ loaderData, actionData }: Route.Compone
             {review.reviewer} {DECISION_WORDS[review.decision]} the work
             {review.qaScore !== null && ` with a quality score of ${review.qaScore}/5`}.
           </p>
+          <PickedCategories labels={review.categories} className="mt-2" />
           {review.feedback && (
             <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{review.feedback}</p>
           )}

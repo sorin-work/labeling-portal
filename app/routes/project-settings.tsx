@@ -2,6 +2,7 @@ import type { ProjectStatus } from '@prisma/client';
 import { data, Form, useNavigation } from 'react-router';
 
 import { CheckEditor } from '~/components/check-editor';
+import { ErrorCategoryEditor } from '~/components/error-category-editor';
 import { LlmCheckLink } from '~/components/llm-check-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
@@ -19,6 +20,7 @@ import { redirectWithFlash } from '~/lib/flash.server';
 import { toDay } from '~/lib/dates';
 import { badRequest } from '~/lib/http';
 import { setProjectChecks } from '~/models/checks.server';
+import { projectCategories, setErrorCategories } from '~/models/error-categories.server';
 import { setProjectLimits } from '~/models/forecast.server';
 import { previewTasks } from '~/models/preview-tasks.server';
 import {
@@ -87,6 +89,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       list: all,
       idle: Object.fromEntries(idle.map(({ check, reason }) => [check.id, reason])),
     },
+    errorCategories: { list: projectCategories(project), required: project.errorCategoryRequired },
     // rows for the preview of the task builder
     previewTasks: await previewTasks(project.id),
     prelabel: {
@@ -197,6 +200,34 @@ export async function action({ request, params }: Route.ActionArgs) {
       'Checks saved. They apply to everything handed in from now on.',
     );
   }
+  if (intent === 'error-categories') {
+    const result = await setErrorCategories(
+      project.id,
+      {
+        rows: String(form.get('categories') ?? ''),
+        seen: String(form.get('seen') ?? ''),
+        required: form.get('categoryRequired') === 'on',
+      },
+      current.user.id,
+    );
+    if (!result.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          categoryErrors: result.errors,
+        },
+        { status: result.status },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      result.changed ? 'Categories saved.' : 'The categories are as they were.',
+    );
+  }
   if (intent === 'limits') {
     const limits = parseProjectLimits(form);
     if (!limits.ok) {
@@ -256,7 +287,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, previewTasks, prelabel, checks, limits } = loaderData;
+  const { project, usage, previewTasks, prelabel, checks, limits, errorCategories } = loaderData;
   const navigation = useNavigation();
   return (
     <div className="grid gap-6 lg:grid-cols-3">
@@ -280,6 +311,12 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           checks={checks.list}
           idle={checks.idle}
           schema={checks.schema}
+          result={actionData}
+          busy={navigation.state !== 'idle'}
+        />
+        <ErrorCategoryEditor
+          categories={errorCategories.list}
+          required={errorCategories.required}
           result={actionData}
           busy={navigation.state !== 'idle'}
         />

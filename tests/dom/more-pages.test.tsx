@@ -54,6 +54,7 @@ function revise(kind: Kind, mode: 'revise' | 'compare'): Data<typeof reviseLoade
     draftSeconds: 0,
     takenBack: false,
     feedback: 'Please look again at the second half.',
+    categories: ['Something was missed'],
     editable: mode === 'revise',
     view: { project: { layout: 'STANDARD', locked: false }, choice: NO_CHOICE },
     instructionsHtml: '<p>Read the task and label it.</p>',
@@ -176,6 +177,14 @@ describe('more pages have no axe violations', () => {
 });
 
 const settings: Data<typeof settingsLoader> = {
+  errorCategories: {
+    list: [
+      { key: 'missed', label: 'Something was missed' },
+      { key: 'other', label: 'Something else', needsNote: true },
+      { key: 'old', label: 'Too short', removed: true },
+    ],
+    required: false,
+  },
   project: {
     id: 'p1',
     status: 'ACTIVE',
@@ -257,6 +266,22 @@ const annotator = (userId: string, name: string, flagged: boolean) => ({
 });
 
 const quality: Data<typeof qualityLoader> = {
+  wrong: {
+    decisions: 4,
+    named: 3,
+    spotChecks: 1,
+    table: {
+      columns: [
+        { key: 'missed', label: 'Something was missed', removed: false },
+        { key: 'old', label: 'Too short', removed: true },
+      ],
+      annotators: [{ userId: 'u2', name: 'Bob', counts: [3, 1], total: 4 }],
+      weeks: [
+        { week: '2026-11-09', counts: [0, 1], total: 1 },
+        { week: '2026-11-16', counts: [3, 0], total: 3 },
+      ],
+    },
+  },
   projectId: 'p1',
   annotators: [annotator('u1', 'Ann', false), annotator('u2', 'Bob', true)],
   skipReasons: [{ reason: 'Content is broken or unreadable', count: 2 }],

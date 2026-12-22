@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { BUILTIN_TEMPLATES } from '~/domain/builtin-templates';
 import type { ProjectSetup } from '~/domain/project-setup';
-import { PROJECT_PARTS } from '~/domain/project-setup';
+import { PROJECT_PARTS, carriedValues } from '~/domain/project-setup';
 import { SCHEMA_TEMPLATES } from '~/domain/task-schema';
 import { MAX_TEMPLATES } from '~/models/templates.server';
 import { loader as newLoader, action as newAction } from '~/routes/project-new';
@@ -42,6 +42,11 @@ async function fullProject(orgId: string) {
       schema: SCHEMA_TEMPLATES.text_classification,
       prelabel: { rule: 'keywords', labels: { positive: ['great'] } },
       checks: [{ id: 'fast', rule: 'too_fast', severity: 'warning', settings: { seconds: 5 } }],
+      errorCategories: [
+        { key: 'tone', label: 'Wrong tone' },
+        { key: 'other', label: 'Something else', needsNote: true },
+      ],
+      errorCategoryRequired: true,
       status: 'ACTIVE',
       overlap: 3,
       timeLimitMinutes: 12,
@@ -140,11 +145,9 @@ function formOf(picked: Picked, name = 'July tickets'): Record<string, string | 
     workLayoutLocked: on(setup.workLayoutLocked),
     template: picked.ref,
     carried: JSON.stringify({
-      prelabel: setup.prelabel,
-      checks: setup.checks,
-      llmCheck: setup.llmCheck,
+      ...carriedValues(setup),
     }),
-    carry: ['prelabel', 'checks', 'llmCheck'],
+    carry: Object.keys(carriedValues(setup)),
   };
 }
 const create = (cookie: string, form: Record<string, string | string[]>) =>

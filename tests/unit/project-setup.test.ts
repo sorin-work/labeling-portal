@@ -23,6 +23,8 @@ const changed: ProjectSetup = {
   instructions: '# Read first',
   prelabel: { rule: 'keywords', labels: { positive: ['great'] } },
   checks: [{ id: 'fast', rule: 'too_fast', severity: 'warning', settings: { seconds: 5 } }],
+  errorCategories: [{ key: 'tone', label: 'Wrong tone', needsNote: true }],
+  errorCategoryRequired: true,
   overlap: 3,
   timeLimitMinutes: 12,
   reviewRequired: false,
@@ -119,6 +121,18 @@ describe('readSetup', () => {
         { checks: [{ id: 'a', rule: 'nope', severity: 'block', settings: {} }] },
         'checks: check 1: This rule does not exist',
       ],
+      [{ errorCategories: [{ label: 'x' }] }, 'errorCategories: every category needs a key'],
+      [
+        {
+          errorCategories: [
+            { key: 'a', label: 'x' },
+            { key: 'a', label: 'y' },
+          ],
+        },
+        'errorCategories: two categories have the same key',
+      ],
+      [{ errorCategories: [{ key: 'a', label: '' }] }, 'errorCategories: category 1: Give'],
+      [{ errorCategoryRequired: 'yes' }, 'errorCategoryRequired: must be true or false'],
       [{ llmCheck: { rules: 'x' } }, 'llmCheck: rules must be a list of texts'],
       [{ llmCheck: { rules: [], dailyLimit: 0 } }, 'llmCheck: dailyLimit must be a whole number'],
     ];
@@ -207,7 +221,7 @@ describe('setupOfProject', () => {
 describe('what goes along with the form of a new project', () => {
   const context = { schema, timeLimitMinutes: 12 };
   const text = JSON.stringify(carriedValues(changed));
-  const all = ['prelabel', 'checks', 'llmCheck'];
+  const all = ['prelabel', 'checks', 'errorCategories', 'errorCategoryRequired', 'llmCheck'];
 
   it('is described in words, and only when there is something', () => {
     expect(carriedLines(changed).map((line) => line.part)).toEqual(all);
@@ -218,9 +232,8 @@ describe('what goes along with the form of a new project', () => {
   it('is read back, but only what was left ticked', () => {
     expect(readCarried(text, all, context)).toEqual({ carried: carriedValues(changed), left: [] });
     expect(readCarried(text, ['checks'], context).carried).toEqual({
-      prelabel: null,
+      ...carriedValues(USUAL_SETUP),
       checks: changed.checks,
-      llmCheck: null,
     });
   });
 
@@ -230,13 +243,13 @@ describe('what goes along with the form of a new project', () => {
     const slow = { ...changed.checks[0], settings: { seconds: 60 } };
     const posted = JSON.stringify({ checks: [slow] });
     expect(readCarried(posted, all, { schema, timeLimitMinutes: 1 })).toEqual({
-      carried: { prelabel: null, checks: [], llmCheck: null },
+      carried: carriedValues(USUAL_SETUP),
       left: ['1 rule check'],
     });
   });
 
   it('is nothing when nothing sensible was posted', () => {
-    const none = { prelabel: null, checks: [], llmCheck: null };
+    const none = carriedValues(USUAL_SETUP);
     for (const bad of ['', 'nonsense', '[]', '{"checks":"x"}', '{"llmCheck":5}']) {
       expect(readCarried(bad, all, context)).toEqual({ carried: none, left: [] });
     }

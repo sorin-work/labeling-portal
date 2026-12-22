@@ -99,6 +99,8 @@ describe('the key map', () => {
     ['the review page, looking', { ...at('review', 'viewing'), readOnly: true }],
     ['the review page, about to approve', { ...at('review', 'approving'), readOnly: true }],
     ['the review page, fixing', editing(at('review', 'fixing'))],
+    ['the review page, picking what was wrong', { ...at('review', 'picking'), readOnly: true }],
+    ['the review page, picking during a fix', editing(at('review', 'picking'))],
     ['the audit view, writing findings', { ...at('qualityAudit', 'auditing'), readOnly: true }],
     ['the audit view, only looking', { ...at('qualityAudit', 'looking'), readOnly: true }],
     ['the revise page', editing(at('revise', 'labeling'))],
@@ -175,7 +177,7 @@ describe('the key map', () => {
   it('names a mode that exists for every limited page key', () => {
     const modes: Record<Page, string[]> = {
       work: ['labeling', 'skipping'],
-      review: ['viewing', 'approving', 'fixing'],
+      review: ['viewing', 'picking', 'approving', 'fixing'],
       qualityAudit: ['auditing', 'looking'],
       revise: ['labeling', 'viewing'],
     };

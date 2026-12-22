@@ -3,7 +3,7 @@ import { data, Form, Link, useNavigation, useSearchParams } from 'react-router';
 import { Pagination } from '~/components/pagination';
 import { QualityAuditResults } from '~/components/quality-audit-results';
 import { Alert, Badge, Button, Card, cx } from '~/components/ui';
-import { categoryLabel } from '~/domain/error-categories';
+import { labelsIn, readCategories } from '~/domain/error-categories';
 import { taskPreview } from '~/domain/preview';
 import {
   auditResults,
@@ -79,6 +79,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const slice = shown.slice(page.skip, page.skip + page.take);
   const rows = await taskData(slice.map((i) => i.task.id));
   const schema = projectSchema(project);
+  const labelOf = labelsIn(readCategories(audit.categories, projectSchema(audit).kind));
+  const results = canManage ? auditResults(items.map(asAudited), audit.population) : null;
 
   return {
     projectId: project.id,
@@ -101,7 +103,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     started: mine.last !== null,
     nextId: next?.id ?? null,
     // results rate annotators and reviewers alike, so only managers get them
-    results: canManage ? auditResults(items.map(asAudited), audit.population) : null,
+    results: results && {
+      ...results,
+      categories: results.categories.map((c) => ({ ...c, label: labelOf(c.category) })),
+    },
     stuck: stuck.length,
     people: canManage
       ? {
@@ -129,7 +134,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         audited: i.verdict !== null,
         by: i.auditedBy?.name ?? null,
         verdict: visible ? i.verdict : null,
-        findings: visible ? [...new Set(i.findings.map((f) => categoryLabel(f.category)))] : [],
+        findings: visible ? [...new Set(i.findings.map((f) => labelOf(f.category)))] : [],
         barred: hands.get(i.id)?.has(me) ?? false,
       };
     }),

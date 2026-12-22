@@ -1,10 +1,10 @@
 import { toCsv } from '~/domain/csv';
-import { categoryLabel } from '~/domain/error-categories';
+import { labelsIn, readCategories } from '~/domain/error-categories';
 import { auditFileName, findingsText, worstSeverity } from '~/domain/quality-audit';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { logActivity } from '~/models/activity.server';
-import { requireProject } from '~/models/projects.server';
+import { projectSchema, requireProject } from '~/models/projects.server';
 import { auditItems, requireQualityAudit } from '~/models/quality-audits.server';
 
 import type { Route } from './+types/quality-audit-export';
@@ -38,6 +38,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const project = await requireProject(current, params.projectId, 'manageProjects');
   const audit = await requireQualityAudit(current, project.id, params.auditId);
   const items = await auditItems(audit.id);
+  const labelOf = labelsIn(readCategories(audit.categories, projectSchema(audit).kind));
   await logActivity(prisma, {
     orgId: project.orgId,
     projectId: project.id,
@@ -59,7 +60,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       i.verdict?.toLowerCase(),
       worstSeverity(i.findings)?.toLowerCase(),
       [...new Set(i.findings.map((f) => f.category))].join(' '),
-      findingsText(i.findings, categoryLabel),
+      findingsText(i.findings, labelOf),
       i.note,
       i.auditedBy?.name,
       i.auditedAt?.toISOString(),

@@ -7,6 +7,7 @@
  * a gold edit names the task, not what was answered.
  */
 import { checkTitle } from './checks';
+import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
@@ -27,6 +28,7 @@ export const ACTIVITY_ACTIONS = {
   'template.imported': 'Project template imported',
   'template.changed': 'Project template renamed',
   'template.removed': 'Project template removed',
+  'project.error_categories': 'Categories for what was wrong changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -293,6 +295,8 @@ export function describeActivity(action: string, detail: unknown): string {
         : `renamed the project template “${String(d.from)}” to “${String(d.name)}”`;
     case 'template.removed':
       return `removed the project template “${String(d.name)}”`;
+    case 'project.error_categories':
+      return describeCategoryChanges(d);
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':

@@ -33,6 +33,8 @@ const OWN: Template = {
     instructions: '# Read first',
     prelabel: { rule: 'keywords', labels: { positive: ['great'] } },
     checks: [{ id: 'fast', rule: 'too_fast', severity: 'warning', settings: { seconds: 5 } }],
+    errorCategories: [{ key: 'tone', label: 'Wrong tone' }],
+    errorCategoryRequired: true,
     overlap: 3,
     timeLimitMinutes: 12,
     reviewRequired: false,
