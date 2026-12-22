@@ -152,6 +152,9 @@ or fix the work.
 - **JSON API** under `/api/v1/` with tokens made on the account page:
   projects, batch upload with an `Idempotency-Key`, label export and task
   lookup. See [docs/api.md](docs/api.md)
+- **Webhooks** per project: a signed request to an address of yours when a
+  task is complete, is opened again or a batch is done, tried again for a day
+  when it does not arrive, with every attempt on a page. Public addresses only
 - **Two-step sign-in** with an authenticator app (six-digit codes) and ten
   one-time recovery codes, set up on the account page. An admin can require
   it for admins and project managers (their API tokens too), and reset
@@ -218,27 +221,29 @@ npm run dev              # http://localhost:4421
 
 ## Configuration
 
-| Variable               | Default               | Purpose                                                               |
-| ---------------------- | --------------------- | --------------------------------------------------------------------- |
-| `DATABASE_URL`         | (required)            | PostgreSQL connection string                                          |
-| `SESSION_SECRET`       | dev-only value        | Signs the session cookie; 16+ characters in production (see below)    |
-| `COOKIE_SECURE`        | `true` in production  | Set `false` when serving over plain http                              |
-| `SEED_DEMO`            | `false`               | Docker only: create the demo organisation on start                    |
-| `SHOW_DEMO_LOGINS`     | `false`               | List the demo accounts on the sign-in page                            |
-| `INTERNAL_IMAGE_HOSTS` | (empty)               | Internal hosts that box project images may come from, comma separated |
-| `TEST_DATABASE_URL`    | local `labeling_test` | Database for integration tests (it is truncated between tests)        |
-| `WEB_PORT`             | `4421`                | Host port for the compose setup                                       |
-| `TOTP_KEY`             | dev-only value        | Encrypts the two-step secrets; required (16+) in production to use it |
-| `TRUST_PROXY`          | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket |
-| `JOBS_IN_WEB`          | `true`                | `false` leaves the background jobs to the `worker` service            |
-| `ANTHROPIC_API_KEY`    | (empty)               | Claude API key for the language model check; empty: nothing is sent   |
+| Variable                 | Default               | Purpose                                                                 |
+| ------------------------ | --------------------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`           | (required)            | PostgreSQL connection string                                            |
+| `SESSION_SECRET`         | dev-only value        | Signs the session cookie; 16+ characters in production (see below)      |
+| `COOKIE_SECURE`          | `true` in production  | Set `false` when serving over plain http                                |
+| `SEED_DEMO`              | `false`               | Docker only: create the demo organisation on start                      |
+| `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page                              |
+| `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
+| `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
+| `WEB_PORT`               | `4421`                | Host port for the compose setup                                         |
+| `TOTP_KEY`               | dev-only value        | Encrypts two-step and webhook secrets; both need it (16+) in production |
+| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
+| `JOBS_IN_WEB`            | `true`                | `false` leaves the background jobs to the `worker` service              |
+| `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model check; empty: nothing is sent     |
+| `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks                   |
+| `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
 
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule over an imported
-batch and the language model check of a submission, is a row in the `Job`
-table, so a restart does not lose it and several processes can share it. The app runs the job loop itself. To run it
-in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
+batch, the language model check of a submission and the webhooks, is a row in
+the `Job` table, so a restart does not lose it and several processes can share
+it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
 
 ```bash
@@ -275,6 +280,22 @@ as it is, so do not switch the check on for data that may not leave.
   settings page. No price is shown.
 - A submission without verdicts always says why: still waiting, outside the
   share, over the limit, timed out, declined, cut off, malformed, no key.
+
+## Webhooks
+
+A project can tell another system when a task is complete or a batch is done
+("Settings", then "Open the webhooks"). The payloads, how to check their
+signature and when a request is tried again are in [docs/api.md](docs/api.md#webhooks).
+For whoever runs the server:
+
+- Requests go to addresses that managers type, so only public https addresses
+  are reached. For a receiver inside your network, list its host without the
+  port in `WEBHOOK_INTERNAL_HOSTS`, for example `hooks.internal,10.0.0.5`.
+- Secrets are encrypted with `TOTP_KEY`. Without it no webhook can be made in
+  production. After a change of the key, each webhook needs a new secret.
+- The `worker` service sends them when it runs the jobs, so it needs the same
+  `TOTP_KEY`, `PUBLIC_URL` and `WEBHOOK_INTERNAL_HOSTS` as the app. The compose
+  file passes them to both.
 
 ## Backup and restore
 

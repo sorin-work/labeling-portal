@@ -40,6 +40,7 @@ lists who can open each page.
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
+| `/projects/:id/webhooks[/:hookId]`  | Webhooks: add, test, follow, turn off    | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/comments`                         | Threads on your own work                 | signed in                                    |
@@ -72,6 +73,13 @@ form. It answers 409 while the last try runs, without a key, and when nothing
 was reviewed yet. The verdicts themselves are on `/review/:assignmentId` and
 the task page, for reviewers and managers and never on their own work; no page
 or answer an annotator gets mentions them.
+
+`/projects/:id/webhooks` takes a POST with `url` and `events` and answers with
+`made`, which holds the secret, once. It answers 400 for an address or events
+that are not right, 409 at ten webhooks and 503 without `TOTP_KEY`. The page of
+one webhook takes `intent=save`, `on`, `off`, `test`, `secret`, `delete`, and
+`again` with a `messageId`, which answers 409 when that message is waiting or
+has arrived.
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.
