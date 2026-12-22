@@ -7,6 +7,7 @@
 import { PrismaClient, type Prisma, type Role, type TaskKind } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+import { seedLayouts } from './seed-layouts';
 import {
   seedBoxActivity,
   seedNerActivity,
@@ -240,6 +241,8 @@ async function main() {
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
   }
+
+  await seedLayouts(prisma, org.id);
 
   console.log(
     `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length} projects (password: ${DEMO_PASSWORD})`,

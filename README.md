@@ -19,6 +19,11 @@ or fix the work.
 - **Keyboard shortcuts** for every action: a key for each label (1 to 9, 0,
   then letters), a rubric that can be typed, keys for skipping, reviewing and
   fixing, and a list of them behind `?` on every labeling page
+- **Layouts for the labeling page**: standard (instructions beside the task),
+  focus (only the task, `e` shows the instructions), split (source left, answer
+  right) and wide. A project has a default and can lock it; annotators choose
+  their own per labeling kind, with text size and spacing, and it follows
+  their account. Switching keeps the answer, its undo history and the zoom
 - **Undo and redo** for entity spans and boxes (Ctrl+Z, Ctrl+Shift+Z)
 - **Box editing**: move and resize boxes by dragging or with the arrow keys,
   zoom and pan the image, undo and redo. Reviewers and managers get the same

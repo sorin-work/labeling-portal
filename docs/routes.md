@@ -4,7 +4,8 @@ All pages are server-rendered React Router routes. Pages that change data post
 a form back to the same URL (the route's `action`). Scripts use the JSON API
 under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
-pages, described at the end, is the other route that answers JSON. The table
+pages, described at the end, and `/layout-choice` are the other routes that
+answer JSON. The table
 lists who can open each page.
 
 | Path                                | What                                     | Who                                          |
@@ -110,3 +111,14 @@ against the task schema, because an unfinished answer is not a valid one yet.
 Without a session the answer is the usual redirect to the sign-in page. The
 `Origin` header (or `Referer` without it) has to be this app's own origin, the
 same rule React Router applies to page actions.
+
+## The view of the labeling page
+
+`POST /layout-choice` keeps how the signed-in person wants the labeling page
+to look for one labeling kind. It takes no person and no project: it is
+always their own choice. Fields: `kind` (as in the task schema), `layout`
+(`STANDARD`, `FOCUS`, `SPLIT`, `WIDE`, or empty to follow the project),
+`textSize` (`NORMAL`, `LARGE`, `LARGEST`) and `density` (`COMPACT`,
+`COMFORTABLE`, `SPACIOUS`). It answers `{"ok":true}`, or 400 with
+`{"ok":false,"error":"..."}` for a value it does not know, and has the same
+rule about the origin as the draft autosave.

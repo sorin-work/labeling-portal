@@ -476,7 +476,7 @@ time counts on from the saved value.
 ## Keyboard shortcuts
 
 Every shortcut is a row in one key map, `app/domain/hotkeys.ts`: the keys of
-the work page and the review page (`PAGES`), the keys of each labeling
+the work, review and revise pages (`PAGES`), the keys of each labeling
 interface (`INTERFACE_KEYS`) and the label keys (`1` to `9`, `0` for the
 tenth, then letters). The key handlers, the list behind `?` and the hints
 next to buttons are all made from these tables, so they cannot drift apart.
@@ -554,6 +554,56 @@ pass on what the key map decides. Pairwise score rows are real radio groups:
 one tab stop each, the arrows choose, and a typed digit scores the row that
 has focus (or the first empty one) and moves to the next, A then B for each
 dimension.
+
+## Layouts of the labeling page
+
+The work page and the revise page can be laid out in four ways: **standard**
+(instructions beside the task), **focus** (only the task), **split** (source
+left, answer right, each scrolling on its own) and **wide** (the whole width,
+instructions under the task). `app/domain/work-layout.ts` decides which one,
+`app/components/work-view.tsx` has the parts of the page and `app/app.css`
+draws them.
+
+- **Which one wins** (`chooseLayout`): the project's when it is locked
+  (`Project.workLayoutLocked`), else the person's own for this labeling kind
+  (`LayoutChoice`, one row per person and kind), else the project's default
+  (`Project.workLayout`), else standard. Text size and spacing are always the
+  person's, also in a locked project: someone may need the larger text.
+- **One tree.** The layout, text size and spacing are attributes on
+  `.work-view`, and the stylesheet arranges the same elements. Nothing is
+  mounted again on a switch, so the answer, undo, the zoom and the working
+  time stay. The loader sends the choice and the server writes the
+  attributes, so the first paint is already the right layout.
+- **Order.** The parts are in the page in the order they are read, and every
+  layout shows them in that order. The stylesheet must not reorder them (no
+  `order`, no reversed rows, no placed grid cells); a unit test reads it for
+  that. Tab then follows what is seen without any code.
+- **Split** needs to know what is source and what is answer. Every interface
+  is built from `TaskPanes`, `TaskTools`, `TaskSource` and `TaskAnswer`
+  (`components/labeling/panes.tsx`). For entities and boxes the source is the
+  thing that is marked, so it stays the place to work in: the types and tools
+  are above both sides, and the list of what was marked is on the right. The
+  "View" choices say this for each kind (`describeLayout`). A kind that is not
+  in `SPLIT_MEANS` is shown in the standard layout, and the choices say so.
+  Under 64rem, or in a low or zoomed window, the page scrolls as a whole.
+- **Areas that scroll** (a side of the split page, a long response, the
+  instructions) are a tab stop while they scroll and hold nothing else that
+  takes focus (`useScrollStop`), so the keyboard can scroll them.
+- **Instructions.** `e` goes to them and back. In focus it opens and closes
+  them. They open by themselves there when they changed since the last
+  submission, or when the person has not handed in anything yet. The notice
+  that they changed, the time warning, "Take back the last task" and errors
+  are above the task in every layout; focus only leaves out the batch name and
+  the count for today (`.work-extra`).
+- **Text size** moves Tailwind's type scale by 1.15 or 1.35 in `rem`, so it
+  adds to the browser's zoom and font size. **Spacing** changes gaps, padding
+  and the lines of the task's text. It never changes the size of a button.
+- **Saving** is a `fetch` to `/layout-choice`, like the draft autosave, so a
+  save that fails does not take the task off the screen. The page then says
+  so, and the choice holds until it is left. Choices are saved one after
+  another, and the page keeps them across "Submit and next".
+- A reviewer's correction and a gold check show two answers side by side
+  already. Only text size and spacing apply there.
 
 ## Suggested answers
 
@@ -1418,7 +1468,8 @@ schema union:
 5. `app/domain/schema-diff.ts`: which edits of the new schema are safe. If its
    answers name labels in a new place, `schemaUsage` in
    `app/models/projects.server.ts` has to count them.
-6. `app/components/labeling/`: the interface, wired up in `index.tsx`.
+6. `app/components/labeling/`: the interface, wired up in `index.tsx` and
+   built from the parts in `panes.tsx`.
 7. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
    keys it needs.
 8. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
@@ -1432,6 +1483,8 @@ the kind with `===` or ask for one field and have to be checked by hand:
   the import checks it as an image address (`parseImport`).
 - `TaskContext` hides `width` and `height` only for box tasks, which read
   them themselves.
+- `SPLIT_MEANS` in `app/domain/work-layout.ts`: what source and answer are
+  for the kind. Left out, the split layout is not split for it.
 - An image kind reports a picture that did not load (`onImageFailed`).
   The interface takes no labels then, and the work, revise and review
   pages hand nothing in: Skip, or on review Send back, is the way on.
