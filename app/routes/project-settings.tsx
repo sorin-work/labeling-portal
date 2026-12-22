@@ -6,6 +6,7 @@ import { LlmCheckLink } from '~/components/llm-check-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
 import { Alert, Button, Card } from '~/components/ui';
+import { WebhooksLink } from '~/components/webhooks';
 import { readChecks } from '~/domain/checks';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
@@ -330,6 +331,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           )}
         </Form>
         <LlmCheckLink projectId={project.id} />
+        <WebhooksLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">
             Start a new project with the same schema, instructions, rates and members.

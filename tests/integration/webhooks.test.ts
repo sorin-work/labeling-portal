@@ -4,11 +4,13 @@ import type { AddressInfo } from 'node:net';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { describeActivity } from '~/domain/activity';
 import type { WebhookEvent } from '~/domain/webhooks';
 import { sendWebhook } from '~/lib/webhook-sender.server';
 import { adjudicateTask } from '~/models/adjudication.server';
 import { openDispute, resolveDispute } from '~/models/disputes.server';
 import { runDueJobs } from '~/models/jobs.server';
+import { duplicateProject } from '~/models/projects.server';
 import { claimNextTask, submitAssignment } from '~/models/queue.server';
 import { recordReview } from '~/models/reviews.server';
 import { moveTasks, planMove } from '~/models/task-bulk.server';
@@ -24,15 +26,23 @@ import {
   setWebhookEnabled,
   updateWebhook,
 } from '~/models/webhooks.server';
+import { action as oneAction, loader as oneLoader } from '~/routes/project-webhook';
+import { action as listAction, loader as listLoader } from '~/routes/project-webhooks';
 
 import {
   addToProject,
+  cookieFor,
   createMember,
   createOrg,
   createTasks,
   createTestProject,
+  locationOf,
+  makeRequest,
+  payload,
   prisma,
   resetDb,
+  run,
+  statusOf,
   submitWork,
 } from './helpers';
 
@@ -699,5 +709,151 @@ describe('where a webhook may go', () => {
     expect(await send('https://gone.example.test/', { resolve })).toMatchObject({ error: 'dns' });
     // http where https is spoken
     expect(await send(`https://127.0.0.1:${port}/`)).toMatchObject({ ok: false, statusCode: null });
+  });
+});
+
+describe('the webhook pages', () => {
+  async function world() {
+    const s = await setup({ rows: 1 });
+    const params = { projectId: s.project.id };
+    const cookie = await cookieFor(s.pm, s.org.id);
+    const path = `/projects/${s.project.id}/webhooks`;
+    return { ...s, params, cookie, path, one: { ...params, webhookId: s.hook } };
+  }
+
+  it('are for admins and project managers of the organisation', async () => {
+    const { org, project, people, reviewer, params, path, one } = await world();
+    const other = await createOrg();
+    const stranger = await createMember(other.id, 'ADMIN');
+    for (const [who, orgId, status] of [
+      [people[0], org.id, 403],
+      [reviewer, org.id, 403],
+      [stranger, other.id, 404],
+    ] as const) {
+      const cookie = await cookieFor(who, orgId);
+      const get = makeRequest(path, { cookie });
+      expect(statusOf(await run(listLoader, get, params))).toBe(status);
+      expect(statusOf(await run(oneLoader, get, one))).toBe(status);
+      const form = { url: address(), events: 'task.completed', intent: 'delete' };
+      expect(statusOf(await run(listAction, makeRequest(path, { cookie, form }), params))).toBe(
+        status,
+      );
+      expect(statusOf(await run(oneAction, makeRequest(path, { cookie, form }), one))).toBe(status);
+    }
+    expect(await prisma.webhook.count({ where: { projectId: project.id } })).toBe(1);
+  });
+
+  it('do not open or change a webhook through another project', async () => {
+    const { org, cookie, hook } = await world();
+    const elsewhere = await createTestProject(org.id);
+    const params = { projectId: elsewhere.id, webhookId: hook };
+    expect(statusOf(await run(oneLoader, makeRequest('/', { cookie }), params))).toBe(404);
+    for (const intent of ['off', 'on', 'test', 'secret', 'delete', 'save']) {
+      const form = { intent, url: address(), events: 'task.completed' };
+      expect(statusOf(await run(oneAction, makeRequest('/', { cookie, form }), params))).toBe(404);
+    }
+    expect(await hookRow(hook)).toMatchObject({ enabled: true });
+    expect(await prisma.webhookMessage.count()).toBe(0);
+  });
+
+  it('show a new secret once and never again', async () => {
+    const { project, params, cookie, path } = await world();
+    const form = { url: address('/new?token=abc'), events: ['task.completed', 'batch.completed'] };
+    const result = await run(listAction, makeRequest(path, { cookie, form }), params);
+    const { made } = payload<{ made: { id: string; secret: string } }>(result);
+    expect(made.secret).toMatch(/^whsec_/);
+    const row = await hookRow(made.id);
+    for (const [loader, at] of [
+      [listLoader, params],
+      [oneLoader, { ...params, webhookId: made.id }],
+    ] as const) {
+      const shown = JSON.stringify(await run(loader, makeRequest(path, { cookie }), at));
+      expect(shown).not.toContain(made.secret);
+      expect(shown).not.toContain(row.secret);
+    }
+    // the trail names the host, not the key in the address and not the secret
+    const trail = JSON.stringify(
+      await prisma.activity.findMany({ where: { projectId: project.id } }),
+    );
+    expect(trail).toContain('webhook.created');
+    expect(trail).toContain(`127.0.0.1:${port}`);
+    expect(trail).not.toMatch(/abc|whsec|\/new/);
+  });
+
+  it('refuse an address inside the network and keep what was typed', async () => {
+    const { params, cookie, path } = await world();
+    const form = { url: 'https://169.254.169.254/latest', events: 'task.completed' };
+    const result = await run(listAction, makeRequest(path, { cookie, form }), params);
+    expect(statusOf(result)).toBe(400);
+    expect(payload(result)).toMatchObject({
+      errors: { url: expect.stringMatching(/inside a network/) },
+      values: { url: form.url },
+    });
+    expect(await prisma.webhook.count()).toBe(1);
+  });
+
+  it('allow ten webhooks in a project', async () => {
+    const { project, pm, params, cookie, path } = await world();
+    for (let i = 0; i < 9; i++) {
+      await createWebhook(project, { url: address(`/${i}`), events: ALL }, pm.id);
+    }
+    const form = { url: address('/eleven'), events: 'task.completed' };
+    const result = await run(listAction, makeRequest(path, { cookie, form }), params);
+    expect(statusOf(result)).toBe(409);
+    expect(await prisma.webhook.count()).toBe(10);
+  });
+
+  it('record what changed, and nothing for a save that changes nothing', async () => {
+    const { project, cookie, one } = await world();
+    const post = (form: Record<string, string | string[]>) =>
+      run(oneAction, makeRequest('/', { cookie, form }), one);
+    await post({ intent: 'save', url: address(), events: ALL });
+    await post({ intent: 'save', url: address('/b'), events: ['task.completed'] });
+    await post({ intent: 'off' });
+    await post({ intent: 'off' });
+    await post({ intent: 'on' });
+    await post({ intent: 'secret' });
+    expect(locationOf(await post({ intent: 'delete' }))).toBe(`/projects/${project.id}/webhooks`);
+    const trail = await prisma.activity.findMany({
+      where: { projectId: project.id },
+      select: { action: true, detail: true },
+    });
+    const host = `127.0.0.1:${port}`;
+    expect(trail.map((t) => describeActivity(t.action, t.detail)).sort()).toEqual(
+      [
+        `made a webhook to ${host} for ${ALL.join(', ')}`,
+        `changed the webhook to ${host}: its address and its events to task.completed`,
+        `turned the webhook to ${host} off`,
+        `turned the webhook to ${host} on`,
+        `made a new secret for the webhook to ${host}`,
+        `deleted the webhook to ${host}`,
+      ].sort(),
+    );
+    expect(await prisma.webhook.count()).toBe(0);
+  });
+
+  it('send a test and then a message again', async () => {
+    const { project, people, hook, cookie, one } = await world();
+    const post = (form: Record<string, string>) =>
+      run(oneAction, makeRequest('/', { cookie, form }), one);
+    expect(payload(await post({ intent: 'test' })).message).toMatch(/^Sending a test/);
+    expect(payload(await post({ intent: 'test' })).message).toMatch(/on its way already/);
+    await runDueJobs();
+    expect(events()).toEqual(['test']);
+    await submitWork(project, people[0].id, yes);
+    await prisma.webhookMessage.updateMany({
+      where: { webhookId: hook, event: 'task.completed' },
+      data: { state: 'FAILED' },
+    });
+    const failed = await prisma.webhookMessage.findFirstOrThrow({ where: { state: 'FAILED' } });
+    expect(statusOf(await post({ intent: 'again', messageId: failed.id }))).toBe(200);
+    expect(statusOf(await post({ intent: 'again', messageId: failed.id }))).toBe(409);
+    expect(statusOf(await post({ intent: 'nope' }))).toBe(400);
+  });
+
+  it('are not copied with a project', async () => {
+    const { project, pm } = await world();
+    const copy = await duplicateProject(project, pm.id);
+    expect(await prisma.webhook.count({ where: { projectId: copy.id } })).toBe(0);
   });
 });

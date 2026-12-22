@@ -50,6 +50,8 @@ export default [
       route('members', 'routes/project-members.tsx'),
       route('settings', 'routes/project-settings.tsx'),
       route('llm-check', 'routes/project-llm-check.tsx'),
+      route('webhooks', 'routes/project-webhooks.tsx'),
+      route('webhooks/:webhookId', 'routes/project-webhook.tsx'),
       route('work', 'routes/project-work.tsx'),
       route('qualification', 'routes/project-qualification.tsx'),
       route('review', 'routes/project-review.tsx'),

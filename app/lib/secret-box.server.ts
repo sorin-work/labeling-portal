@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
-import { totpKey } from './env.server';
+import { totpKey, TotpKeyMissing } from './env.server';
 
 /**
  * Encrypts the two-step secrets, and the secrets webhooks are signed with, at
@@ -16,6 +16,17 @@ export type SecretUse = 'totp' | 'webhook';
 
 function key(use: SecretUse): Buffer {
   return createHash('sha256').update(`labeling-portal ${use} ${totpKey()}`).digest();
+}
+
+/** Whether this server has a key, so that a page can say so before anybody types. */
+export function hasSecretKey(): boolean {
+  try {
+    totpKey();
+    return true;
+  } catch (error) {
+    if (error instanceof TotpKeyMissing) return false;
+    throw error;
+  }
 }
 
 export function sealSecret(plain: string, use: SecretUse = 'totp'): string {

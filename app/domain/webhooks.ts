@@ -102,7 +102,7 @@ export function isPublicAddress(ip: string): boolean {
     // the 6to4 relays (192.88.99.0/24) on top of what an import refuses
     return !isInternalHost(ip) && !(a === 192 && b === 88 && c === 99);
   }
-  if (!ip.includes(':') || isInternalHost(ip)) return false;
+  if (!/^[0-9a-f:]*:[0-9a-f:]*$/i.test(ip) || isInternalHost(ip)) return false;
   const [first, second = ''] = ip.toLowerCase().split(':');
   const block = parseInt(first, 16);
   const next = parseInt(second || '0', 16);
