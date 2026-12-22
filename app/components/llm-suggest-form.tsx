@@ -186,8 +186,9 @@ export function LlmSuggestFields({
         </Field>
       </div>
       <p className="text-sm text-slate-600">
-        A suggestion is never an answer: a person takes it or not, and hands in their own. A change
-        here counts for the next run, not for one that has begun.
+        A suggestion is never an answer: a person takes it or not, and hands in their own. The
+        guidance, the model and the share count from the next run on; the switch and the daily limit
+        count at once.
       </p>
     </fieldset>
   );
