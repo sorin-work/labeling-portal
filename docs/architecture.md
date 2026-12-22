@@ -990,8 +990,8 @@ A task can carry a suggested answer (`Task.suggestion`, with
 `suggestionSource`: `file`, the name of a rule, or `llm`), so annotators correct
 instead of starting from nothing.
 
-- **Where they come from.** A `_prediction` column in the import file (any
-  model that ran elsewhere), or the project's rule (`Project.prelabel`, set
+- **Where they come from.** A `_prediction` column in the import file or the
+  API (any model that ran elsewhere; both are source `file`), or the project's rule (`Project.prelabel`, set
   under Settings). A rule is one entry of `PRELABEL_RULES` in
   `app/domain/prelabel.ts`: a name, the kinds it works for, a zod schema of
   its settings and a function `(schema, data, config) => Answer | null`. Two
@@ -1045,6 +1045,9 @@ instead of starting from nothing.
   model's when it goes among tasks that have those. A project that
   uses only file predictions therefore has gold tasks without suggestions,
   and the quality page says that they can be told apart.
+  Suggestions handed in through the API are written without knowing which
+  tasks are gold, so gold tasks take those (`suggestions.server.ts`), and a
+  batch that hands out tasks takes them only if no gold task is left without.
 
 ## Suggestions from a language model
 
@@ -2114,12 +2117,27 @@ turns an entry into the sentence both pages show, and covers every action.
 
 ## JSON API
 
-- `apiRoute(access, handler)` in `app/lib/api.server.ts` marks a route as
-  part of the API. Only such routes take a token, and each one says whether
-  it reads or writes. It allows only `GET`/`HEAD` for reading and `POST` for
-  writing, refuses a read-only token for writing (the one place that rule
-  lives), and turns what the handler throws into JSON with its status (a
-  redirect becomes 401).
+- **One table.** `ENDPOINTS` in `app/domain/api-endpoints.ts` has every call
+  with its method, path, scope, parameters and bodies; the zod schemas of the
+  bodies are in `domain/api-schemas.ts`. `apiRoute(ENDPOINTS.x, handler)` in
+  `app/lib/api.server.ts` makes a loader or an action of an entry: it allows
+  only the entry's method, asks for its scope (the one place that is done),
+  checks the parameters and the body, and types what the handler gets and
+  answers. A write passes `may` as well, which asks for the role before the
+  body is read and before an earlier answer is given out. What a handler
+  throws becomes JSON with its status (a redirect becomes 401).
+- **The description is made from it.** `domain/openapi.ts` makes the OpenAPI
+  document (`/api/v1/openapi.json`) and `docs/api-calls.md` from the same
+  table and schemas. `npm run docs:api` writes the page, and a test fails when
+  it is old. Tests call the API through `tests/integration/api-client.ts`,
+  which compares every answer with what the description says about it, with
+  no unknown fields allowed; another test asks that every success of every
+  call was seen, and that `routes.ts` and the table have the same addresses.
+- **Scopes** (`domain/api-scopes.ts`) stand beside each other. `READ` and
+  `IMPORT` are what tokens could do before; every call added since then needs
+  `MANAGE`, the reads among them too, so no old token can do more than it
+  could. `ApiToken.readOnly` is still written, for going back a version, and
+  nothing reads it.
 - `requireApiUser` in `app/lib/auth.server.ts` is the only code that reads a
   token, and it only says who it is. It hashes the token, refuses a revoked
   or expired one or one whose person left the organisation, applies the
@@ -2132,8 +2150,35 @@ turns an entry into the sentence both pages show, and covers every action.
 - The API does not have checks of its own. The import page and the API both
   call `importFile` (`app/models/import.server.ts`), the download route and
   the API both call `labelExport`, the task page and the task lookup both
-  call `requireTaskViewer`, and the project routes call `requireProject` and
-  `listProjects` like the pages.
+  call `requireTaskViewer`, the settings page and the API both call
+  `createProject`, `updateProject` and `setProjectStatus`, and gold answers go
+  through `editGoldIn` from both. `changeBatch`, `setGoldAnswers` and
+  `handInSuggestions` put what the pages do one by one into one transaction.
+- **Two people, one form.** `settingsVersion` (`project-settings.server.ts`)
+  is a hash over the settings a form or a PATCH writes. The API gives it out
+  as the `ETag`, the settings page has it in a hidden field, and
+  `updateProject` compares it with what is stored after it has locked the
+  project row. So of two saves that went out from the same settings, one is
+  refused and says so. It is a hash and not a counter, so whatever else writes
+  a setting counts too, and what is not on the form (the checks, the
+  categories) does not get in the way. The page takes a second press as "save
+  mine anyway".
+- **Idempotency keys** are in `ApiAnswer`, per token, with a hash of the
+  request and the answer it got. A model function that changes something takes
+  an `ApiCall` and calls `keep` with its result as the last thing in its
+  transaction, so change, audit entry and stored answer are there together or
+  not at all. The key is unique: of two requests at once the slower one is
+  undone and answers with what the faster one did. Answers older than 30 days
+  go when the token writes again. An import keeps its key on the batch.
+- **The audit trail** says which token it was: `logActivity` takes `token` and
+  puts its id and name in the entry, also in entries of the pages' own kinds.
+- **What a write by API may not give away.** A regular task becomes gold only
+  while nobody was ever given it (any assignment counts), while it does not
+  lack a suggestion that others in its batch have, and while the batch keeps
+  other open tasks. Suggestions go only to tasks nobody was given and not to a
+  batch with a held-out share; gold tasks take them like any other, their list
+  does not mark them, and a batch does not hand out tasks with some gold still
+  without (see "Suggested answers").
 - `ApiToken` keeps the SHA-256 of a token (`tokenHash`, unique) and its first
   characters, never the token. `lastUsedAt` is written at most once a minute.
 - An upload with `Idempotency-Key` stores the key and the SHA-256 of the body

@@ -314,11 +314,11 @@ When tasks carry suggestions (see `docs/architecture.md`), the quality page
 shows, for each annotator, how many of their submissions had one, the share
 they handed in unchanged and the average time on them. It also scores the
 suggestions on gold tasks against the gold answers with `scoreAgainstGold`,
-per source (the import file or the rule). That costs nothing and says how good
+per source (the import file or API, or the rule). That costs nothing and says how good
 the rule is before anyone relies on it.
 
-When tasks have suggestions from the import file and the project has no rule,
-gold tasks are the ones without a suggestion, and the page says that gold can
+When tasks have suggestions from the import file or the API, gold tasks have
+none and the project has no rule, gold tasks are the ones without a suggestion, and the page says that gold can
 be told apart.
 
 Suggestions are not answers. They never count in consensus, agreement, gold
