@@ -96,6 +96,12 @@ or fix the work.
   none. Managers also see the cost so far, which is what the pay report says,
   and an estimate of the total. An optional due date and budget per project
   send the managers one notification when the forecast passes them
+- **Table of all tasks** in a project with columns to choose, filters that
+  combine (batch, status, review, annotator, label, agreement, dates, gold,
+  text and the fields of the imported row), sorting and views that can be
+  saved and shared. Managers move the ticked tasks, or everything the filters
+  find, to another batch, use them as gold or export them, after seeing how
+  many that is
 - **Gold tasks** scored automatically and a **qualification test** before an
   annotator may work on a project. Managers can correct a gold answer (with a
   history of who changed it and why), rescore the stored answers against it

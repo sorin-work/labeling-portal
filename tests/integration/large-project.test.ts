@@ -17,6 +17,8 @@ import { projectForecast, projectMoney } from '~/models/forecast.server';
 import { payoutReport } from '~/models/payouts.server';
 import { openDispute, resolveDispute } from '~/models/disputes.server';
 import { recordReview } from '~/models/reviews.server';
+import { taskPage, taskPageSql, taskWhere } from '~/models/task-query.server';
+import { readTaskView } from '~/domain/task-filters';
 
 import {
   addToProject,
@@ -342,5 +344,15 @@ describe('a project with 20,000 tasks', () => {
     expect(quality.annotators.reduce((s, a) => s + a.skipped, 0)).toBe(skipped);
     expect(quality.annotators).toHaveLength(20);
     expect(quality.agreement.fleiss).not.toBeNull();
+  });
+
+  it('reads one page of the task table from the index, the last as well as the first', async () => {
+    const where = taskWhere(fx.project, readTaskView(new URLSearchParams()).filter);
+    const sort = { key: 'position' as const, desc: false };
+    const end = await taskPage(where, { ...sort, desc: true }, {}, 60);
+    for (const after of [null, end.next]) {
+      const all = await plan(taskPageSql(where, sort, { after }, 50));
+      expect(rowsRead(all, 'Task')).toBeLessThan(200);
+    }
   });
 });

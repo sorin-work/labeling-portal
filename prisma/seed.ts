@@ -31,6 +31,7 @@ import {
   sceneRows,
   streetRows,
 } from './seed-data';
+import { seedTaskViews } from './seed-task-views';
 
 const prisma = new PrismaClient();
 
@@ -258,6 +259,7 @@ async function main() {
       await seedLlmCheck(prisma, project.id);
       const [admin, manager, reviewer] = users;
       await seedQualityAudits(prisma, project.id, { admin, manager, reviewer });
+      await seedTaskViews(prisma, project.id, manager.id);
     }
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'PAIRWISE') await seedChecks(prisma, project.id);

@@ -31,6 +31,7 @@ lists who can open each page.
 | `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
 | `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
 | `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
+| `/projects/:id/tasks`               | Every task: filters, views, bulk actions | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
 | `/projects/:id/members`             | Add people, reset qualification          | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
@@ -88,6 +89,19 @@ managers of the project.
 `/earnings` takes no person from the request. Whose earnings it shows comes
 from the session, so nobody can open someone else's.
 
+`/projects/:id/tasks` keeps all of its state in the address: `q`, `batch`,
+`status`, `purpose` (`regular`, `gold`, `retired`, `qualification`), `review`,
+`annotator` and `label` (each can be repeated), `min` and `max` agreement in
+percent, `date` (`changed`, `imported`, `submitted`, `completed`) with `from`
+and `to`, `field`/`op`/`value` for fields of the imported row, `sort`, `dir`,
+`col` for the columns, `after` or `before` for the page and `view` for the
+saved view it came from. Its POSTs are `view-create`, `view-update`,
+`view-details` and `view-delete` for saved views, for everyone who may open
+the page by the rules in [architecture](architecture.md#the-task-table);
+`plan-move`, `move`, `plan-gold` and `gold` for managers; and `plan-export`
+for those who may export. `move` and `gold` answer 409 with a new plan when it
+is not the one that was confirmed.
+
 The task page also takes what a manager does to a gold task as POSTs: change
 the expected answer, rescore, retire or bring back, and use a completed task
 as gold. Only admins and project managers may send them. Reviewers see on that
@@ -98,7 +112,7 @@ long the claim has run, whether a draft is lost and whether its time is paid.
 The annotator's open page then answers "This task is no longer yours" on
 submit, and its draft saves get 409 `not_active`.
 The search on the batch page also finds a task by the reference an annotator
-quotes from the work page.
+quotes from the work page, and so does the one on the task table.
 
 ## Downloads and probes
 

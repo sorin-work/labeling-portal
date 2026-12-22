@@ -67,6 +67,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
       show: loaderData.audits?.show,
       count: loaderData.audits?.open,
     },
+    { to: `${base}/tasks`, label: 'Tasks', show: can.manage || can.review },
     { to: `${base}/batches`, label: 'Batches', show: can.manage },
     { to: `${base}/export`, label: 'Export', show: can.export },
     { to: `${base}/members`, label: 'Members', show: can.manage },

@@ -223,6 +223,23 @@ column is not renamed or removed, and new ones are added at the end.
   has no label yet. `conll`, `yolo` and `voc` leave such a task without
   labels, since an empty label file would say that there is nothing to label.
 
+### Exporting a selection
+
+The task table (`/projects/:id/tasks`) exports the tasks that are ticked or
+everything its filters find, through the same address with two more
+parameters:
+
+| Parameter | Values                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `select`  | `picked` with up to 200 `task=<id>`, or `filter` with the filter parameters of the table |
+| `expect`  | how many tasks the person was told the file holds                                        |
+
+`scope` and `batch` do not count then: the selection says which tasks, and
+every one of them is in the file, finished or not. Gold and qualification
+tasks are left out as always. When the selection holds another number of tasks
+than `expect` by the time the file is asked for, nothing is sent and the table
+says so. The audit entry has the number of tasks.
+
 ### JSON Lines
 
 One object per task:

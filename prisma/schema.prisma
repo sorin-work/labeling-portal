@@ -176,6 +176,7 @@ model User {
   qualityAuditsAsked    QualityAuditor[]
   qualityItemsAudited   QualityAuditItem[]     @relation("QualityAuditedBy")
   qualityItemsAccepted  QualityAuditItem[]     @relation("QualityAuditReviewer")
+  taskViews             TaskView[]
 }
 
 model Membership {
@@ -271,6 +272,7 @@ model Project {
   llmTrials                LlmTrial[]
   llmUsage                 LlmUsageDay[]
   qualityAudits            QualityAudit[]
+  taskViews                TaskView[]
 
   @@index([orgId])
 }
@@ -391,11 +393,32 @@ model Task {
   assignments     Assignment[]
 
   @@index([projectId, status, position])
+  @@index([projectId, position])
   @@index([batchId, position])
   @@index([batchId, status, position])
   @@index([batchId, status, isGold, position])
   @@index([goldSourceId])
   @@index([projectId, status, escalatedAt])
+}
+
+/// Filters, sort and columns of the task table, kept under a name. Private to
+/// its owner, or shared with everyone who may open the project's tasks.
+model TaskView {
+  id        String   @id @default(cuid())
+  projectId String
+  ownerId   String
+  name      String
+  /// the address of the table in its shortest form (domain/task-filters.ts);
+  /// read like any address, so an old view never breaks the page
+  query     String
+  shared    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([ownerId])
 }
 
 /// One change to a gold task: who made it, when, why, and the expected answer before and after.
