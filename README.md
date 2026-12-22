@@ -15,13 +15,20 @@ or fix the work.
 - **Visual task builder**: put the page annotators work on together without
   JSON. For custom forms a palette, a page and the properties of each part,
   by drag and drop, buttons or keys; for the other kinds lists of labels,
-  entity types with colours and rubric dimensions. A preview beside it can be
+  entity types with colours, rubric dimensions and what to ask about a
+  conversation. A preview beside it can be
   tried out on an example or on a task of the project, with undo and redo and
   the JSON one tab away
-- **Six labeling interfaces**: text and image classification (single or multi-label),
+- **Seven labeling interfaces**: text and image classification (single or multi-label),
   named-entity span highlighting, pairwise response comparison with a rubric
   (A vs B preference, 1-5 scores per dimension for both sides, written
-  rationale), bounding boxes on images and custom forms
+  rationale), bounding boxes on images, rated
+  conversations and custom forms
+- **Rated conversations**: chats with a model, with system prompts, tool calls
+  and code. Every answer of the assistant gets ratings and tags and can be
+  rewritten; the chat as a whole gets the turn where it went wrong and ratings
+  of its own. Each part can be left out. Consensus and agreement are worked
+  out turn by turn
 - **Custom forms**: a page put together from texts, Markdown, code and
   pictures of the task and from questions (single and multiple choice, rating,
   yes/no, text, number), in sections of one or two columns. A question can
