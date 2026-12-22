@@ -304,6 +304,9 @@ export const MAX_ACTIONS = 5;
 export const MAX_MESSAGE = 300;
 export const MAX_NAME = 80;
 
+/** Runs, with what they did, and their jobs are removed after this. */
+export const RUNS_KEPT_DAYS = 90;
+
 /** Failed runs in a row after which an automation turns itself off. */
 export const MAX_FAILURES = 3;
 

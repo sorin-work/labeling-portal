@@ -11,6 +11,7 @@ import {
   firstUnmet,
   isPersonAction,
   MAX_FAILURES,
+  RUNS_KEPT_DAYS,
   storedRule,
   type ActionResult,
   type EventFacts,
@@ -27,7 +28,14 @@ import { can } from '~/lib/permissions';
 import { logActivity } from './activity.server';
 import { HOLD_COLUMN } from './annotator-holds.server';
 import { actorOf, runAction } from './automation-actions.server';
-import { fire, markPresent, tasksLeft, triggerOf } from './automation-events.server';
+import {
+  AUTOMATION_JOB,
+  fire,
+  markPresent,
+  queueMoved,
+  tasksLeft,
+  triggerOf,
+} from './automation-events.server';
 import { managersOf, notify } from './notifications.server';
 import { goldStandings } from './quality.server';
 
@@ -441,6 +449,12 @@ async function perform(tx: Tx, runId: string, now: Date): Promise<void> {
     const outcome = await runAction({ tx, automation, project, run, facts, now }, action);
     results.push({ kind: action.kind, ...outcome });
   }
+  // A pause can leave the queue short: known from here on, but no event for
+  // another automation. After every action, since its lock comes after the rows
+  // of batches, as in setBatchPaused.
+  if (rule.actions.some((action) => action.kind === 'batch_pause')) {
+    await queueMoved(tx, project.id, now, { silent: true });
+  }
   const failed = results.filter((result) => !result.ok);
   await end({
     state: failed.length > 0 ? 'FAILED' : 'DONE',
@@ -577,9 +591,24 @@ export async function scheduleDay(day: string): Promise<void> {
   }
 }
 
+/** Removes runs that ended long ago and the jobs that were theirs. The audit trail keeps what they did. */
+export async function removeOldRuns(now: Date): Promise<void> {
+  const before = new Date(now.getTime() - RUNS_KEPT_DAYS * 24 * 3600_000);
+  await prisma.automationRun.deleteMany({ where: { finishedAt: { lt: before } } });
+  await prisma.job.deleteMany({
+    where: {
+      kind: { in: [AUTOMATION_JOB, AUTOMATION_TIME_JOB] },
+      OR: [{ doneAt: { lt: before } }, { failedAt: { lt: before } }],
+    },
+  });
+}
+
 export const automationDayJob: JobHandler = {
   daily: true,
-  run: (payload) => scheduleDay(text(payload, 'day')),
+  async run(payload, run) {
+    await scheduleDay(text(payload, 'day'));
+    await removeOldRuns(run.now());
+  },
 };
 
 /** The time has come: writes the event, unless the automation has changed or the project is over. */

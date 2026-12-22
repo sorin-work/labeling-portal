@@ -129,6 +129,7 @@ most ten. Copying a project does not copy them.
 | `task.completed`  | A task is complete, or the answer of a complete task changed           |
 | `task.reopened`   | A task that was complete is open again: the answer sent before is void |
 | `batch.completed` | The last open task of a batch is complete, or was moved elsewhere      |
+| `automation`      | An automation of the project says so; it names the webhook itself      |
 | `test`            | Someone pressed "Send a test"                                          |
 
 ```json
@@ -165,6 +166,10 @@ most ten. Copying a project does not copy them.
 - `batch.completed` has `batch` (`id`, `name`, `tasks`, `completedAt`) and
   `links.export`. It is sent again when a batch that was done gets open tasks
   and they are completed.
+- `automation` has `automation` (`id`, `name`), `trigger` (`batch.completed`,
+  `task.adjudication`, `submission.sent_back`, `queue.low` or `time`), `batch`
+  or `task` when it is about one, and `numbers`, such as `tasksLeft`. A name is
+  what a manager typed. It needs no tick on the webhook.
 - No message says who labeled or reviewed a task. Gold tasks and qualification
   questions send nothing and are not in `tasks`, so that number can be smaller
   than the number of rows imported.

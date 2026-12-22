@@ -11,6 +11,7 @@ import {
   decideProposal,
   listProposals,
   removeAutomation,
+  removeOldRuns,
   scheduleDay,
   switchAutomation,
   updateAutomation,
@@ -523,6 +524,23 @@ describe('running', () => {
     // the job that comes late finds nothing to do
     await runDueJobs();
     expect(await notices()).toHaveLength(0);
+  });
+
+  it('forgets runs after ninety days, and never one that still waits', async () => {
+    const { ann, automate } = await setup();
+    const automationId = await automate({ kind: 'submission.sent_back' });
+    const long = new Date(Date.now() - 91 * 24 * 3_600_000);
+    const facts = { userId: ann.id };
+    const about = { automationId, trigger: 'submission.sent_back', facts, createdAt: long };
+    await prisma.automationRun.createMany({
+      data: [
+        { ...about, eventKey: 'old', state: 'DONE', finishedAt: long },
+        { ...about, eventKey: 'waits' },
+        { ...about, eventKey: 'new', state: 'DONE', finishedAt: new Date() },
+      ],
+    });
+    await removeOldRuns(new Date());
+    expect((await runs(automationId)).map((r) => r.eventKey).sort()).toEqual(['new', 'waits']);
   });
 
   it('one that was turned off or removed meanwhile does nothing', async () => {

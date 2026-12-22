@@ -43,6 +43,9 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `LlmCheckResult`       | What came of checking one version of one answer                      |
 | `LlmTrial`             | The last "Try it" of a project; its results hang on it               |
 | `Webhook`              | An address a project tells about events, with its messages, attempts |
+| `Automation`           | "When ..., if ..., then ..." for a project, with its runs            |
+| `AutomationProposal`   | What an automation wants to do about a person; a manager decides     |
+| `AnnotatorHold`        | A manager's decision: review all of their work, give them no tasks   |
 | `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
 
 ## Task lifecycle
@@ -273,7 +276,7 @@ work goes to a reviewer:
 
 - `submitAssignment` asks `decideReview` in `app/domain/review-sampling.ts`
   once per submission and stores the outcome in `Assignment.reviewSample`
-  (`NEW_ANNOTATOR`, `FLAGGED`, `DRAWN` or `NOT_DRAWN`) next to the
+  (`NEW_ANNOTATOR`, `FLAGGED`, `DRAWN`, `PERSON` or `NOT_DRAWN`) next to the
   `reviewStatus` it leads to. Nothing draws again later: pages only read the
   stored value, and the claim is written with a condition on its status, so a
   form posted twice cannot replace the first outcome.
@@ -283,6 +286,9 @@ work goes to a reviewer:
   all of them do. Everything from an annotator the quality page flags for low
   gold accuracy is reviewed too. Only after those two rules does the draw
   decide.
+- A manager can decide that all work of one person is reviewed
+  (`AnnotatorHold.reviewAllAt`, see "Automations"). It is `PERSON` then, also in
+  a project that reviews nothing.
 - Work that is not drawn is `NOT_REQUIRED`: accepted at once, counted towards
   the task's overlap and paid like approved work.
 - Changing the share affects work submitted afterwards. Work already waiting
@@ -899,6 +905,65 @@ the signature), `models/webhooks.server.ts` (queue, job, settings) and
 - **Cleaning up.** `webhook-cleanup` runs daily and removes finished messages,
   their attempts and their jobs after 30 days.
 
+## Automations
+
+A rule of a project: "When ..., if ..., then ...". The code: `domain/automations.ts`
+(triggers, facts, actions, reading a rule, conditions, every sentence; pure),
+`models/automation-events.server.ts` (events become runs),
+`models/automation-actions.server.ts` (what a run does),
+`models/automations.server.ts` (making them, the jobs, proposals) and
+`models/annotator-holds.server.ts` (what was decided about a person).
+
+- **Events are outbox rows.** The transaction that finishes a batch, scores a
+  gold task or takes a task from the queue writes an `AutomationRun` and its job
+  for each automation that listens. A change that is rolled back leaves
+  neither. `(automationId, eventKey)` is unique and the key names the event, so
+  one event fires an automation once. A project without a listening automation
+  pays one count.
+- **Crossing.** Gold accuracy and the length of the queue fire on the way under
+  their value, not while they stay there. An `AutomationMark` says who is under
+  it now; it goes when they are back at or over the value with enough scored
+  tasks, and only then can it fire again. Making, changing or turning on an
+  automation marks who is under the value already, without firing. The accuracy
+  is `goldStandings`, the number of the quality page.
+- **Two at once.** An advisory lock per batch, per project's gold scores or per
+  project's queue makes transactions look one after the other, so two people who
+  finish the last two tasks fire once. They are the last locks of a transaction,
+  in that order, after the ones of the webhooks; then the automation rows
+  `FOR KEY SHARE`, so that removing one cannot make a submission fail.
+- **A run** is one transaction: job row, automation row, run row, then what the
+  actions write. The actions and the end of the run commit together, so a job
+  that runs twice does nothing the second time. What an action cannot do (the
+  batch is gone) fails the run; an exception rolls it back and the job tries
+  again. Three failed runs in a row turn the automation off and tell its maker.
+- **Conditions** use what was true at the event. Only the counts of the project
+  (waiting for review, for adjudication, left to hand out) are taken when the
+  run's turn comes. What is not known never holds.
+- **No chains.** Actions write no events. One that pauses a batch can leave the
+  queue short: the mark is set without a run.
+- **People are only proposed.** `review_all` and `take_off_queue` write an
+  `AutomationProposal` with the numbers of the event. A manager accepts or
+  declines it, never about themselves. Accepting sets an `AnnotatorHold`:
+  `claimNextTask` gives them no new task, or `submitAssignment` sends everything
+  to review. Work that exists, its reviews and its pay are not touched, and a
+  claim they hold can be finished. The hold is apart from `ProjectMember`, so
+  leaving and joining again does not end it; a manager does, on the same page.
+- **Annotators hear nothing** of rules, proposals or measures; somebody without
+  new tasks reads that there are none for them for now. Only admins, managers
+  and reviewers of the project can be told, and never the person it is about,
+  which is checked when the message is sent. A notice names the event, no score.
+- **Webhooks.** An automation can send to one webhook of the project
+  (`queueWebhook`), with nothing about a person in the body. The action is not
+  offered for gold accuracy, since a receiver must not learn that there is gold.
+- **The clock.** `automation-day` adds a job for each timed automation of the UTC
+  day, keyed by automation, day and time; saving one adds today's when the time
+  is still to come. Paused projects run them too, drafts and archived ones do not.
+  The same daily job removes runs that ended 90 days ago.
+- **A new action** is a row of `ACTIONS`, its shape, its fields in the form and
+  its function in `ACTION_RUNNERS`. TypeScript asks for each.
+- **Copies.** "Duplicate project" copies no automations: they name batches and
+  webhooks that the copy does not have.
+
 ## Background jobs
 
 `Job` rows hold work that runs off the request: a kind, a JSON payload, when
@@ -906,7 +971,8 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`webhook`, and `forecast` and `webhook-cleanup`, which run once a day.
+`webhook`, `automation`, `automation-time`, and `forecast`, `webhook-cleanup`
+and `automation-day`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -971,8 +1037,8 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Tests** call `runDueJobs(now)` instead of waiting for timers.
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
-- **Not here**: done and failed jobs other than daily ones and webhooks are
-  never removed (one per import and one per checked submission), and there is no page that
+- **Not here**: done and failed jobs other than daily ones and those of
+  webhooks and automations are never removed (one per import and one per checked submission), and there is no page that
   lists jobs.
 
 ## Language model checks
@@ -1569,18 +1635,21 @@ older than 90 days, so no background job is needed for it. The notices for
 changed instructions go to every member of the project, so they are written
 after the settings save has committed and do not hold the project row.
 
-| Event                                           | Who is told                                |
-| ----------------------------------------------- | ------------------------------------------ |
-| Work sent back or fixed (`recordReview`)        | the annotator                              |
-| A dispute opened                                | the organisation's admins and managers     |
-| A dispute settled                               | the annotator and the reviewer who decided |
-| A gold rescore changed a score (`applyRescore`) | that annotator, only with gold feedback on |
-| A claim released by a manager (`releaseClaim`)  | the annotator                              |
-| Changed instructions (settings save)            | the project's members                      |
-| The forecast passes the due date or the budget  | the organisation's admins and managers     |
-| A reviewer asked to work on a quality audit     | that reviewer                              |
-| A webhook turned off after a day of failures    | who made it, or else admins and managers   |
-| A comment                                       | see "Comments on tasks"                    |
+| Event                                           | Who is told                                  |
+| ----------------------------------------------- | -------------------------------------------- |
+| Work sent back or fixed (`recordReview`)        | the annotator                                |
+| A dispute opened                                | the organisation's admins and managers       |
+| A dispute settled                               | the annotator and the reviewer who decided   |
+| A gold rescore changed a score (`applyRescore`) | that annotator, only with gold feedback on   |
+| A claim released by a manager (`releaseClaim`)  | the annotator                                |
+| Changed instructions (settings save)            | the project's members                        |
+| The forecast passes the due date or the budget  | the organisation's admins and managers       |
+| A reviewer asked to work on a quality audit     | that reviewer                                |
+| A webhook turned off after a day of failures    | who made it, or else admins and managers     |
+| An automation that tells someone                | whom it names, never annotators              |
+| A proposal of an automation                     | the admins and managers, not who it is about |
+| An automation that turned itself off            | who made it, or else admins and managers     |
+| A comment                                       | see "Comments on tasks"                      |
 
 A notification holds what its sentence needs (a task number, an outcome,
 two scores, who acted), never an answer, feedback or a reason. A rescore
@@ -1610,7 +1679,10 @@ turns an entry into the sentence both pages show, and covers every action.
   sign-ins and lockouts; quality audits made and closed, and reviewers asked
   to work on one or taken off it; and the downloads of labels, the quality
   table, the pay report and the results of a quality audit. Tasks settled in adjudication or sent there by hand are
-  recorded too (item 11), and so are comments a manager removed.
+  recorded too (item 11), and so are comments a manager removed; and
+  automations made, changed, switched and removed, what each of them did, and
+  what managers decided about their proposals. An automation has no account:
+  its entries have no `actorId` and name it in `actorName`.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
   not the text. `schema` holds the two schemas, as item 2 wrote it, and is

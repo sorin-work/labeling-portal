@@ -17,7 +17,6 @@ import { can } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
 import { HOLD_COLUMN } from './annotator-holds.server';
-import { queueMoved } from './automation-events.server';
 import { changeBatchPaused, changeBatchPriority } from './batches.server';
 import { managersOf, notify } from './notifications.server';
 import { queueWebhook } from './webhooks.server';
@@ -259,8 +258,6 @@ export const ACTION_RUNNERS: { [K in ActionKind]: Runner<K> } = {
     const id = batchId(ctx, action.batch);
     const result = await changeBatchPaused(tx, project.id, id, actorOf(automation), true, now);
     if (!result.ok && result.error === 'not_found') return GONE;
-    // the queue may be short now: known, but no event for another automation
-    if (result.ok) await queueMoved(tx, project.id, now, { silent: true });
     const name = await batchName(ctx, id);
     return { ok: true, text: result.ok ? `Paused ${name}` : `${name} was paused already` };
   },
