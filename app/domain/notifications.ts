@@ -62,7 +62,9 @@ export function describeNotification(kind: string, detail: unknown): string {
     case 'claim.released':
       return `${who} released your claim on ${task} in ${project}. Your draft is gone and the task went back to the queue.`;
     case 'project.instructions':
-      return `${who} changed the instructions of ${project}.`;
+      return `${who} changed the instructions of ${project}.${
+        d.mustConfirm === true ? ' Read and confirm them before your next task.' : ''
+      }`;
     case 'forecast.due':
       return `The forecast for ${project} is past its due date${
         typeof d.dueDate === 'string' ? ` (${d.dueDate})` : ''

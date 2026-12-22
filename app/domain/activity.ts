@@ -11,12 +11,14 @@ import { describeCheckChanges, llmModelName } from './llm-check';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
+import { sameText } from './text-diff';
 
 /** Every action the trail records, with how the filter on `/audit` names it. */
 export const ACTIVITY_ACTIONS = {
   'project.created': 'Project created',
   'project.settings': 'Project settings changed',
   'project.status': 'Project launched, paused or archived',
+  'project.instructions_lifted': 'Confirmation of the instructions lifted',
   'project.duplicated': 'Project copied',
   'project.prelabel': 'Suggestion rule changed',
   'project.checks': 'Rule checks changed',
@@ -138,7 +140,7 @@ export function settingsChanges(before: ProjectSettings, after: ProjectSettings)
   for (const field of COMPARED) {
     if (before[field] !== after[field]) changes[field] = [before[field], after[field]];
   }
-  if (before.instructions.trim() !== after.instructions.trim()) {
+  if (!sameText(before.instructions, after.instructions)) {
     changes.instructions = [before.instructions.length, after.instructions.length];
   }
   return changes;
@@ -241,12 +243,18 @@ export function describeActivity(action: string, detail: unknown): string {
       return `created the project${project}`;
     case 'project.settings': {
       const parts = describeSettingsChanges(d.changes);
+      const confirm =
+        d.mustConfirm === true
+          ? `. Annotators have to confirm version ${String(d.instructionsVersion)} of the instructions`
+          : '';
       return parts.length
-        ? `changed ${parts.join('; ')}`
+        ? `changed ${parts.join('; ')}${confirm}`
         : 'saved the project settings without changes';
     }
     case 'project.status':
       return `changed the status from ${String(d.from).toLowerCase()} to ${String(d.to).toLowerCase()}`;
+    case 'project.instructions_lifted':
+      return 'stopped asking annotators to confirm the instructions';
     case 'project.duplicated':
       return 'made a copy of this project';
     case 'project.prelabel':
