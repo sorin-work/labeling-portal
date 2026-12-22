@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { describeActivity } from '~/domain/activity';
-import { describeActivity } from '~/domain/activity';
 import type { Answer } from '~/domain/answers';
 import { SCHEMA_TEMPLATES, type SchemaKind, type TaskSchema } from '~/domain/task-schema';
 import {
