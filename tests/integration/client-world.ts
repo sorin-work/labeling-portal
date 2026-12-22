@@ -44,7 +44,7 @@ export async function clientWorld() {
   await addToProject(project.id, ann, ben, rita);
   await prisma.projectClient.create({ data: { projectId: project.id, userId: client.id } });
 
-  const work = [];
+  const work: Array<Awaited<ReturnType<typeof submitWork>> & { reviewId: string }> = [];
   for (const who of [ann, ben, ann, ben]) {
     const done = await submitWork(project, who.id, { labels: ['positive'] });
     const review = await recordReview(done.id, rita.id, {

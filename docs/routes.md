@@ -6,7 +6,9 @@ under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
 pages and their comment panel, described at the end, and `/layout-choice` are the other routes that
 answer JSON. The table
-lists who can open each page.
+lists who can open each page. "Signed in" means the people who do the work:
+a client is refused (403, or 404 for a project) everywhere but on the pages
+that name clients.
 
 | Path                                | What                                     | Who                                          |
 | ----------------------------------- | ---------------------------------------- | -------------------------------------------- |
@@ -26,6 +28,8 @@ lists who can open each page.
 | `/projects/:id/review` (POST)       | Reserve the next one; release a hold     | reviewers; releasing: admin, project manager |
 | `/review/:assignmentId`             | Compare, reserve, decide, or spot check  | reviewers, managers (not on their own work)  |
 | `/projects/:id/disputes`            | Disputes on review decisions             | reviewers, managers                          |
+| `/projects/:id/client-returns`      | Tasks the client sent back               | reviewers, managers                          |
+| `.../client-returns/:returnId`      | Keep or correct one, and answer          | the same (not on their own work)             |
 | `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision   | reviewers, managers (not who decided it)     |
 | `/projects/:id/comments`            | Comment threads, open and resolved       | reviewers, managers                          |
 | `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |
@@ -38,7 +42,7 @@ lists who can open each page.
 | `.../batches/:id/suggestions`       | A language model's run over the batch    | admin, project manager                       |
 | `/projects/:id/tasks`               | Every task: table, board, gallery        | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
-| `/projects/:id/members`             | Add people, tags, reset qualification    | admin, project manager                       |
+| `/projects/:id/members`             | People, tags, qualification; the clients | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
@@ -56,8 +60,29 @@ lists who can open each page.
 | `/people`                           | Members, roles, passwords, sessions      | admin                                        |
 | `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
-| `/account`                          | Password, sessions, tokens, teams        | signed in                                    |
-| `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
+| `/account`                          | Password, sessions, tokens, teams        | signed in, clients too (without tokens)      |
+| `/notifications`                    | Your notifications; POST marks them read | signed in, clients too                       |
+| `/client`                           | The projects of a client                 | clients                                      |
+| `/client/projects/:id`              | Progress by batch, download              | clients added to the project                 |
+| `.../batches/:batchId`              | Finished tasks; accept or send back      | the same                                     |
+| `.../tasks/:taskId`                 | One finished task; mark it as wrong      | the same                                     |
+| `.../quality`                       | Audits a manager showed to clients       | the same                                     |
+| `.../questions[/:threadId]`         | Threads a manager opened; reply          | the same                                     |
+
+The pages under `/client/projects/:id` answer 404 to everybody who is not a
+client on the project, managers included: they have their own. Accepting and
+sending back (`intent=accept`, `intent=send-back` with `which=marked` or
+`which=all`, and `comment`) post the `round` the page was drawn for and get 409
+when somebody decided meanwhile. `intent=mark` with a `note` and
+`intent=unmark` on the page of a task are seen by clients only until the batch
+is sent back. `/projects/:id/client-returns/:returnId` takes `intent=keep` or
+`intent=correct` with the `answer`, both with a `reply` the client reads: 409
+when it is settled already, 403 for someone who may not settle it.
+`intent=keep-rest` with a `batchId` on the list is for managers. On the members
+page `client-add` and `client-remove` take a `userId`, and `client-export`
+takes `allowed=yes` or `no`; `client-show` and `client-hide` on the page of an
+audit show its result to the clients. How it works is in
+[architecture](architecture.md#access-for-clients).
 
 The project's rule checks are saved on the settings page by a form of their
 own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
@@ -197,6 +222,7 @@ These are resource routes that return files or JSON instead of pages.
 | `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                 |
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
+| `GET /client/projects/:id/download?format=&batch=`                       | Finished labels for a client, where the project allows it, or 403        |
 | `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
 | `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |
 | `GET /payouts/export?from=&to=`                                          | Payout CSV, one row per person, project, rate                            |
@@ -253,6 +279,8 @@ for reviewers and managers. `POST /comment-threads` takes a form with `intent`:
 | `edit`              | `commentId`, `body`                                                              | the author, for ten minutes                                    |
 | `resolve`, `reopen` | `threadId`                                                                       | reviewers, managers; annotators on what they asked             |
 | `remove`            | `commentId`                                                                      | admins, project managers                                       |
+| `open-to-clients`   | `threadId`                                                                       | admins, project managers, not on their own work                |
+| `close-to-clients`  | `threadId`                                                                       | admins, project managers                                       |
 
 `key` is made by the page for each comment, 16 to 64 letters, digits or
 hyphens. The same key from the same person again answers with the comment it

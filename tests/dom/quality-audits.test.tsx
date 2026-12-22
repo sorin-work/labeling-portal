@@ -307,6 +307,7 @@ describe('the pages of the audits', () => {
   const auditData = (more: Partial<Data<typeof auditLoader>> = {}): Data<typeof auditLoader> => ({
     projectId: 'p1',
     canManage: true,
+    clients: { shown: false, refusal: null },
     audit: {
       id: 'au1',
       name: 'May delivery',

@@ -307,6 +307,11 @@ right. How it works is in [architecture](architecture.md#quality-audits).
   items, though a hard task makes both go wrong more often.
 - The rate is about the work that matched when the sample was drawn: not about
   work accepted later, and not about gold tasks or disputed work.
+- **For clients**: a manager can show the result of a closed audit to the
+  clients of the project. They read the rate, the range and the mistakes by
+  category and severity, and what the sample was drawn from. They do not get the
+  audit's name, its items or the tables by person, and an audit of one
+  person's work cannot be shown.
 
 ## Suggested answers
 

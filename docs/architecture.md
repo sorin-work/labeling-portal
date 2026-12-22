@@ -23,12 +23,17 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | Model                  | What it is                                                           |
 | ---------------------- | -------------------------------------------------------------------- |
 | `Organization`         | A labeling vendor or team. Everything below belongs to one org.      |
-| `Membership`           | A user's role in an org: admin, project manager, reviewer, annotator |
+| `Membership`           | Role in an org: admin, project manager, reviewer, annotator, client  |
 | `Project`              | Instructions, schema, overlap, time limit, review and stages, pay    |
 | `ProjectTemplate`      | The setup of a project, kept for the next one of its kind            |
 | `InstructionVersion`   | The instructions from one change to the next: text, note, author     |
 | `InstructionRead`      | Someone pressed "I have read this" on a version                      |
 | `ProjectMember`        | Who may work on or review a project; `qualifiedAt` after the test    |
+| `ProjectClient`        | A client on a project; never a `ProjectMember`                       |
+| `ClientAlias`          | What clients call someone in a project: "Annotator 3"                |
+| `ClientVerdict`        | A client accepted a batch or sent it back, with their comment        |
+| `ClientReturn`         | A task a client marked or sent back, and what a reviewer answered    |
+| `ClientChange`         | A result that changed after its batch was accepted, with the old one |
 | `Team` / `TeamMember`  | People of an org who are given work together; opens no project       |
 | `BatchTeam`            | A team a batch is for; `BatchPerson` is a person it names            |
 | `Batch` / `Task`       | Imported rows. Tasks can be gold (honeypots) or qualification items  |
@@ -2008,6 +2013,105 @@ expired.
 - **Not here**: a list of sessions with device and time. That needs a table of
   sessions and a write on every sign-in, which a version number does not.
 
+## Access for clients
+
+A client is the customer a project is done for. The role `CLIENT` starts with
+nothing allowed, and everything a client gets is on pages of their own. The
+rules are in `app/domain/client-access.ts`, the data access in
+`app/models/client-*.server.ts`, the pages in `app/routes/client-*.tsx`.
+
+**Refused by default.** `requireUser(request)` answers a client with 403. A
+page lets them in only with `requireUser(request, { clients: true })`, and the
+API has no such way in. `requireProject` finds no project for them, since they
+are on a project through `ProjectClient` and never through `ProjectMember`; so
+no list, count or notice about the people on a project can hold one either.
+`requireClientProject` is the only way to a project: added to it, in the same
+organisation, and the project active or paused. Everything else is 404.
+
+`tests/integration/client-walk.test.ts` keeps it that way. It builds its list
+from `app/routes.ts` and calls every loader and every action as a client, with
+every `intent` it finds in the source. Whatever is not refused has to be in the
+`OPEN` list there, with a reason, and nothing in the database may have changed.
+**A new page needs nothing to be closed to clients; a page that lets them in
+fails the test until it is on the list.** Another test there looks through what
+the open pages send for names, addresses, gold tasks and pay.
+
+**What goes out** is picked field by field (`client-view.server.ts`), because
+whatever a loader returns can be read in the page's source. Left out are:
+
+- gold and qualification tasks, in every list, count and file (`CLIENT_TASKS`),
+  and with them task numbers, where a gold task would be a gap. A gold task
+  answers like one that does not exist. One thing stays visible: when rows of
+  the client's own file are turned into gold tasks they are missing from what
+  the client sees, and a client who compares notices that. A copy ("Use
+  ticked as gold") leaves the original where it is.
+- names and ids. Whoever labeled is "Annotator 1", other staff "Reviewer 1"
+  (`clientNames`). A number is given when it is first needed, in an order that
+  says nothing, stays for the life of the project and goes to nobody else.
+  Clients read each other's names. Annotators read "The client" in a thread;
+  reviewers and managers read the name.
+- times of single tasks, review decisions, scores, pay, holds on people and
+  proposals about them.
+
+Text that people wrote goes through `withoutNames`: full names and addresses of
+the staff, and the first names of those who take part, become what the client
+calls them, or "someone". A nickname or a misspelt name stays, which the
+manager is told before opening a thread. The names of projects and batches are
+shown as they are; the project's description and an audit's name are not.
+
+**Batches.** A client can decide on a batch once all its ordinary tasks are
+complete. A decision is a `ClientVerdict` with a round number; the one that
+stands is `Batch.clientDecision`. The form posts the round it was drawn for, so
+the second of two people, or a form posted twice, gets 409. Marks on single
+tasks are seen by clients only, until the batch is sent back with them, and a
+batch with marks cannot be accepted.
+
+**What was sent back is about the result, not about anybody's work.** A client
+sees the result of a task, which can come from three people and a reviewer, and
+decides long after the work was accepted and maybe paid. So a send-back opens no
+submission again: review status, payable date, rate and pay run stay, and the
+annotators are told nothing and asked nothing. The tasks wait in a list of
+their own on the review queue. A reviewer keeps the result or gives the task
+another one, and answers the client in both cases. The new result is stored
+like one from adjudication, so later reviews and disputes leave it alone, and
+the task stays complete. When the last one is settled the batch is the client's
+to decide on again, and they are told. A manager can keep all that is left with
+one answer.
+
+Who may settle one (`settleRefusal`): never someone with a submission on the
+task. With review stages it goes to the last stage, where the work was
+accepted: its people or a manager, and nobody who decided on it in another
+stage. Whoever accepted it in the last stage may look again, as when work
+comes back to a stage. Nothing is reserved; the second of two answers gets 409.
+
+**An accepted batch is not locked.** A dispute settled in favour of an
+annotator, a correction or an adjudication can still change a result: these are
+other people's rights, and a client's signature must not decide about their
+pay. But it is said. `taskChanged` calls `resultChanged`, which keeps a
+`ClientChange` with what had been accepted; the batch then reads "Accepted,
+changed since" for both sides, the task shows both results, and the first
+change tells the clients and the managers. A result that comes back to what was
+accepted takes the note away. The client can accept the batch as it is now or
+send it back. Refused is only moving tasks into or out of a batch with a
+decision, since that would change what was decided on.
+
+**Locks.** A decision takes the batch's row `FOR NO KEY UPDATE` and no task.
+A change of a result has the task's row already and then takes the batch's
+`FOR SHARE`, and settling takes the task and then the batch, so the order is
+always the same. `resultChanged` takes no lock in a project without clients
+and without decisions.
+
+**Opened by a manager, one by one:** the result of a closed audit that is not
+about one person, the downloads (`Project.clientsMayExport`), and a comment
+thread, as a whole, with everything written in it before; not a thread on a gold
+task or on the manager's own work. Clients answer in it and cannot start one.
+
+**Changing the role.** Someone who has labeled or reviewed in the organisation
+cannot become a client: they know names and gold tasks. For anyone else the
+change takes them off projects, teams and batches and revokes their tokens,
+and notifications of the earlier role are no longer shown. A client who gets
+another role is taken off their projects as a client.
+
 ## Notifications
 
 The app sends no mail. People are told about their work inside it: a
@@ -2041,6 +2145,10 @@ after the settings save has committed and do not hold the project row.
 | A proposal of an automation                     | the admins and managers, not who it is about |
 | An automation that turned itself off            | who made it, or else admins and managers     |
 | A comment                                       | see "Comments on tasks"                      |
+| A client accepts a batch or sends it back       | the organisation's admins and managers       |
+| A batch is finished, or settled after a return  | the clients of the project                   |
+| The first result changed in an accepted batch   | the clients, and the admins and managers     |
+| A thread opened to clients, or a comment in it  | the clients of the project                   |
 
 A notification holds what its sentence needs (a task number, an outcome,
 two scores, who acted), never an answer, feedback or a reason. A rescore
@@ -2076,7 +2184,9 @@ turns an entry into the sentence both pages show, and covers every action.
   saved, imported, renamed, removed and downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and
-  what managers decided about their proposals. An automation has no account:
+  what managers decided about their proposals; and clients added and removed,
+  what they may download and did download, their decisions, the tasks settled
+  after one, and threads and audits opened to them. An automation has no account:
   its entries have no `actorId` and name it in `actorName`.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,

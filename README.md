@@ -5,8 +5,8 @@ instructions and a task schema, import tasks, and watch quality and pay;
 annotators claim tasks from a queue and label them; reviewers approve, send back
 or fix the work.
 
-- **Organisations and roles**: admin, project manager, reviewer and annotator,
-  with every project scoped to its organisation
+- **Organisations and roles**: admin, project manager, reviewer, annotator and
+  client, with every project scoped to its organisation
 - **Projects**: Markdown instructions with live preview, a task schema,
   annotators per task (overlap), time limit, review of everything, of a
   sampled share or of nothing, pay rate. The schema can still be edited once
@@ -172,6 +172,14 @@ or fix the work.
   what is right and what is wrong, with a category and a severity. The result
   is an error rate with its likely range, by annotator, reviewer and
   category, and a CSV. An audit changes nothing about the work or its pay
+- **Access for clients**: the customer a project is done for gets pages of
+  their own, for the projects a manager adds them to. They follow the
+  progress, look at finished tasks, accept a batch or send it back with a
+  comment, read the audits and answer the questions a manager opens to them,
+  and download the results where the project allows it. Everyone else is
+  "Annotator 1" or "Reviewer 1" to them, and nothing says which tasks are
+  gold, how long work took or what it is paid. Tasks a client sends back go to
+  the reviewers and change nobody's pay
 - **Time tracking** of active time per task and a **payouts** report (per task
   or hourly) with CSV download. Each submission keeps the rate its project
   had when it was made, and work counts in the period it became payable
@@ -239,8 +247,8 @@ Open http://localhost:4421. On first start the database is migrated and a demo
 organisation, _Harbor Data Labs_, is created with six projects (one per
 labeling kind), a few weeks of reviewed work, gold tasks and a qualification
 test, a seventh, _Support ticket topics_, in the middle of its run for the
-Progress tab, and an eighth, _Incident report severity_, with two review
-stages. Every demo account uses the password `labeling-demo`:
+Progress tab, an eighth, _Incident report severity_, with two review
+stages, and a ninth, _Travel support messages_, with a client. Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -250,6 +258,7 @@ stages. Every demo account uses the password `labeling-demo`:
 | `annotator@example.com`  | Annotator       | Label tasks; take the qualification test for the pairwise project                                |
 | `annotator2@example.com` | Annotator       | Qualified for the pairwise project, has returned work, and Earnings shows a project at two rates |
 | `annotator3@example.com` | Annotator       | Lower gold accuracy, shows up in "needs attention"                                               |
+| `client@example.com`     | Client          | Accept or send back a batch of _Travel support messages_, answer a question, download            |
 
 Change the port with `WEB_PORT=8080 docker compose up`. The app is published
 on 127.0.0.1 only; to serve it to others, put a proxy in front and set

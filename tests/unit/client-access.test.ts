@@ -131,6 +131,7 @@ describe('parseClientText', () => {
 describe('what else is opened to clients', () => {
   const viewer = {
     userId: 'c1',
+    orgId: 'o1',
     manages: false,
     reviews: false,
     annotates: false,

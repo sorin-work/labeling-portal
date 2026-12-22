@@ -19,6 +19,10 @@ A token acts as you, with the role you have in the organisation at the time
 of each request, and sees what you see on the pages: the same checks decide.
 When you leave the organisation, your tokens stop working.
 
+Clients have no part in the API: they cannot make a token, and becoming a
+client revokes the tokens someone had. A request in the name of a client gets
+403 on every route.
+
 Send it in the `Authorization` header:
 
 ```
