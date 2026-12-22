@@ -80,6 +80,12 @@ or fix the work.
   answer, which stays closed until the reviewer opens it. The queue is a strip
   on the same page, with filters for annotator, batch and why the work was
   picked
+- **Categories for what was wrong**: when a reviewer sends work back, fixes it
+  or finds something in a spot check, they can pick from a short list, with
+  keys. Each project has its own list, and a setting to require a category.
+  Annotators see them with the feedback and added up on "My work"; the
+  quality page counts them by annotator and by week. Quality audits use the
+  same list
 - **Review sampling**: review a share of the work instead of all of it. New
   annotators and annotators with low gold accuracy are always reviewed.
   Reviewers can spot check work that was accepted unseen: a score, a verdict

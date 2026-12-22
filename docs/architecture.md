@@ -363,6 +363,42 @@ queries in `app/models/review-view.server.ts`.
   or what is expected. All it says about gold is the reason of the sample,
   when work is reviewed because its annotator was flagged.
 
+## What was wrong
+
+`app/domain/error-categories.ts` holds the categories a reviewer or an auditor
+picks from, `app/models/error-categories.server.ts` reads, saves and counts
+them.
+
+- **The list** is `Project.errorCategories`, a JSON list of
+  `{ key, label, needsNote?, removed? }`. Null is the standard list for the
+  project's kind (`ERROR_CATEGORIES`), which is what every project has until
+  somebody edits it. At most nine can be picked from, one for each number key.
+- **A key is for ever, a name is not.** Records store the key, so a rename
+  shows everywhere at once. Removing one only sets `removed`: it is not
+  offered any more, and old records still have their name. A new category gets
+  a key made from its name, never one that was used before; a new one with
+  the name of a removed one is that one, brought back.
+- **Saving** compares the list the form started from with the one there is,
+  under a lock on the project's row, and refuses when somebody else changed it
+  in between. The same form posted twice changes nothing the second time. The
+  trail entry (`project.error_categories`) names what was added, renamed,
+  removed and brought back.
+- **What was picked** is `Review.categories`, a list of `{ category: key }`. An
+  approval stores none. They are objects and not bare keys so that a later
+  version can say where one came from, for example that the language model
+  check proposed it. Nothing is filled in from that check today.
+- **Required or not** is `Project.errorCategoryRequired`, off by default. It
+  covers a send-back, a fix and a spot check that would have sent the work back,
+  never an approval, and not a project whose list is empty. A category marked
+  "needs words" can only be sent with feedback. One that was removed while the
+  reviewer had the page open is still taken; one the project never had is
+  refused.
+- **The counts** leave out decisions that a dispute overturned. The managers'
+  also leave out gold and qualification tasks. The annotator's own summary
+  leaves out nothing else, since a count that skips a task would hint that it
+  is gold.
+- **Quality audits** copy the list when the sample is drawn; see below.
+
 ## Disputes
 
 An annotator who thinks a send-back or a correction is wrong can dispute it
@@ -604,7 +640,7 @@ A new shortcut is added there first; the unit tests fail when a key gets two
 meanings on one page.
 
 - **Modes.** A page key can be limited to a mode: `labeling` or `skipping` on
-  the work page, `viewing`, `approving` or `fixing` on the review page,
+  the work page, `viewing`, `picking`, `approving` or `fixing` on the review page,
   `auditing` or `looking` in the audit view. Each page names the one mode in
   which the labeling interface gets its keys, or none: the audit view never
   edits an answer, so digits add findings there and only zooming is left to
@@ -612,6 +648,12 @@ meanings on one page.
   is why `a` is for approving while a reviewer looks at a submission and picks
   response A while they fix it, and why the label keys are off while the skip
   form is open.
+- **Picking what was wrong** is a mode of the review page for as long as the
+  focus is in the categories. The digits pick there instead of scoring, or
+  instead of labeling during a fix, and the numbers are only shown then. `w`
+  goes there, during a fix `s`, because `w` can be a label's key. `s` goes on to
+  the feedback and Escape leaves. Approving never passes through it. A spot
+  check has no keys, for this or anything else.
 - **Keys that commit** (a task, a skip, a review decision) are marked
   `commits` and must name their mode; a unit test walks the table for that.
   Ctrl or Cmd with Enter hands in what the mode is about: the task while
@@ -1255,8 +1297,15 @@ its own pages say "audit" for short.
   someone, or close the audit without those items.
 - **What is recorded** is right or wrong, findings (a category, a severity and
   a note) and a note on the whole. Wrong needs a finding; right allows minor
-  ones only. The categories are a fixed list per kind in
-  `domain/error-categories.ts`, stored by key.
+  ones only. The categories are the project's list
+  ([What was wrong](#what-was-wrong)), stored by key. The audit keeps a copy of
+  the list from the draw (`QualityAudit.categories`), so a later edit changes
+  neither its choices nor how its findings read. Audits from before projects
+  had lists have no copy and read the standard one, which is why the keys and
+  words of `ERROR_CATEGORIES` must stay as they are. An audit of a project
+  with an empty list uses the standard one too, since wrong needs a finding.
+  The timeline shows a review's feedback without its categories: those follow
+  the project's list, and a closed audit must not.
 - **Two people at once.** Each auditor starts at a place of their own in the
   list and goes round to the next open item. A save names the revision its
   form started from and an item that is nobody's or their own: the first one
@@ -1545,7 +1594,8 @@ turns an entry into the sentence both pages show, and covers every action.
   and the QA score); settled disputes; people added to the organisation, role
   changes, passwords an admin set, people removed, own password changes,
   sessions ended (signing out everywhere, or an admin ending them);
-  sign-ins and lockouts; quality audits made and closed, and reviewers asked
+  sign-ins and lockouts; edits of the categories for what was wrong; quality
+  audits made and closed, and reviewers asked
   to work on one or taken off it; and the downloads of labels, the quality
   table, the pay report and the results of a quality audit. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed.

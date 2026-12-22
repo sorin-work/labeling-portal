@@ -34,6 +34,36 @@ out of the label export's QA score.
 Click a name for that person's recent work in the project. The table can be
 sorted by any column and downloaded as CSV.
 
+### What was wrong
+
+When reviewers send work back, fix it or would have sent it back in a spot
+check, they can pick categories from the project's list. The section "What was
+wrong" counts them, by annotator over the whole project and by week for the
+last twelve weeks.
+
+- A number is how many decisions named the category. One decision can name
+  several, so a row can add up to more than the decisions there were. Work
+  that was sent back twice counts twice.
+- The text above the tables says how many of the decisions name a category at
+  all. Where that is a small part, the counts say more about who picks than
+  about the work. A project can require one, in its settings.
+- A week starts on Monday in UTC and holds the decisions made in it, not the
+  work handed in.
+- Spot checks count here, unlike in the table above, and the text says how many
+  there are. They are work a reviewer picked, so they lean towards doubtful
+  work.
+- A decision that a dispute overturned does not count, and neither does
+  anything on gold or qualification tasks.
+- A renamed category keeps its counts under the new name. A removed one stays
+  as long as it has counts, marked "removed".
+
+The CSV of the annotators has the same counts in its last column,
+`what_was_wrong`, as `Missed entity: 4 | Wrong start or end: 1`.
+
+On "My work" annotators see the categories next to the feedback, and what
+reviewers found in the last 90 days for each project. Only their own work is
+in it, and nobody is compared with anybody.
+
 ## Review sampling
 
 A project with review on reviews every submission unless "Share to review"
@@ -237,7 +267,8 @@ right. How it works is in [architecture](architecture.md#quality-audits).
   of their work alone.
 - **By category**: the audited items with at least one finding of the category.
   An item can be in several, so they do not add up to the error rate, and a
-  right answer can have minor findings.
+  right answer can have minor findings. The categories are the project's list
+  as it was when the sample was drawn, so two audits can have different ones.
 - Each item is judged by one auditor, and auditors err as well. The range covers
   the luck of the draw, not that. Two answers to the same task count as two
   items, though a hard task makes both go wrong more often.
