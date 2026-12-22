@@ -14,6 +14,7 @@ import {
   sampleFilterOf,
   withFilter,
 } from '~/domain/review-queue';
+import { countOpenReturns } from '~/models/client-batches.server';
 import { Pagination } from '~/components/pagination';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
@@ -65,6 +66,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     canRelease: can(current.membership.role, 'manageProjects'),
     done: url.searchParams.has('done'),
     flagged: await flaggedForSpotCheck(project.id, current.user.id),
+    fromClient: await countOpenReturns(project.id),
     page,
     filter,
     facets,
@@ -151,6 +153,19 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
           ) : (
             'You are all caught up. Nothing else is waiting for you.'
           )}
+        </Alert>
+      )}
+      {loaderData.fromClient > 0 && (
+        <Alert tone="info">
+          <Link
+            to={`/projects/${loaderData.projectId}/client-returns`}
+            className="font-medium underline"
+          >
+            {loaderData.fromClient === 1
+              ? '1 task the client sent back'
+              : `${loaderData.fromClient} tasks the client sent back`}
+          </Link>{' '}
+          {loaderData.fromClient === 1 ? 'waits' : 'wait'} for a second look at the result.
         </Alert>
       )}
       {stages && (

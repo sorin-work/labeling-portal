@@ -64,7 +64,10 @@ export function withoutNames(
     .sort((a, b) => b.length - a.length)
     .map((word) => escaped(word).replace(/ /g, '\\s+'));
   if (words.length === 0) return text;
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.join('|')})(?![\\p{L}\\p{N}_])`, 'giu');
+  const pattern = new RegExp(
+    `(?<![\\p{L}\\p{N}_])(?:${words.join('|')})(?![\\p{L}\\p{N}_])`,
+    'giu',
+  );
   return text
     .normalize('NFC')
     .replace(pattern, (found) => anyCase.get(normal(found)) ?? asWritten.get(found) ?? found);
@@ -109,12 +112,7 @@ export const CLIENT_STATE_BADGES: Record<ClientBatchState, { label: string; tone
 };
 
 export type DecisionRefusal =
-  | 'stale'
-  | 'not_finished'
-  | 'with_reviewers'
-  | 'already_accepted'
-  | 'has_marks'
-  | 'nothing_marked';
+  'stale' | 'not_finished' | 'with_reviewers' | 'already_accepted' | 'has_marks' | 'nothing_marked';
 
 /** What a refused decision says to the client. */
 export const DECISION_REFUSALS: Record<DecisionRefusal, string> = {

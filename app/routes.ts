@@ -23,6 +23,7 @@ export default [
   route('work/:assignmentId/draft', 'routes/work-draft.ts'),
   route('my-work/:assignmentId/draft', 'routes/my-work-draft.ts'),
   route('layout-choice', 'routes/layout-choice.ts'),
+  route('client/projects/:projectId/download', 'routes/client-download.ts'),
   layout('routes/app-layout.tsx', [
     index('routes/dashboard.tsx'),
     route('projects', 'routes/projects.tsx'),
@@ -42,6 +43,15 @@ export default [
     route('my-work/:assignmentId', 'routes/my-work-revise.tsx'),
     route('comments', 'routes/comments.tsx'),
     route('comments/:threadId', 'routes/comment-thread.tsx'),
+    route('client', 'routes/client-projects.tsx'),
+    route('client/projects/:projectId', 'routes/client-project.tsx', [
+      index('routes/client-overview.tsx'),
+      route('batches/:batchId', 'routes/client-batch.tsx'),
+      route('tasks/:taskId', 'routes/client-task.tsx'),
+      route('quality', 'routes/client-quality.tsx'),
+      route('questions', 'routes/client-questions.tsx'),
+      route('questions/:threadId', 'routes/client-question.tsx'),
+    ]),
     route('projects/:projectId', 'routes/project-layout.tsx', [
       index('routes/project-overview.tsx'),
       route('progress', 'routes/project-progress.tsx'),
@@ -64,6 +74,8 @@ export default [
       route('work', 'routes/project-work.tsx'),
       route('qualification', 'routes/project-qualification.tsx'),
       route('review', 'routes/project-review.tsx'),
+      route('client-returns', 'routes/client-returns.tsx'),
+      route('client-returns/:returnId', 'routes/client-return.tsx'),
       route('disputes', 'routes/project-disputes.tsx'),
       route('comments', 'routes/project-comments.tsx'),
       route('adjudication', 'routes/project-adjudication.tsx'),

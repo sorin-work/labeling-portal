@@ -97,7 +97,11 @@ export function finalLabel(task: ExportTask): Answer | null {
 // JSON Lines ----------------------------------------------------------------
 
 /** Adds the covered text to each span so exports are readable on their own. */
-function withSpanText(schema: TaskSchema, data: Record<string, unknown>, answer: Answer | null) {
+export function withSpanText(
+  schema: TaskSchema,
+  data: Record<string, unknown>,
+  answer: Answer | null,
+) {
   if (!answer || schema.kind !== 'ner') return answer;
   const text = String(data[schema.textField] ?? '');
   return {
@@ -153,7 +157,7 @@ async function* writeJsonl({ schema }: ExportContext, tasks: AsyncIterable<Expor
 
 // CSV -------------------------------------------------------------------------
 
-function answerColumns(schema: TaskSchema): string[] {
+export function answerColumns(schema: TaskSchema): string[] {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
@@ -190,7 +194,7 @@ function formCell(value: FormValue | undefined): CsvCell {
   return value;
 }
 
-function answerCells(
+export function answerCells(
   schema: TaskSchema,
   data: Record<string, unknown>,
   answer: Answer | null,

@@ -232,7 +232,9 @@ export async function clientTask(project: Project, taskId: string) {
           reply: true,
         },
       },
-      clientChanges: { select: { before: true, verdict: { select: { batchId: true, round: true } } } },
+      clientChanges: {
+        select: { before: true, verdict: { select: { batchId: true, round: true } } },
+      },
     },
   });
   if (!task) return null;
@@ -274,7 +276,9 @@ export async function clientTask(project: Project, taskId: string) {
     mark: task.clientReturns.find((r) => !r.verdictId && !r.resolvedAt)?.note ?? null,
     /** what was accepted, when the result changed after that */
     acceptedAs:
-      change && batch.clientDecision === 'ACCEPTED' ? { answer: change.before as Answer | null } : null,
+      change && batch.clientDecision === 'ACCEPTED'
+        ? { answer: change.before as Answer | null }
+        : null,
     history: task.clientReturns
       .filter((r) => r.verdictId)
       .map((r) => ({
@@ -300,7 +304,10 @@ async function neighbour(
     where: {
       batchId,
       ...FINISHED_TASKS,
-      OR: [{ position: { [op]: task.position } }, { position: task.position, id: { [op]: task.id } }],
+      OR: [
+        { position: { [op]: task.position } },
+        { position: task.position, id: { [op]: task.id } },
+      ],
     },
     orderBy: [{ position: order }, { id: order }],
     select: { id: true },

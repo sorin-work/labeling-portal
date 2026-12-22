@@ -109,6 +109,7 @@ describe('tags on the Members tab', () => {
   it('are shown, and changed in a labelled field', async () => {
     const data: Awaited<ReturnType<typeof membersLoader>> = {
       projectId: 'p1',
+      clients: { open: true, mayExport: false, clients: [], candidates: [] },
       qualificationRequired: false,
       members: [
         {

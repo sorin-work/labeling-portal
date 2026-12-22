@@ -164,6 +164,8 @@ export async function clientSettings(project: Project) {
   const here = new Set(on.map((c) => c.userId));
   const people = all.map((m) => m.user);
   return {
+    /** drafts and archived projects are not shown to them */
+    open: (OPEN_TO_CLIENTS as readonly string[]).includes(project.status),
     mayExport: project.clientsMayExport,
     clients: people.filter((p) => here.has(p.id)),
     candidates: people.filter((p) => !here.has(p.id)),

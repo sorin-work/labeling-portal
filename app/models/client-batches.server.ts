@@ -1,4 +1,4 @@
-import { Prisma, type Project, type Role, type Task } from '@prisma/client';
+import { Prisma, type Project, type Role } from '@prisma/client';
 
 import { validateAnswer, type Answer } from '~/domain/answers';
 import {
@@ -203,7 +203,11 @@ export async function decideOnBatch(
 
 /** Sent back and not settled: what the number on the Review tab adds. */
 export const openReturnsWhere = (projectId: string) =>
-  ({ projectId, verdictId: { not: null }, resolvedAt: null }) satisfies Prisma.ClientReturnWhereInput;
+  ({
+    projectId,
+    verdictId: { not: null },
+    resolvedAt: null,
+  }) satisfies Prisma.ClientReturnWhereInput;
 
 export function countOpenReturns(projectId: string): Promise<number> {
   return prisma.clientReturn.count({ where: openReturnsWhere(projectId) });
@@ -430,6 +434,41 @@ export async function listOpenReturns(projectId: string, page: { skip: number; t
       task: { select: { position: true, externalId: true, data: true } },
     },
   });
+}
+
+/** The batches with something to settle, with what the client wrote about each. */
+export async function openReturnBatches(projectId: string) {
+  const rows = await prisma.clientReturn.groupBy({
+    by: ['batchId', 'verdictId'],
+    where: openReturnsWhere(projectId),
+    _count: { _all: true },
+  });
+  const verdicts = await prisma.clientVerdict.findMany({
+    where: { id: { in: rows.flatMap((r) => (r.verdictId ? [r.verdictId] : [])) } },
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      comment: true,
+      batch: { select: { id: true, name: true } },
+      decidedBy: PERSON,
+    },
+  });
+  return verdicts.map((v) => ({
+    id: v.batch.id,
+    name: v.batch.name,
+    comment: v.comment,
+    by: v.decidedBy?.name ?? 'The client',
+    open: rows.find((r) => r.verdictId === v.id)?._count._all ?? 0,
+  }));
+}
+
+/** The open one of a task, for a link on its page. */
+export async function openReturnOf(projectId: string, taskId: string): Promise<string | null> {
+  const row = await prisma.clientReturn.findFirst({
+    where: { ...openReturnsWhere(projectId), taskId },
+    select: { id: true },
+  });
+  return row?.id ?? null;
 }
 
 /** One of them with everything the reviewer decides by. */
