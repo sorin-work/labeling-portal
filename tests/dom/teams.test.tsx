@@ -75,6 +75,7 @@ describe('who a batch is for', () => {
         { id: 'u2', name: 'Ben', onProject: false },
       ],
     },
+    compared: null,
   };
 
   it('is everyone until "Only" is picked, and then what is ticked', async () => {
