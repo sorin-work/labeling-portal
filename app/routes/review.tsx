@@ -22,9 +22,11 @@ import {
   SidePanel,
 } from '~/components/review/side-panel';
 import { useHoldRenewal } from '~/components/review/use-hold-renewal';
+import { IgnoredWarnings } from '~/components/submission-checks';
 import { Alert, Card } from '~/components/ui';
 import { useRestoreFocus } from '~/components/use-dialog-focus';
 import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
+import { readIgnoredWarnings } from '~/domain/checks';
 import { decisionsOpen, pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
 import { parseReviewForm } from '~/domain/review-form';
@@ -143,6 +145,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       activeSeconds: assignment.activeSeconds,
       reviewStatus: assignment.reviewStatus,
       answer: assignment.answer as Answer,
+      checkWarnings: readIgnoredWarnings(assignment.checkWarnings),
       // a reviewer should know when the answer is a suggestion handed in as it came
       suggestionUse:
         assignment.suggestionUnchanged === null
@@ -479,6 +482,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
           {/* One section under the other. What a feature knows about the
             submission goes here as a `PanelSection` of its own. */}
           <SidePanel>
+            <IgnoredWarnings warnings={assignment.checkWarnings} />
             <AboutSubmission
               submittedAt={assignment.submittedAt}
               activeSeconds={assignment.activeSeconds}

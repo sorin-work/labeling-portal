@@ -190,6 +190,8 @@ model Project {
   schema                   Json
   /// the rule that suggests answers at import (see domain/prelabel.ts); empty: none
   prelabel                 Json?
+  /// the rule checks an answer passes before it is handed in (see domain/checks.ts)
+  checks                   Json                   @default("[]")
   status                   ProjectStatus          @default(DRAFT)
   overlap                  Int                    @default(1)
   timeLimitMinutes         Int                    @default(30)
@@ -226,6 +228,7 @@ model Project {
   activity                 Activity[]
   notifications            Notification[]
   queueSecret              QueueSecret?
+  checkFirings             CheckFiring[]
 
   @@index([orgId])
 }
@@ -418,6 +421,9 @@ model Assignment {
   takenBackAt    DateTime?
   /// the review status it had then (PENDING or NOT_REQUIRED), which a resubmission returns to
   takenBackFrom  ReviewStatus?
+  /// the warnings of rule checks this answer was handed in over; empty for none
+  checkWarnings  Json?
+  checkFirings   CheckFiring[]
   reviews        Review[]
   disputes       Dispute[]
   project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -435,6 +441,26 @@ model Assignment {
   @@index([userId, payableAt])
   @@index([payRunId])
   @@index([projectId, payableAt])
+  @@index([projectId, userId, submittedAt])
+}
+
+/// A rule check that found something on a piece of work, once per check and
+/// assignment however often it was handed in. The quality page counts these.
+model CheckFiring {
+  id           String     @id @default(cuid())
+  projectId    String
+  assignmentId String
+  /// the id of the check in `Project.checks`, which may be gone by now
+  checkId      String
+  rule         String
+  firedAt      DateTime   @default(now())
+  /// when the work was first handed in over this warning; empty if it never was
+  ignoredAt    DateTime?
+  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignment   Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, checkId])
+  @@index([projectId])
 }
 
 model Review {

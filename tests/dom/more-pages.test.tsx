@@ -45,6 +45,7 @@ function revise(kind: Kind, mode: 'revise' | 'compare'): Data<typeof reviseLoade
     id: 'a1',
     projectName: 'Reviews',
     schema: KINDS[kind].schema,
+    checks: { list: [], timeLimitMinutes: 30, secondsBefore: 0 },
     data: KINDS[kind].data,
     answer: answers[kind] as never,
     draft: null,
@@ -204,6 +205,14 @@ const settings: Data<typeof settingsLoader> = {
     inputs: new Map(),
     options: new Map(),
   },
+  checks: {
+    schema: KINDS.ner.schema,
+    list: [
+      { id: 'c1', rule: 'too_fast', severity: 'warning', settings: { seconds: 10 } },
+      { id: 'c2', rule: 'count', severity: 'block', settings: { min: 1, of: 'EVENT' } },
+    ],
+    idle: { c2: 'Not in the schema: EVENT' },
+  },
   prelabel: {
     text: '{"rule":"phrases","entities":{"PERSON":["Ada"]}}',
     rules: [
@@ -262,6 +271,17 @@ const quality: Data<typeof qualityLoader> = {
     againstGold: [{ source: 'keywords', tasks: 2, score: 0.5 }],
     goldStandsOut: true,
   },
+  checks: [
+    {
+      id: 'c1',
+      title: 'Working time too short',
+      about: 'at least 10 seconds',
+      severity: 'warning',
+      fired: 4,
+      ignored: 3,
+    },
+    { id: 'c0', title: 'Repeated text', about: '', severity: null, fired: 1, ignored: 0 },
+  ],
   lowestGold: [
     {
       taskId: 't1',

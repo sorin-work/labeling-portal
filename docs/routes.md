@@ -40,6 +40,14 @@ lists who can open each page.
 | `/account`                          | Your password, sessions, API tokens      | signed in                                    |
 | `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
 
+The project's rule checks are saved on the settings page by a form of their
+own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
+`checkErrors` when a check is not right. Handing in work on
+`/work/:assignmentId` and `/my-work/:assignmentId` answers 422 with `refused`,
+the list of findings, when a check stops it; nothing about the work has
+changed then. `intent=submit-anyway` with `seenWarnings` (the keys of the
+warnings on the page) hands it in over exactly those.
+
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
 in [architecture](architecture.md#changing-the-schema-once-work-exists).

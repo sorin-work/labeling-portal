@@ -6,6 +6,7 @@
  * whose. A settings change holds the instructions as two lengths. A review or
  * a gold edit names the task, not what was answered.
  */
+import { checkTitle } from './checks';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
@@ -17,6 +18,7 @@ export const ACTIVITY_ACTIONS = {
   'project.status': 'Project launched, paused or archived',
   'project.duplicated': 'Project copied',
   'project.prelabel': 'Suggestion rule changed',
+  'project.checks': 'Rule checks changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -232,6 +234,12 @@ export function describeActivity(action: string, detail: unknown): string {
       return typeof d.rule === 'string'
         ? `set the suggestion rule to ${d.rule} (${plural(d.terms, 'word or phrase', 'words and phrases')})`
         : 'turned the suggestion rule off';
+    case 'project.checks': {
+      const rules = Array.isArray(d.rules) ? d.rules.map((r) => checkTitle(String(r))) : [];
+      return rules.length
+        ? `set the rule checks: ${plural(d.blocks, 'block')} and ${plural(d.warnings, 'warning')} (${rules.join(', ')})`
+        : 'turned the rule checks off';
+    }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':

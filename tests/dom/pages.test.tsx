@@ -28,6 +28,7 @@ function workData(kind: Kind, id = 'a1'): Awaited<ReturnType<typeof workLoader>>
     project: { id: 'p1', name: 'Reviews' },
     instructionsHtml: '<p>Read the task and label it.</p>',
     schema,
+    checks: { list: [], timeLimitMinutes: 30, secondsBefore: 0 },
     task: { ref: `ref-${id}`, batch: 'Batch 1', data },
     doneToday: id === 'a1' ? 3 : 4,
     suggestion: null,

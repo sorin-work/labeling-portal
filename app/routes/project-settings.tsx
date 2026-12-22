@@ -1,8 +1,10 @@
 import type { ProjectStatus } from '@prisma/client';
-import { data, Form } from 'react-router';
+import { data, Form, useNavigation } from 'react-router';
 
+import { CheckEditor } from '~/components/check-editor';
 import { ProjectForm } from '~/components/project-form';
 import { Alert, Button, Card } from '~/components/ui';
+import { readChecks } from '~/domain/checks';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
@@ -11,6 +13,7 @@ import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { badRequest } from '~/lib/http';
+import { setProjectChecks } from '~/models/checks.server';
 import {
   duplicateProject,
   projectSchema,
@@ -36,6 +39,8 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'manageProjects');
+  const schema = projectSchema(project);
+  const { all, idle } = readChecks(project.checks, schema);
   return {
     project: {
       id: project.id,
@@ -63,6 +68,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
     // lets the form show what a schema edit would break before it is saved
     usage: await schemaUsage(project.id),
+    checks: {
+      schema,
+      list: all,
+      idle: Object.fromEntries(idle.map(({ check, reason }) => [check.id, reason])),
+    },
     prelabel: {
       text: project.prelabel === null ? '' : JSON.stringify(project.prelabel, null, 2),
       rules: rulesFor(projectSchema(project).kind).map((r) => ({
@@ -118,6 +128,30 @@ export async function action({ request, params }: Route.ActionArgs) {
       'Suggestion rule saved. It applies to batches imported from now on.',
     );
   }
+  if (intent === 'checks') {
+    const result = await setProjectChecks(
+      project.id,
+      String(form.get('checks') ?? ''),
+      current.user.id,
+    );
+    if (!result.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          checkErrors: result.errors,
+        },
+        { status: 400 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      'Checks saved. They apply to everything handed in from now on.',
+    );
+  }
   if (intent in STATUS_ACTIONS) {
     const change = STATUS_ACTIONS[intent];
     const changed = await setProjectStatus(project, current.user.id, change);
@@ -156,7 +190,8 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, prelabel } = loaderData;
+  const { project, usage, prelabel, checks } = loaderData;
+  const navigation = useNavigation();
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
@@ -173,6 +208,13 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           errors={actionData?.errors}
           submitLabel="Save changes"
           allowTemplates={false}
+        />
+        <CheckEditor
+          checks={checks.list}
+          idle={checks.idle}
+          schema={checks.schema}
+          result={actionData}
+          busy={navigation.state !== 'idle'}
         />
       </div>
       <Card className="h-fit space-y-3">

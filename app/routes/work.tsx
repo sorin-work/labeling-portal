@@ -6,6 +6,7 @@ import { Countdown } from '~/components/countdown';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
+import { HAND_IN_ANYWAY, SubmissionChecks } from '~/components/submission-checks';
 import { SuggestionNote } from '~/components/suggestion-note';
 import { TaskContext } from '~/components/task-context';
 import { TimeWarning } from '~/components/time-warning';
@@ -24,6 +25,7 @@ import {
   type ImageSize,
 } from '~/domain/answers';
 import { extensionPayNote } from '~/domain/active-time';
+import { parseConfirmed } from '~/domain/checks';
 import { startOfUtcDay } from '~/domain/daily-limit';
 import { droppedNote, fitDraft } from '~/domain/drafts';
 import { sameAnswer } from '~/domain/gold';
@@ -39,6 +41,7 @@ import { requireUser } from '~/lib/auth.server';
 import { userTag } from '~/lib/user-tag.server';
 import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
+import { checksForPage } from '~/models/checks.server';
 import { projectSchema } from '~/models/projects.server';
 import {
   claimNextTask,
@@ -124,6 +127,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     project: { id: project.id, name: project.name },
     instructionsHtml: renderMarkdown(project.instructions),
     schema,
+    checks: checksForPage(assignment),
     // Nothing that identifies the task itself is sent: not its id (a gold task
     // that was added later has a younger one than its neighbours), not its
     // external id and not the id column of its import row (a gold copy has
@@ -238,7 +242,11 @@ export async function action({ request, params }: Route.ActionArgs) {
       activeSeconds: Number(form.get('activeSeconds') ?? 0),
       reviewRequired: assignment.project.reviewRequired,
       reviewSamplePercent: assignment.project.reviewSamplePercent,
+      confirmed: intent === HAND_IN_ANYWAY ? parseConfirmed(form.get('seenWarnings')) : [],
     });
+    if (!result.ok && result.error === 'checks') {
+      return data({ error: null, refused: result.findings }, { status: 422 });
+    }
     if (!result.ok && result.error === 'expired') {
       return redirect(`/projects/${assignment.projectId}?queue=expired`);
     }
@@ -439,6 +447,15 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
         <Form method="post" className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="answer" value={toSubmit ? JSON.stringify(toSubmit) : ''} />
           <input type="hidden" name="activeSeconds" value={activeSeconds} />
+          <SubmissionChecks
+            checks={loaderData.checks}
+            schema={schema}
+            data={task.data}
+            answer={toSubmit}
+            seconds={activeSeconds}
+            result={actionData}
+            disabled={busy || !toSubmit || imageFailed}
+          />
           <Button
             ref={submitRef}
             type="submit"

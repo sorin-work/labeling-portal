@@ -63,6 +63,7 @@ export function review(kind: Kind): Data<typeof reviewLoader> {
       activeSeconds: 95,
       reviewStatus: 'PENDING',
       answer: answers[kind] as never,
+      checkWarnings: [{ id: 'c1', rule: 'too_fast', message: 'The working time is 2 seconds.' }],
       suggestionUse: 'unchanged',
     },
     task: { id: 't1', externalId: 'row-7', position: 7, batch: 'Batch 1', data: KINDS[kind].data },
