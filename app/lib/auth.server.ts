@@ -2,7 +2,7 @@ import type { Membership, Role, User } from '@prisma/client';
 import { redirect } from 'react-router';
 
 import { prisma } from './db.server';
-import { verifyPassword } from './password.server';
+import { verifySignIn } from './password.server';
 import { RateLimiter } from './rate-limit.server';
 import { getSession, sessionVersionOf } from './session.server';
 import { hashToken, TOKEN_PREFIX } from './tokens.server';
@@ -23,9 +23,8 @@ export async function authenticate(email: string, password: string) {
     where: { email: email.trim().toLowerCase() },
     include: { memberships: { orderBy: { createdAt: 'asc' }, take: 1 } },
   });
-  if (!user) return null;
-  const ok = await verifyPassword(password, user.passwordHash);
-  if (!ok || user.memberships.length === 0) return null;
+  const ok = await verifySignIn(password, user?.passwordHash);
+  if (!user || !ok || user.memberships.length === 0) return null;
   return { user, membership: user.memberships[0] };
 }
 
