@@ -17,6 +17,7 @@ import {
 import { seedReviewRounds } from './seed-review';
 import { seedChecks } from './seed-checks';
 import { seedLlmCheck } from './seed-llm-check';
+import { seedLlmSuggest } from './seed-llm-suggest';
 import { seedProgressProject } from './seed-progress';
 import { seedQualityAudits } from './seed-quality-audits';
 import { seedComments } from './seed-comments';
@@ -259,6 +260,7 @@ async function main() {
     if (spec.kind === 'TEXT_CLASSIFICATION') await seedSentimentActivity(prisma, project.id, ids);
     if (spec.kind === 'TEXT_CLASSIFICATION') {
       await seedLlmCheck(prisma, project.id);
+      await seedLlmSuggest(prisma, project.id);
       const [admin, manager, reviewer] = users;
       await seedQualityAudits(prisma, project.id, { admin, manager, reviewer });
       await seedTaskViews(prisma, project.id, manager.id);

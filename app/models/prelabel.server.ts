@@ -204,18 +204,21 @@ async function writeSuggestions(
 /**
  * For "Run again from scratch" after the rule changed: takes back what the
  * rule suggested on tasks nobody has been handed, so the rule as it is now
- * suggests again. A file's predictions stay, and so does every suggestion
- * someone has seen. Same lock order as `writeSuggestions`.
+ * suggests again. A file's predictions and a language model's suggestions
+ * stay, and so does every suggestion someone has seen. Same lock order as
+ * `writeSuggestions`.
  */
 export async function resetRuleSuggestions(batchId: string): Promise<number> {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT id FROM "Task"
-      WHERE "batchId" = ${batchId} AND "suggestionSource" IS NOT NULL AND "suggestionSource" <> 'file'
+      WHERE "batchId" = ${batchId} AND "suggestionSource" IS NOT NULL
+        AND "suggestionSource" NOT IN ('file', 'llm')
       ORDER BY id FOR UPDATE`;
     const reset = await tx.$executeRaw`
       UPDATE "Task" SET suggestion = NULL, "suggestionSource" = NULL
-      WHERE "batchId" = ${batchId} AND "suggestionSource" IS NOT NULL AND "suggestionSource" <> 'file'
+      WHERE "batchId" = ${batchId} AND "suggestionSource" IS NOT NULL
+        AND "suggestionSource" NOT IN ('file', 'llm')
         AND NOT EXISTS (SELECT 1 FROM "Assignment" a WHERE a."taskId" = "Task".id)`;
     await tx.batch.update({
       where: { id: batchId },
@@ -324,7 +327,15 @@ export async function suggestionQuality(project: {
     prisma.task.count({
       where: { projectId: project.id, isGold: false, suggestionSource: 'file' },
     }),
-    prisma.task.count({ where: { projectId: project.id, isGold: true, goldRetiredAt: null } }),
+    // gold that a rule or a language model has dealt with looks like the rest
+    prisma.task.count({
+      where: {
+        projectId: project.id,
+        isGold: true,
+        goldRetiredAt: null,
+        suggestionSource: null,
+      },
+    }),
   ]);
   return {
     tasks,

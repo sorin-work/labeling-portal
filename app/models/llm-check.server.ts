@@ -155,6 +155,26 @@ async function addCheck(
 }
 
 /**
+ * Who a call is counted for. Checks and suggestions each have their own count
+ * and limit on the project's row of the day: a run over a large batch would
+ * otherwise use up the calls that the checks of that day need.
+ */
+const COUNTED = {
+  check: {
+    calls: Prisma.sql`calls`,
+    input: Prisma.sql`"inputTokens"`,
+    output: Prisma.sql`"outputTokens"`,
+  },
+  suggest: {
+    calls: Prisma.sql`"suggestCalls"`,
+    input: Prisma.sql`"suggestInputTokens"`,
+    output: Prisma.sql`"suggestOutputTokens"`,
+  },
+} as const;
+
+export type LlmUse = keyof typeof COUNTED;
+
+/**
  * Takes one call out of the project's budget of the day, before the call.
  * One statement, so two workers that ask at once are counted one after the
  * other and the last free call goes to one of them.
@@ -164,30 +184,34 @@ export async function reserveCall(
   projectId: string,
   dailyLimit: number,
   now: Date,
+  use: LlmUse = 'check',
 ): Promise<boolean> {
   if (dailyLimit < 1) return false;
-  const rows = await db.$queryRaw<Array<{ calls: number }>>`
-    INSERT INTO "LlmUsageDay" ("projectId", day, calls)
+  const { calls } = COUNTED[use];
+  const rows = await db.$queryRaw<Array<{ projectId: string }>>`
+    INSERT INTO "LlmUsageDay" ("projectId", day, ${calls})
     VALUES (${projectId}, ${utc(startOfUtcDay(now))}, 1)
-    ON CONFLICT ("projectId", day) DO UPDATE SET calls = "LlmUsageDay".calls + 1
-      WHERE "LlmUsageDay".calls < ${dailyLimit}
-    RETURNING calls`;
+    ON CONFLICT ("projectId", day) DO UPDATE SET ${calls} = "LlmUsageDay".${calls} + 1
+      WHERE "LlmUsageDay".${calls} < ${dailyLimit}
+    RETURNING "projectId"`;
   return rows.length > 0;
 }
 
 /** Adds what a call used to its day, and gives the call back when the service never ran it. */
-async function recordUsage(
+export async function recordUsage(
   db: Db,
   projectId: string,
   day: Date,
   usage: LlmUsage,
   giveBack: boolean,
+  use: LlmUse = 'check',
 ): Promise<void> {
+  const { calls, input, output } = COUNTED[use];
   await db.$executeRaw`
     UPDATE "LlmUsageDay"
-    SET "inputTokens" = "inputTokens" + ${usage.inputTokens},
-      "outputTokens" = "outputTokens" + ${usage.outputTokens},
-      calls = GREATEST(calls - ${giveBack ? 1 : 0}::int, 0)
+    SET ${input} = ${input} + ${usage.inputTokens},
+      ${output} = ${output} + ${usage.outputTokens},
+      ${calls} = GREATEST(${calls} - ${giveBack ? 1 : 0}::int, 0)
     WHERE "projectId" = ${projectId} AND day = ${utc(startOfUtcDay(day))}`;
 }
 

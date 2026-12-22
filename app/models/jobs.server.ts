@@ -1,6 +1,7 @@
 import { processDueJobs, startJobLoop, type JobHandlers, type JobLoop } from '~/lib/jobs.server';
 
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
+import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
 
@@ -8,6 +9,7 @@ import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
 export const JOB_HANDLERS: JobHandlers = {
   [PRELABEL_JOB]: prelabelJob,
   [LLM_CHECK_JOB]: llmCheckJob,
+  [LLM_SUGGEST_JOB]: llmSuggestJob,
   [FORECAST_JOB]: forecastJob,
 };
 

@@ -280,6 +280,7 @@ const quality: Data<typeof qualityLoader> = {
     againstGold: [{ source: 'keywords', tasks: 2, score: 0.5 }],
     goldStandsOut: true,
   },
+  groups: null,
   checks: [
     {
       id: 'c1',

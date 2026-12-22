@@ -207,6 +207,7 @@ model User {
   comments              Comment[]              @relation("CommentAuthor")
   commentsRemoved       Comment[]              @relation("CommentRemovedBy")
   layoutChoices         LayoutChoice[]
+  suggestionRuns        LlmSuggestionRun[]     @relation("SuggestionRuns")
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -321,6 +322,8 @@ model Project {
   llmResults               LlmCheckResult[]
   llmTrials                LlmTrial[]
   llmUsage                 LlmUsageDay[]
+  llmSuggester             LlmSuggester?
+  llmSuggestionRuns        LlmSuggestionRun[]
   qualityAudits            QualityAudit[]
   taskViews                TaskView[]
   commentThreads           CommentThread[]
@@ -369,6 +372,7 @@ model Batch {
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
+  suggestionRuns LlmSuggestionRun[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId])
@@ -415,8 +419,11 @@ model Task {
   /// a suggested answer, never an annotation: from the import file (`_prediction`)
   /// or the project's rule; checked against the schema when it is stored
   suggestion      Json?
-  /// where it came from: "file", or the name of the rule
+  /// where it came from: "file", the name of the rule, or "llm"
   suggestionSource String?
+  /// set by a run of the language model (source "llm"): true, the task was drawn to get no
+  /// suggestion on purpose; false, the model was asked. Empty: no run has dealt with it
+  suggestionHeldOut Boolean?
   /// set when a manager retired this gold task: not handed out any more, its scores do not count
   goldRetiredAt   DateTime?
   /// the completed task this gold task was copied from
@@ -443,6 +450,7 @@ model Task {
   goldRevisions   GoldRevision[]
   assignments     Assignment[]
   commentThreads  CommentThread[]
+  suggestionResults LlmSuggestionResult[]
 
   @@index([projectId, status, position])
   @@index([projectId, position])
@@ -943,9 +951,101 @@ model LlmUsageDay {
   calls        Int      @default(0)
   inputTokens  Int      @default(0)
   outputTokens Int      @default(0)
+  /// the same three for runs that suggest answers, which have a limit of their own
+  suggestCalls        Int @default(0)
+  suggestInputTokens  Int @default(0)
+  suggestOutputTokens Int @default(0)
   project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@id([projectId, day])
+}
+
+/// How a project has a language model suggest answers (app/models/llm-suggest.server.ts). No row: off.
+model LlmSuggester {
+  projectId      String   @id
+  enabled        Boolean  @default(false)
+  /// what the manager tells the model besides the instructions and the labels
+  guidance       String   @default("")
+  model          String
+  /// share of the tasks that get no suggestion on purpose, 0 to 50
+  holdoutPercent Int      @default(10)
+  /// requests per UTC day over all runs of the project, repeats included
+  dailyLimit     Int      @default(1000)
+  updatedAt      DateTime @updatedAt
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+enum LlmRunState {
+  RUNNING
+  /// stopped by a person or at a limit; `stopReason` says which. It can go on
+  STOPPED
+  DONE
+  /// the service or the run itself failed; `stopReason` says why. It can go on
+  FAILED
+}
+
+/// One run of the model over a batch, with the settings it started with.
+model LlmSuggestionRun {
+  id             String      @id @default(cuid())
+  projectId      String
+  batchId        String
+  state          LlmRunState @default(RUNNING)
+  /// a key of RUN_STOPS in app/domain/llm-suggest.ts
+  stopReason     String?
+  model          String
+  guidance       String
+  holdoutPercent Int
+  /// tokens in and out together: no request starts that would pass it
+  tokenLimit     Int
+  inputTokens    Int         @default(0)
+  outputTokens   Int         @default(0)
+  calls          Int         @default(0)
+  /// tasks in a row whose answer could not be used; the run stops at MAX_FRUITLESS
+  fruitless      Int         @default(0)
+  /// the number of the job that works on the run; a job with another number does nothing
+  slice          Int         @default(1)
+  /// whether that job is still to finish, so going on does not start a second one beside it
+  working        Boolean     @default(true)
+  /// when this run paused the batch; it resumes only a pause of its own
+  pausedAt       DateTime?
+  startedById    String?
+  createdAt      DateTime    @default(now())
+  finishedAt     DateTime?
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  batch          Batch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  startedBy      User?       @relation("SuggestionRuns", fields: [startedById], references: [id], onDelete: SetNull)
+  results        LlmSuggestionResult[]
+
+  @@index([batchId, createdAt])
+  @@index([projectId, createdAt])
+}
+
+enum LlmSuggestionState {
+  SUGGESTED
+  /// drawn to get none, not asked
+  HELD_OUT
+  /// the model answered and the answer did not hold; `reason` says why
+  REJECTED
+  /// there was no usable reply; `reason` says why
+  FAILED
+  /// someone was handed the task before the reply came; nothing was stored on it
+  DROPPED
+}
+
+/// What a run did with one task. One row per run and task, so no task is done twice.
+model LlmSuggestionResult {
+  runId        String
+  taskId       String
+  state        LlmSuggestionState
+  reason       String?
+  inputTokens  Int                @default(0)
+  outputTokens Int                @default(0)
+  createdAt    DateTime           @default(now())
+  run          LlmSuggestionRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  task         Task               @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([runId, taskId])
+  @@index([taskId])
 }
 
 /// A quality audit: a random sample of accepted work, measured by people who

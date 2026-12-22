@@ -8,6 +8,7 @@
  */
 import { checkTitle } from './checks';
 import { describeCheckChanges, llmModelName } from './llm-check';
+import { describeRunEvent, describeSuggestChanges } from './llm-suggest';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
@@ -22,8 +23,10 @@ export const ACTIVITY_ACTIONS = {
   'project.checks': 'Rule checks changed',
   'project.llm_check': 'Language model check changed',
   'project.llm_trial': 'Language model check tried',
+  'project.llm_suggest': 'Suggestions from a language model changed',
   'project.limits': 'Due date or budget changed',
   'batch.prelabel': 'Suggestions run again',
+  'batch.llm_suggest': 'Language model run over a batch',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
   'batch.priority': 'Batch priority changed',
@@ -263,6 +266,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return describeCheckChanges(d.changes);
     case 'project.llm_trial':
       return `tried the language model check, which sent ${plural(d.submissions, 'reviewed submission')} to an outside service (${llmModelName(String(d.model))})`;
+    case 'project.llm_suggest':
+      return describeSuggestChanges(d.changes);
+    case 'batch.llm_suggest':
+      return describeRunEvent(d);
     case 'project.limits': {
       const day = (value: unknown) => (typeof value === 'string' ? value : 'none');
       const money = (value: unknown) =>

@@ -19,6 +19,7 @@ import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
 import { copyCheckSettings } from './llm-check.server';
+import { copySuggestSettings } from './llm-suggest.server';
 import { notify } from './notifications.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -507,6 +508,7 @@ export async function duplicateProject(project: Project, actorId: string) {
       },
     });
     await copyCheckSettings(tx, project.id, copy.id);
+    await copySuggestSettings(tx, project.id, copy.id);
     await logActivity(tx, {
       orgId: project.orgId,
       projectId: project.id,
