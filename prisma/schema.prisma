@@ -490,6 +490,8 @@ model Batch {
   /// who gets its tasks: everyone on the project, or only the teams, tags and people below
   audience       BatchAudience @default(EVERYONE)
   audienceTags   String[]     @default([])
+  /// rows of the file that were there already, and how many were left out (domain/duplicates.ts)
+  duplicates     Json?
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
@@ -577,6 +579,9 @@ model Task {
   externalId      String?
   position        Int
   data            Json
+  /// what the task shows, evened out and hashed, to find duplicates at import
+  /// (domain/content-hash.ts); empty for gold, test questions and tasks not gone through yet
+  contentHash     String?
   status          TaskStatus     @default(OPEN)
   /// merged answer of the accepted submissions, set when the task completes
   consensus       Json?
@@ -624,6 +629,7 @@ model Task {
 
   @@index([projectId, status, position])
   @@index([projectId, position])
+  @@index([projectId, contentHash])
   @@index([batchId, position])
   @@index([batchId, status, position])
   @@index([batchId, status, isGold, position])

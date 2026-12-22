@@ -265,6 +265,14 @@ function plural(n: unknown, one: string, many = `${one}s`): string {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 
+/** What an import did with rows that were in the project or in the file already. */
+function describeDuplicateRows(d: Record<string, unknown>): string {
+  if (typeof d.leftOut === 'number') {
+    return `, leaving out ${plural(d.leftOut, 'row')} that ${d.leftOut === 1 ? 'was' : 'were'} there already`;
+  }
+  return typeof d.duplicates === 'number' ? `, ${d.duplicates} of them there already` : '';
+}
+
 /**
  * An entry as a sentence that follows the actor's name. An action this does
  * not know, from a newer version, reads as its name.
@@ -348,7 +356,7 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
-      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}`;
+      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}${describeDuplicateRows(d)}`;
     case 'batch.deleted':
       return `deleted ${typeof d.name === 'string' ? `the batch “${d.name}” of` : 'a batch of'} ${plural(d.tasks, 'task')}`;
     case 'batch.priority':
