@@ -2,15 +2,19 @@ import type { ProjectStatus } from '@prisma/client';
 import { data, Form } from 'react-router';
 
 import { ProjectForm } from '~/components/project-form';
+import { ProjectLimitsForm } from '~/components/project-limits-form';
 import { Alert, Button, Card } from '~/components/ui';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
+import { parseProjectLimits } from '~/domain/project-limits';
 import { refusalMessage } from '~/domain/schema-diff';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { redirectWithFlash } from '~/lib/flash.server';
+import { toDay } from '~/lib/dates';
 import { badRequest } from '~/lib/http';
+import { setProjectLimits } from '~/models/forecast.server';
 import {
   duplicateProject,
   projectSchema,
@@ -60,6 +64,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       qualificationPassPercent: project.qualificationPassPercent,
       payMode: project.payMode,
       rate: centsToDecimal(project.rateCents),
+    },
+    limits: {
+      dueDate: project.dueDate ? toDay(project.dueDate) : '',
+      budget: project.budgetCents === null ? '' : centsToDecimal(project.budgetCents),
     },
     // lets the form show what a schema edit would break before it is saved
     usage: await schemaUsage(project.id),
@@ -118,6 +126,27 @@ export async function action({ request, params }: Route.ActionArgs) {
       'Suggestion rule saved. It applies to batches imported from now on.',
     );
   }
+  if (intent === 'limits') {
+    const limits = parseProjectLimits(form);
+    if (!limits.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          limitErrors: limits.errors,
+        },
+        { status: 400 },
+      );
+    }
+    const { changed } = await setProjectLimits(project.id, limits.value, current.user.id);
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      changed ? 'Due date and budget saved.' : 'The due date and budget are as they were.',
+    );
+  }
   if (intent in STATUS_ACTIONS) {
     const change = STATUS_ACTIONS[intent];
     const changed = await setProjectStatus(project, current.user.id, change);
@@ -156,7 +185,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, prelabel } = loaderData;
+  const { project, usage, prelabel, limits } = loaderData;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
@@ -200,6 +229,11 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             </Button>
           )}
         </Form>
+        <ProjectLimitsForm
+          key={`${limits.dueDate} ${limits.budget}`}
+          defaults={limits}
+          errors={actionData && 'limitErrors' in actionData ? actionData.limitErrors : undefined}
+        />
         <Form method="post" className="space-y-2 border-t border-slate-100 pt-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
             Suggested answers

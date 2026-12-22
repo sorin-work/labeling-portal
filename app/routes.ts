@@ -35,6 +35,7 @@ export default [
     route('my-work/:assignmentId', 'routes/my-work-revise.tsx'),
     route('projects/:projectId', 'routes/project-layout.tsx', [
       index('routes/project-overview.tsx'),
+      route('progress', 'routes/project-progress.tsx'),
       route('batches', 'routes/project-batches.tsx'),
       route('batches/new', 'routes/batch-new.tsx'),
       route('batches/:batchId', 'routes/batch-detail.tsx'),
