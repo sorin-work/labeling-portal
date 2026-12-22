@@ -13,6 +13,7 @@ import {
   seedPairwiseActivity,
   seedSentimentActivity,
 } from './seed-activity';
+import { seedQualityAudits } from './seed-quality-audits';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
 
@@ -235,7 +236,11 @@ async function main() {
       reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
       annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
     };
-    if (spec.kind === 'TEXT_CLASSIFICATION') await seedSentimentActivity(prisma, project.id, ids);
+    if (spec.kind === 'TEXT_CLASSIFICATION') {
+      await seedSentimentActivity(prisma, project.id, ids);
+      const [admin, manager, reviewer] = users;
+      await seedQualityAudits(prisma, project.id, { admin, manager, reviewer });
+    }
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
