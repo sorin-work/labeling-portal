@@ -23,6 +23,7 @@ import {
   type TaskFilter,
   type TaskView,
 } from '~/domain/task-filters';
+import { isModelColumn, savedColumns, viewWithoutModels } from '~/domain/model-columns';
 import { pictureFields } from '~/domain/task-picture';
 import { mainField } from '~/domain/task-schema';
 import { requireUser } from '~/lib/auth.server';
@@ -91,7 +92,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const displays: TaskDisplay[] = pictures.length
     ? ['table', 'board', 'gallery']
     : ['table', 'board'];
-  const asked = readTaskView(query);
+  // reviewers judge without knowing which model wrote what, and a condition would tell them
+  const asked = manages ? readTaskView(query) : viewWithoutModels(project, readTaskView(query));
   // a link or a saved view from before the schema lost its picture
   const view = displays.includes(asked.show) ? asked : { ...asked, show: displays[0] };
   const { show, filter, sort, columns } = view;
@@ -150,7 +152,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     previous: page.previous ? writeCursor(sort, page.previous) : null,
     first: list === null || (!before && !after),
     // fields the address names are listed too, so applying the form keeps them
-    fields: [...new Set([...known, ...shown, ...filter.fields.map((f) => f.field)])],
+    fields: [...new Set([...known, ...shown, ...filter.fields.map((f) => f.field)])].filter(
+      (field) => manages || !isModelColumn(savedColumns(project), field),
+    ),
     batches,
     annotators,
     labels: resultLabels(schema),

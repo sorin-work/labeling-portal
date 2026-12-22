@@ -42,6 +42,7 @@ import { droppedNote, fitDraft } from '~/domain/drafts';
 import { sameAnswer } from '~/domain/gold';
 import { pageShortcut } from '~/domain/hotkeys';
 import { withoutImportId } from '~/domain/import';
+import { withoutModels } from '~/domain/model-columns';
 import { SKIP_REASONS } from '~/domain/skip';
 import { takeBackRefusal, takeBackUntil } from '~/domain/take-back';
 import { renderMarkdown } from '~/domain/markdown';
@@ -101,7 +102,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   // A suggested answer, shown as a suggestion: it is the answer only once the
   // annotator takes it. Read like a draft, so a schema edit since cannot
   // offer something the schema refuses.
-  const data = task.data as Record<string, unknown>;
+  // without the columns that say which model wrote what
+  const data = withoutModels(project, task.data);
   const suggestion = fitDraft(schema, task.data, task.suggestion).answer;
   const lastSubmission = await prisma.assignment.findFirst({
     where: { projectId: project.id, userId: user.id, status: 'SUBMITTED' },

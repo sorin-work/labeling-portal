@@ -4,6 +4,7 @@ import { AudienceFields } from '~/components/audience-fields';
 import { Alert, Button, Card, Field, Input } from '~/components/ui';
 import { readAudience } from '~/domain/audience';
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
+import { savedColumns } from '~/domain/model-columns';
 import { requiredFields } from '~/domain/task-schema';
 import { fileNote } from '~/domain/template';
 import { requireUser } from '~/lib/auth.server';
@@ -36,6 +37,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     projectId: project.id,
     fields: requiredFields(schema),
     about: fileNote(schema),
+    models: savedColumns(project),
     audience: await audienceOptions(project),
   };
 }
@@ -73,15 +75,21 @@ export async function action({ request, params }: Route.ActionArgs) {
     const { status, ...body } = result;
     return data<ActionResult>(body, { status });
   }
+  const { models } = result;
+  const about = !models
+    ? ''
+    : models.unnamed === 0
+      ? ` Annotators and reviewers do not see ${models.columns.a} and ${models.columns.b}.`
+      : ` ${models.unnamed} of them ${models.unnamed === 1 ? 'does' : 'do'} not say in ${models.columns.a} and ${models.columns.b} which models wrote the two sides, so the results by model leave ${models.unnamed === 1 ? 'it' : 'them'} out. Annotators and reviewers do not see the two columns.`;
   return redirectWithFlash(
     request,
     `/projects/${params.projectId}/batches/${result.batch.id}`,
-    `Imported ${result.tasks} tasks.`,
+    `Imported ${result.tasks} tasks.${about}`,
   );
 }
 
 export default function NewBatch({ loaderData, actionData }: Route.ComponentProps) {
-  const { projectId, fields, about } = loaderData;
+  const { projectId, fields, about, models } = loaderData;
   const navigation = useNavigation();
   const result = actionData as ActionResult | undefined;
   const more = result?.more ?? 0;
@@ -162,6 +170,14 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           An optional <code className="font-mono">id</code> column is kept as the task&apos;s
           external id and included in exports. Other columns are stored with the task.
         </p>
+        {models && (
+          <p className="mt-2">
+            <code className="font-mono break-words">{models.a}</code> and{' '}
+            <code className="font-mono break-words">{models.b}</code> say which model wrote each
+            side. They are kept for the results and hidden from annotators and reviewers. Any other
+            column with a model&apos;s name in it is not hidden.
+          </p>
+        )}
         <p className="mt-2">
           Add a <code className="font-mono">_gold</code> column with the correct answer to make a
           row a gold task.

@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@prisma/client';
 
 import { settingsChanges } from '~/domain/activity';
+import { columnsProblem, savedColumns } from '~/domain/model-columns';
 import { parsePrelabel } from '~/domain/prelabel';
 import { PLAIN_CHANGE, type InstructionChange } from '~/domain/instructions';
 import type { ProjectInput } from '~/domain/project-form';
@@ -123,6 +124,7 @@ export async function createProject(
       checks,
       errorCategories,
       errorCategoryRequired,
+      modelColumns,
       reviewStages,
       llmCheck,
       llmSuggester,
@@ -137,6 +139,7 @@ export async function createProject(
         checks: checks as Prisma.InputJsonValue,
         errorCategories: errorCategories ?? Prisma.DbNull,
         errorCategoryRequired,
+        modelColumns: modelColumns ?? Prisma.DbNull,
         reviewStages: reviewStages ?? Prisma.DbNull,
       },
     });
@@ -415,7 +418,12 @@ export type UpdateProjectResult =
       /** The schema before and after, when it was edited. */
       schemaChange: [TaskSchema, TaskSchema] | null;
     }
-  | { ok: false; breaking: SchemaChange[] };
+  | {
+      ok: false;
+      breaking: SchemaChange[];
+      /** why, when it is not about stored work */
+      reason?: string;
+    };
 
 /**
  * Saves the settings form. A schema edit that would orphan or corrupt stored
@@ -450,6 +458,16 @@ export async function updateProject(
       changes = diffSchema(saved.schema, input.schema, await schemaUsage(projectId, tx));
       const breaking = breakingChanges(changes);
       if (breaking.length > 0) return { ok: false, breaking };
+    }
+    // who judges the work must not see them, so the task page cannot show them
+    const columns = savedColumns(before);
+    const clash = columns && columnsProblem(columns, input.schema);
+    if (clash) {
+      return {
+        ok: false,
+        breaking: [],
+        reason: `Not saved. ${columns.a} and ${columns.b} are the columns that say which model wrote each side, and ${clash}. Change them under “Results by model” first.`,
+      };
     }
 
     const instructionsChanged = !sameText(before.instructions, input.instructions);
@@ -614,6 +632,7 @@ export async function duplicateProject(project: Project, actorId: string) {
       prelabel,
       checks,
       errorCategories: _,
+      modelColumns,
       reviewStages,
       ...columns
     } = copiedColumns(project);
@@ -627,6 +646,7 @@ export async function duplicateProject(project: Project, actorId: string) {
         prelabel: prelabel === null ? Prisma.DbNull : (prelabel as Prisma.InputJsonValue),
         checks: checks as Prisma.InputJsonValue,
         errorCategories: copiedCategories(project),
+        modelColumns: savedColumns({ modelColumns }) ?? Prisma.DbNull,
         reviewStages:
           reviewStages === null ? Prisma.DbNull : (reviewStages as Prisma.InputJsonValue),
       },

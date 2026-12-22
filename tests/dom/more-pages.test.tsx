@@ -178,6 +178,7 @@ describe('more pages have no axe violations', () => {
 });
 
 const settings: Data<typeof settingsLoader> = {
+  modelColumns: { saved: { a: 'model_a', b: 'model_b' }, fields: ['model_a', 'model_b', 'topic'] },
   errorCategories: {
     list: [
       { key: 'missed', label: 'Something was missed' },
@@ -268,6 +269,7 @@ const annotator = (userId: string, name: string, flagged: boolean) => ({
 });
 
 const quality: Data<typeof qualityLoader> = {
+  resultsLink: true,
   wrong: {
     decisions: 4,
     named: 3,
