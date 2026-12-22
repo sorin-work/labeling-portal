@@ -193,8 +193,8 @@ function goldDueCtes(options: Omit<PickOptions, 'wait'>, goldEvery: number): Pri
  * 1. With gold spacing on, the kind of task that is wanted now (gold when one
  *    is due, a regular task otherwise) comes first and the other kind second,
  *    so the queue never runs dry while something eligible is left.
- * 2. Batches that are not paused, the highest priority first, then in import
- *    order (by their first position).
+ * 2. Batches that are not paused, the highest priority first, then in the
+ *    order they were imported.
  * 3. Inside a batch, by position or, in a shuffled project, by an HMAC of
  *    the annotator and the task keyed with the project's secret: an order of
  *    their own for everyone, always the same one for the same person, and
@@ -255,6 +255,10 @@ export function nextTaskSql(options: PickOptions): Prisma.Sql {
       WHERE b."projectId" = ${project.id} AND b."pausedAt" IS NULL
       ORDER BY
         b.priority DESC,
+        -- when it was imported, and not its lowest task number: a task that is
+        -- moved to another batch keeps its number, and must not pull the
+        -- batch forward in the queue
+        b."createdAt",
         (SELECT min(f.position) FROM "Task" f WHERE f."batchId" = b.id) NULLS LAST,
         b.id
     ) b

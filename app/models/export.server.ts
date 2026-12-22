@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 
-import type { Prisma, Project } from '@prisma/client';
+import { Prisma, type Project } from '@prisma/client';
 
 import { consensusSource } from '~/domain/adjudication';
 import type { Answer } from '~/domain/answers';
 import type { ExportTask } from '~/domain/export';
 import { ACCEPTED_STATUSES, finalAnswer, standingReviews } from '~/domain/outcome';
+import type { TaskCursor, TaskSelection } from '~/domain/task-filters';
 import { prisma } from '~/lib/db.server';
+
+import { countTasks, selectionWhere, taskPage, type TaskPage } from './task-query.server';
 
 export type ExportScope = 'complete' | 'all';
 
@@ -21,6 +24,8 @@ export type ExportOptions = {
   annotators: 'pseudonym' | 'email';
   /** "labels" formats only use the answers; the rest is not read for them */
   needs: 'annotations' | 'labels';
+  /** only these tasks of the project (the task table); gold and qualification tasks still stay out */
+  selection?: TaskSelection | null;
 };
 
 /** Tasks are read this many at a time, so memory does not grow with the project. */
@@ -53,6 +58,20 @@ export function exportWhere(
 
 export function countExportTasks(project: Project, scope: ExportScope, batchId?: string | null) {
   return prisma.task.count({ where: exportWhere(project.id, scope, batchId) });
+}
+
+/** The tasks of a selection that an export holds, by the rule of `exportWhere`. */
+function exportable(project: Project, selection: TaskSelection): Prisma.Sql {
+  return Prisma.sql`${selectionWhere(project, selection)}
+    AND NOT t."isGold" AND NOT t."isQualification"`;
+}
+
+export async function countExportSelection(
+  project: Project,
+  selection: TaskSelection,
+): Promise<number> {
+  const all = 2 ** 31 - 2;
+  return (await countTasks(exportable(project, selection), all)).count;
 }
 
 type Cursor = { position: number; id: string };
@@ -136,11 +155,21 @@ export async function* exportTasks(
   const detailed = options.needs === 'annotations';
   const withEmail = detailed && options.annotators === 'email';
   const where = exportWhere(project.id, options.scope, options.batchId);
+  const { selection } = options;
   let cursor: Cursor | null = null;
+  let after: TaskCursor | null = null;
   for (;;) {
+    const chosen: TaskPage | null = selection
+      ? await taskPage(
+          exportable(project, selection),
+          { key: 'position', desc: false },
+          { after },
+          PAGE,
+        )
+      : null;
     const tasks: Awaited<ReturnType<typeof exportPage>> = await exportPage(
-      where,
-      cursor,
+      chosen ? { AND: [where, { id: { in: chosen.ids } }] } : where,
+      chosen ? null : cursor,
       detailed,
       withEmail,
     );
@@ -173,6 +202,11 @@ export async function* exportTasks(
           };
         }),
       };
+    }
+    if (chosen) {
+      if (!chosen.next) return;
+      after = chosen.next;
+      continue;
     }
     if (tasks.length < PAGE) return;
     const last: Cursor = tasks[tasks.length - 1];

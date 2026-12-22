@@ -277,6 +277,10 @@ export async function deleteBatch(
   actorId: string,
 ): Promise<DeleteBatchResult> {
   return prisma.$transaction(async (tx) => {
+    // waits for tasks on their way in from another batch (moveTasks), which
+    // may bring work with them, before it looks for work
+    await tx.$queryRaw`
+      SELECT id FROM "Batch" WHERE id = ${batchId} AND "projectId" = ${projectId} FOR UPDATE`;
     const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
     if (!batch) return { ok: false, error: 'Batch not found.' };
     const worked = await tx.assignment.count({

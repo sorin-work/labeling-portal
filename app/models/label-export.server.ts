@@ -1,4 +1,5 @@
 import { findExportFormat, type ExportContext } from '~/domain/export';
+import type { TaskSelection } from '~/domain/task-filters';
 import { KIND_LABELS } from '~/domain/task-schema';
 import { MAX_ZIP_ENTRIES } from '~/domain/zip';
 import type { CurrentUser } from '~/lib/auth.server';
@@ -6,7 +7,7 @@ import { prisma } from '~/lib/db.server';
 import { badRequest } from '~/lib/http';
 
 import { logActivity } from './activity.server';
-import { countExportTasks, exportTasks } from './export.server';
+import { countExportSelection, countExportTasks, exportTasks } from './export.server';
 import { projectSchema, requireProject } from './projects.server';
 
 function slug(name: string): string {
@@ -49,12 +50,16 @@ function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStream<Uint
  * `batch` from another project matches nothing. Takes `format`, `scope`,
  * `batch` and `annotators` from the address. A HEAD request gets the headers
  * only, reads no labels and is not recorded as a download.
+ *
+ * With a `selection` from the task table the file holds those tasks, finished
+ * or not, in place of what `scope` and `batch` say.
  */
 export async function labelExport(
   current: CurrentUser,
   projectId: string,
   request: Request,
   via: 'page' | 'api' = 'page',
+  selection: TaskSelection | null = null,
 ): Promise<Response> {
   const url = new URL(request.url);
   const project = await requireProject(current, projectId, 'exportLabels');
@@ -65,13 +70,17 @@ export async function labelExport(
     const kinds = format.kinds.map((kind) => KIND_LABELS[kind].toLowerCase()).join(' or ');
     throw badRequest(`${format.label} export is only available for ${kinds} projects`);
   }
-  const scope = url.searchParams.get('scope') === 'all' ? 'all' : 'complete';
-  const batchId = url.searchParams.get('batch') || null;
+  const scope = selection || url.searchParams.get('scope') === 'all' ? 'all' : 'complete';
+  const batchId = selection ? null : url.searchParams.get('batch') || null;
   // pseudonyms unless the address is asked for: exports get passed around
   const annotators = url.searchParams.get('annotators') === 'email' ? 'email' : 'pseudonym';
 
+  const count = () =>
+    selection
+      ? countExportSelection(project, selection)
+      : countExportTasks(project, scope, batchId);
   // a zip has room for 65,535 files, and two of them are not labels
-  if (format.archive && (await countExportTasks(project, scope, batchId)) > MAX_ZIP_ENTRIES - 2) {
+  if (format.archive && (await count()) > MAX_ZIP_ENTRIES - 2) {
     throw badRequest(
       `A ${format.label} export holds at most ${MAX_ZIP_ENTRIES - 2} tasks. Export one batch at a time.`,
     );
@@ -79,7 +88,7 @@ export async function labelExport(
 
   const headers = {
     'Content-Type': format.contentType,
-    'Content-Disposition': `attachment; filename="${slug(project.name)}-${scope}.${format.extension}"`,
+    'Content-Disposition': `attachment; filename="${slug(project.name)}-${selection ? 'selection' : scope}.${format.extension}"`,
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
   };
@@ -98,9 +107,16 @@ export async function labelExport(
       batch: batchId,
       annotators,
       via,
+      ...(selection ? { selection: selection.kind, tasks: await count() } : {}),
     },
   });
   const context: ExportContext = { schema, projectName: project.name, now: new Date() };
-  const tasks = exportTasks(project, { scope, batchId, annotators, needs: format.needs });
+  const tasks = exportTasks(project, {
+    scope,
+    batchId,
+    annotators,
+    needs: format.needs,
+    selection,
+  });
   return new Response(stream(format.write(context, tasks)), { headers });
 }

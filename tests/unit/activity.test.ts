@@ -177,3 +177,29 @@ describe('spot checks and released reservations in the trail', () => {
     ).toBe('released the reservation Rita had on the work of Ann on task #3');
   });
 });
+
+describe('the task table in the trail', () => {
+  it('says how many tasks were moved, from where, and which', () => {
+    const detail = {
+      tasks: 3,
+      to: 'Second',
+      from: [{ batchId: 'b1', name: 'First', tasks: 3 }],
+      numbers: '#1–#3',
+    };
+    expect(describeActivity('task.moved', detail)).toBe(
+      'moved 3 tasks to “Second” from “First” (3): #1–#3',
+    );
+  });
+
+  it('tells sharing a view from changing, unsharing and deleting it', () => {
+    const say = (change: string) => describeActivity('view.shared', { name: 'Mine', change });
+    expect(new Set(['shared', 'changed', 'unshared', 'deleted'].map(say)).size).toBe(4);
+    expect(say('deleted')).toBe('deleted the shared task view “Mine”');
+  });
+
+  it('says how many tasks an export of a selection held', () => {
+    expect(describeActivity('export.labels', { format: 'jsonl', tasks: 1 })).toContain(
+      '1 task chosen in the task table',
+    );
+  });
+});

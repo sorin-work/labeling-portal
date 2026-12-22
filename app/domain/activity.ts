@@ -25,6 +25,8 @@ export const ACTIVITY_ACTIONS = {
   'batch.resumed': 'Batch resumed',
   'task.adjudicated': 'Task settled in adjudication',
   'task.escalated': 'Task sent to adjudication',
+  'task.moved': 'Tasks moved to another batch',
+  'view.shared': 'Shared view of the tasks changed',
   'assignment.released': 'Claim released by a manager',
   'member.added': 'Added to a project',
   'member.removed': 'Removed from a project',
@@ -254,6 +256,21 @@ export function describeActivity(action: string, detail: unknown): string {
       })`;
     case 'task.escalated':
       return `sent task #${String(d.position)} to adjudication without waiting for an extra annotator`;
+    case 'task.moved': {
+      const from = Array.isArray(d.from)
+        ? (d.from as Array<{ name?: unknown; tasks?: unknown }>)
+        : [];
+      return `moved ${plural(d.tasks, 'task')} to “${String(d.to)}” from ${
+        from.map((b) => `“${String(b.name)}” (${String(b.tasks)})`).join(', ') || 'other batches'
+      }${typeof d.numbers === 'string' ? `: ${d.numbers}` : ''}`;
+    }
+    case 'view.shared': {
+      const name = `“${String(d.name)}”`;
+      if (d.change === 'deleted') return `deleted the shared task view ${name}`;
+      if (d.change === 'unshared') return `made the shared task view ${name} private`;
+      if (d.change === 'changed') return `changed the shared task view ${name}`;
+      return `shared the task view ${name} with the project`;
+    }
     case 'assignment.released':
       return `released the claim of ${who} on task #${String(d.position)}${
         typeof d.seconds === 'number' && d.seconds > 0
@@ -327,7 +344,7 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'auth.locked':
       return 'was locked out of signing in after too many failed attempts';
     case 'export.labels':
-      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
+      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
     case 'export.payouts':
