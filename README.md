@@ -146,6 +146,11 @@ or fix the work.
 - **Quality**: per-annotator reviewed share, approval rate, QA score, gold
   accuracy, speed and throughput; Cohen's and Fleiss' kappa; consensus answers
   per task
+- **Results by model**: a project that compares two answers can name the
+  columns of its import file that say which model wrote each side. Those are
+  hidden from everyone who judges, and a page for managers shows wins, losses
+  and ties for each pair, mean scores and an order with a range for each
+  place, for all tasks or a part of them, with a CSV
 - **Progress, forecast and cost**: answers per day, what is left by stage, how
   long work waits for review, the median time per task, and a range of dates
   for the end from the pace of the last two weeks, or the reason why there is

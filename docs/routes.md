@@ -30,6 +30,7 @@ lists who can open each page.
 | `/projects/:id/comments`            | Comment threads, open and resolved       | reviewers, managers                          |
 | `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |
 | `/projects/:id/quality`             | Annotator stats, kappa, gold accuracy    | reviewers, managers                          |
+| `/projects/:id/results`             | Which model won, in a comparison project | admin, project manager                       |
 | `/projects/:id/audits`              | Quality audits, not the audit trail      | managers; reviewers see those they work on   |
 | `/projects/:id/audits/new`          | Count what matches and draw a sample     | admin, project manager                       |
 | `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
@@ -123,6 +124,11 @@ automation posts `name`, `enabled` and the rule as JSON in `rule`, and gets 400
 with `errors` by place when something in it is not right; the page of one also
 takes `intent=remove`. `?example=` on the page for a new one fills in a start.
 
+The settings page takes `intent=model-columns` with `modelA` and `modelB`, the
+columns that say which model wrote each side; both empty takes them away. The
+results page and its CSV read one condition from `field`, `op` and `value`, as
+the task table does.
+
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.
 
@@ -198,6 +204,7 @@ These are resource routes that return files or JSON instead of pages.
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
 | `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
+| `GET /projects/:id/results.csv?table=models\|pairs`                      | Results by model, with the filter of the page (admins, project managers) |
 | `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |
 | `GET /payouts/export?from=&to=`                                          | Payout CSV, one row per person, project, rate                            |
 | `GET /payouts/runs/:runId/export`                                        | The CSV of a closed pay run, read from its copied lines                  |
