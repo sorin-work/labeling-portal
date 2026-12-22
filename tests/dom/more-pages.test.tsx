@@ -253,6 +253,7 @@ const settings: Data<typeof settingsLoader> = {
     inputs: new Map(),
     options: new Map(),
   },
+  previewTasks: [{ id: 't1', name: 'row-7', data: KINDS.ner.data }],
   prelabel: {
     text: '{"rule":"phrases","entities":{"PERSON":["Ada"]}}',
     rules: [
