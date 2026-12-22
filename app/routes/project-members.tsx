@@ -1,7 +1,9 @@
 import type { Role } from '@prisma/client';
-import { Form } from 'react-router';
+import { data, Form } from 'react-router';
 
-import { Badge, Button, Card, EmptyState } from '~/components/ui';
+import { MemberTags } from '~/components/member-tags';
+import { Alert, Badge, Button, Card, EmptyState } from '~/components/ui';
+import { parseTags } from '~/domain/audience';
 import { describeConfirmation, mustReadFirst } from '~/domain/instructions';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
@@ -10,6 +12,7 @@ import { formatRelative } from '~/lib/format';
 import { badRequest } from '~/lib/http';
 import { can, ROLE_LABELS } from '~/lib/permissions';
 import { logActivity } from '~/models/activity.server';
+import { setMemberTags } from '~/models/audience.server';
 import { confirmations } from '~/models/instructions.server';
 import { requireProject } from '~/models/projects.server';
 
@@ -75,6 +78,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       email: m.user.email,
       role: m.user.memberships[0]?.role ?? 'ANNOTATOR',
       addedAt: m.createdAt,
+      tags: m.tags,
       qualifiedAt: m.qualifiedAt,
       lastSubmittedAt: lastWork.find((w) => w.userId === m.userId)?._max.submittedAt ?? null,
       attempts: attempts.find((a) => a.userId === m.userId)?._count._all ?? 0,
@@ -116,6 +120,15 @@ export async function action({ request, params }: Route.ActionArgs) {
       });
     });
     return { ok: true };
+  }
+  if (intent === 'tags') {
+    const parsed = parseTags(String(form.get('tags') ?? ''));
+    if (!parsed.ok) return data({ error: parsed.error, userId }, { status: 400 });
+    const saved = await setMemberTags(project, userId, parsed.tags, current.user.id);
+    if (!saved.ok) {
+      return data({ error: 'That person is not on this project.', userId }, { status: 404 });
+    }
+    return { ok: true, message: `Saved the tags of ${saved.name}.` };
   }
   if (intent === 'reset-qualification') {
     await prisma.$transaction(async (tx) => {
@@ -160,11 +173,14 @@ export async function action({ request, params }: Route.ActionArgs) {
   throw badRequest('Unknown action');
 }
 
-export default function ProjectMembers({ loaderData }: Route.ComponentProps) {
+export default function ProjectMembers({ loaderData, actionData }: Route.ComponentProps) {
   const { members, candidates, qualificationRequired } = loaderData;
+  const result = actionData as { error?: string; message?: string } | undefined;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <div className="lg:col-span-2">
+      <div className="min-w-0 space-y-3 lg:col-span-2">
+        {result?.error && <Alert>{result.error}</Alert>}
+        {result?.message && <Alert tone="success">{result.message}</Alert>}
         {members.length === 0 ? (
           <EmptyState title="Nobody on this project yet">
             Add annotators and reviewers so they can see the project.
@@ -194,6 +210,9 @@ export default function ProjectMembers({ loaderData }: Route.ComponentProps) {
                         <span className="text-amber-800"> · gets no new task until then</span>
                       )}
                     </div>
+                  )}
+                  {can(member.role, 'annotate') && (
+                    <MemberTags userId={member.userId} name={member.name} tags={member.tags} />
                   )}
                 </div>
                 {qualificationRequired && member.role === 'ANNOTATOR' && (

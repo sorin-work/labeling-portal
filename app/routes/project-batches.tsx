@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 
 import { Badge, Button, EmptyState } from '~/components/ui';
+import { coverageProblem, describeAudience } from '~/domain/audience';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { formatDate } from '~/lib/format';
@@ -69,6 +70,16 @@ export default function ProjectBatches({ loaderData }: Route.ComponentProps) {
                       <span className="ml-2">
                         <Badge tone="indigo">Priority {batch.priority}</Badge>
                       </span>
+                    )}
+                    {batch.audienceNames && (
+                      <div className="text-xs text-slate-500">
+                        For {describeAudience(batch.audienceNames, 4)}
+                      </div>
+                    )}
+                    {batch.coverage && coverageProblem(batch.coverage) && (
+                      <div className="max-w-md min-w-56 text-xs text-rose-700">
+                        {coverageProblem(batch.coverage)}
+                      </div>
                     )}
                   </td>
                   <td className="px-4 py-3 text-slate-500">{batch.format}</td>

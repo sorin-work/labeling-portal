@@ -88,6 +88,14 @@ enum DisputeStatus {
   WITHDRAWN
 }
 
+/// Who a batch is handed out to (see models/audience.server.ts).
+enum BatchAudience {
+  EVERYONE
+  /// only the teams, tags and people chosen; any one of them is enough. With
+  /// none of them left it is for nobody, never for everyone
+  CHOSEN
+}
+
 /// How the queue orders the tasks of a batch.
 enum QueueOrder {
   IMPORT
@@ -167,6 +175,7 @@ model Organization {
   notifications   Notification[]
   payRuns         PayRun[]
   templates       ProjectTemplate[]
+  teams           Team[]
 }
 
 model User {
@@ -211,6 +220,8 @@ model User {
   projectTemplates      ProjectTemplate[]
   instructionsWritten   InstructionVersion[]
   instructionsRead      InstructionRead[]
+  teams                 TeamMember[]
+  batchesFor            BatchPerson[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -412,6 +423,9 @@ model ProjectMember {
   userId      String
   createdAt   DateTime  @default(now())
   qualifiedAt DateTime?
+  /// what a manager notes about the person in this project ("french", "medical"),
+  /// in lower case, sorted; batches can be for a tag
+  tags        String[]  @default([])
   project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -436,12 +450,64 @@ model Batch {
   prelabelState  String?
   /// what the last run did, in one sentence for the batch page
   prelabelNote   String?
+  /// who gets its tasks: everyone on the project, or only the teams, tags and people below
+  audience       BatchAudience @default(EVERYONE)
+  audienceTags   String[]     @default([])
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
+  teams          BatchTeam[]
+  people         BatchPerson[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId])
+}
+
+/// People of an organisation who are given work together. Being in a team lets
+/// nobody into a project: they have to be on it as well.
+model Team {
+  id        String       @id @default(cuid())
+  orgId     String
+  name      String
+  createdAt DateTime     @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  members   TeamMember[]
+  batches   BatchTeam[]
+
+  @@unique([orgId, name])
+}
+
+model TeamMember {
+  teamId    String
+  userId    String
+  createdAt DateTime @default(now())
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+/// A team a batch is for.
+model BatchTeam {
+  batchId String
+  teamId  String
+  batch   Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  team    Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, teamId])
+  @@index([teamId])
+}
+
+/// A person a batch is for, by name.
+model BatchPerson {
+  batchId String
+  userId  String
+  batch   Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, userId])
+  @@index([userId])
 }
 
 /// A token for the JSON API under /api/v1. Only the SHA-256 of the token is

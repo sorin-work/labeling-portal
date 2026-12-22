@@ -36,6 +36,7 @@ import {
   streetRows,
 } from './seed-data';
 import { seedTaskViews } from './seed-task-views';
+import { seedTeams } from './seed-teams';
 import { seedTemplates } from './seed-templates';
 
 const prisma = new PrismaClient();
@@ -291,6 +292,9 @@ async function main() {
   );
   await seedInstructionVersions(prisma, org.id, {
     manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedTeams(prisma, org.id, {
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
 

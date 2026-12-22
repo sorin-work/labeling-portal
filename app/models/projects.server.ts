@@ -545,10 +545,11 @@ const COPY_TABLE: Record<
   members: async (tx, fromId, toId) => {
     const members = await tx.projectMember.findMany({
       where: { projectId: fromId },
-      select: { userId: true },
+      // the tags go along: they say what someone can do, not what they did here
+      select: { userId: true, tags: true },
     });
     await tx.projectMember.createMany({
-      data: members.map(({ userId }) => ({ projectId: toId, userId })),
+      data: members.map((member) => ({ projectId: toId, ...member })),
     });
   },
   llmCheck: copyCheckSettings,

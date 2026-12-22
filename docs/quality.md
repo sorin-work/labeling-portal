@@ -160,7 +160,10 @@ On the page of a gold task a manager (admin or project manager) can:
   are. The copy goes into a batch that still has open tasks, the one the
   manager picks or else the most recent, at the position of one of that
   batch's open tasks chosen at random, and it does not take the original's
-  id. When no batch has open tasks, nothing is copied and the page says why.
+  id. The copy is handed out to whoever that batch is for. The batches for the
+  same people as the original's come first in the list, because a task that
+  does not fit in among the others tells people it is gold.
+  When no batch has open tasks, nothing is copied and the page says why.
   A task has one gold copy in use at a time, and a task and its copies count
   as one item: whoever labeled, skipped or holds one of them is handed none
   of the others.

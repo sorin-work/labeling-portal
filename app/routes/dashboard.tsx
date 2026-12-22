@@ -141,7 +141,8 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
           </h2>
           {attention.length === 0 ? (
             <p className="text-sm text-slate-500">
-              Nothing right now. Reviews are on time and gold scores look fine.
+              Nothing right now. Reviews are on time, gold scores look fine and every batch has the
+              people it needs.
             </p>
           ) : (
             <ul className="space-y-1.5 text-sm">
@@ -171,6 +172,18 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                         </Link>
                         : {item.userName} matches gold answers {Math.round(item.accuracy * 100)}% of
                         the time ({item.attempts} gold tasks)
+                      </li>
+                    );
+                  case 'stuck-batch':
+                    return (
+                      <li key={`b-${item.batchId}`}>
+                        <Link
+                          to={`/projects/${item.projectId}/batches/${item.batchId}`}
+                          className="text-indigo-700 hover:underline"
+                        >
+                          {item.projectName}, “{item.batchName}”
+                        </Link>
+                        : {item.problem}
                       </li>
                     );
                   case 'backup-failed':

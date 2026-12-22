@@ -72,6 +72,11 @@ page takes ([import-export](import-export.md)), with the same limits (5 MB,
   of an uploaded file; otherwise `Content-Type` does (`text/csv`,
   `text/tab-separated-values`, `application/x-ndjson`, `application/json`).
 - `?qualification=1` imports qualification questions.
+- `?team=` and `?tag=` say who the batch is for, by the name of a team and by a
+  tag of the project's members. Each can be given more than once, and being in
+  any of them is enough. Without them the batch is for everyone. A team that
+  does not exist answers 400 and imports nothing. A repeat with the same
+  `Idempotency-Key` does not change who the batch is for.
 - `Idempotency-Key: <1 to 200 characters>`: send the same upload again with
   the same key and you get the batch the first one made, with
   `"repeated": true`, and nothing is imported twice. The key belongs to the

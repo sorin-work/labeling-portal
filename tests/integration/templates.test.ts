@@ -80,6 +80,10 @@ async function fullProject(orgId: string) {
     },
   });
   await addToProject(project.id, annotator);
+  await prisma.projectMember.updateMany({
+    where: { projectId: project.id },
+    data: { tags: ['french'] },
+  });
   await createTasks(project.id, [{ text: 'A row of a customer' }]);
   return project;
 }
@@ -256,7 +260,8 @@ describe('project templates', () => {
       }
     }
     expect(copy).toMatchObject({ dueDate: null, budgetCents: null, status: 'DRAFT' });
-    expect(copy.members).toHaveLength(1);
+    // what someone can do goes along with them
+    expect(copy.members).toMatchObject([{ tags: ['french'] }]);
     expect(copy.llmCheck).toMatchObject({ enabled: false, samplePercent: 25 });
   });
 

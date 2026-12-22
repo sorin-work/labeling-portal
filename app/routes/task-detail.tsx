@@ -107,7 +107,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     schema: projectSchema(project),
     gold,
     // where a gold copy of this task could go: batches that still have open tasks
-    openBatches: canManage ? await openBatches(project.id) : [],
+    openBatches: canManage ? await openBatches(project.id, undefined, [task.batchId]) : [],
     canUseAsGold:
       canManage &&
       !task.isGold &&
@@ -519,6 +519,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                     {openBatches.map((batch) => (
                       <option key={batch.id} value={batch.id}>
                         {batch.name}
+                        {batch.audience ? `, for ${batch.audience}` : ''}
                       </option>
                     ))}
                   </select>

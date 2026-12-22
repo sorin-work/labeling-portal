@@ -162,6 +162,16 @@ export async function removePerson(orgId: string, actorId: string, userId: strin
     if (!member) return { ok: false as const, error: 'Person not found.' };
     await tx.projectMember.deleteMany({ where: { userId, project: { orgId } } });
     await tx.membership.delete({ where: { id: member.id } });
+    // after the membership, whose row anyone adding them to a team or naming
+    // them on a batch holds: what they wrote is there by now. Added again
+    // later, the person starts without teams and named on nothing.
+    const teams = await tx.team.findMany({
+      where: { orgId, members: { some: { userId } } },
+      orderBy: { name: 'asc' },
+      select: { name: true },
+    });
+    await tx.teamMember.deleteMany({ where: { userId, team: { orgId } } });
+    await tx.batchPerson.deleteMany({ where: { userId, batch: { project: { orgId } } } });
     await tx.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 } } });
     const revoked = await tx.apiToken.updateMany({
       where: { orgId, userId, revokedAt: null },
@@ -176,6 +186,7 @@ export async function removePerson(orgId: string, actorId: string, userId: strin
         userName: member.user.name,
         role: member.role,
         tokensRevoked: revoked.count,
+        ...(teams.length > 0 ? { teams: teams.map((t) => t.name) } : {}),
       },
     });
     return { ok: true as const };

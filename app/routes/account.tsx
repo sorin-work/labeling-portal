@@ -21,6 +21,7 @@ import {
 import { groupSecret, otpauthUri } from '~/domain/totp';
 import { TotpKeyMissing } from '~/lib/env.server';
 import { endSessions } from '~/models/people.server';
+import { teamNamesOf } from '~/models/teams.server';
 import {
   confirmTwoStepSetup,
   pendingTwoStepSecret,
@@ -70,6 +71,8 @@ export async function loader({ request }: Route.LoaderArgs) {
     tokens,
     activeTokens: active.map((t) => t.name),
     lifetimes: TOKEN_LIFETIMES,
+    // the names only, never who else is in them
+    teams: await teamNamesOf(membership.orgId, user.id),
     twoStep: {
       ...twoStep,
       required: twoStepRequiredFor(membership.role, org.twoStepRequired),
@@ -252,11 +255,22 @@ function tokensStillWork(count: number) {
 }
 
 export default function Account({ loaderData, actionData }: Route.ComponentProps) {
-  const { user, role, tokens, activeTokens, lifetimes, twoStep } = loaderData;
+  const { user, role, tokens, activeTokens, lifetimes, twoStep, teams } = loaderData;
   const result = actionData as ActionData | undefined;
   return (
     <div className="max-w-xl space-y-6">
       <PageHeader title="Your account" subtitle={`${user.email} · ${ROLE_LABELS[role]}`} />
+      {teams.length > 0 && (
+        <Card>
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            Your teams
+          </h2>
+          <p className="text-sm break-words">{teams.join(', ')}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Some work is given to certain teams. A manager puts people in them.
+          </p>
+        </Card>
+      )}
       <Card>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
           Change password

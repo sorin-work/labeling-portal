@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import type { Batch } from '@prisma/client';
 
+import type { AudienceChoice } from '~/domain/audience';
 import { readImportFile, type ImportError } from '~/domain/import';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
@@ -43,6 +44,8 @@ export async function importFile(
     qualification?: boolean;
     idempotencyKey?: string | null;
     via?: 'page' | 'api';
+    /** who the batch is for; everyone when left out */
+    audience?: AudienceChoice;
   },
 ): Promise<ImportFileResult> {
   const project = await requireProject(current, projectId, 'manageProjects');
@@ -84,6 +87,7 @@ export async function importFile(
     idempotencyKey: key,
     idempotencyHash: hash,
     via: input.via ?? 'page',
+    audience: input.audience ?? null,
   });
   // the project's rule runs after this request has been answered, as a job
   // that createBatch added with the batch
@@ -100,5 +104,6 @@ function settled(result: CreateBatchResult): ImportFileResult {
       error: 'This Idempotency-Key was used for another file. Use a new key for a new file.',
     };
   }
+  if (result.error === 'audience') return { ok: false, status: 400, error: result.message };
   return { ok: false, status: 409, error: SCHEMA_CHANGED };
 }

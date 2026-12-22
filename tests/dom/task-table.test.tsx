@@ -67,10 +67,10 @@ function page(query = '', more: Partial<Data> = {}): Data {
     manages: true,
     actions: {
       move: [
-        { id: 'b1', name: 'Batch 1', pausedAt: null },
-        { id: 'b2', name: 'Batch 2', pausedAt: at },
+        { id: 'b1', name: 'Batch 1', pausedAt: null, audience: null },
+        { id: 'b2', name: 'Batch 2', pausedAt: at, audience: null },
       ],
-      gold: [{ id: 'b1', name: 'Batch 1' }],
+      gold: [{ id: 'b1', name: 'Batch 1', audience: null }],
       export: [{ name: 'jsonl', label: 'JSON Lines', hint: 'One task per line.' }],
     },
     ...more,
