@@ -16,6 +16,7 @@ import {
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
 
+import { seedFormActivity, SUPPORT_FORM, SUPPORT_INSTRUCTIONS, supportRows } from './seed-form';
 import {
   INSTRUCTIONS,
   NEWS_PHRASES,
@@ -177,6 +178,18 @@ async function main() {
       rateCents: 5,
       rows: sceneRows,
     },
+    {
+      name: 'Support reply check',
+      description: 'Judge replies a support assistant wrote, with a form made for it.',
+      instructions: SUPPORT_INSTRUCTIONS,
+      kind: 'FORM',
+      schema: SUPPORT_FORM,
+      overlap: 2,
+      timeLimitMinutes: 15,
+      payMode: 'PER_TASK',
+      rateCents: 14,
+      rows: supportRows,
+    },
   ];
 
   for (const spec of projects) {
@@ -238,6 +251,7 @@ async function main() {
     if (spec.kind === 'TEXT_CLASSIFICATION') await seedSentimentActivity(prisma, project.id, ids);
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);
+    if (spec.kind === 'FORM') await seedFormActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
   }
 
