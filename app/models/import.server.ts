@@ -87,6 +87,7 @@ export async function importFile(
     idempotencyKey: key,
     idempotencyHash: hash,
     via: input.via ?? 'page',
+    token: current.token,
     audience: input.audience ?? null,
   });
   // the project's rule runs after this request has been answered, as a job
