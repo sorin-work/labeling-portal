@@ -191,7 +191,7 @@ Only accepted work is exported (approved, fixed by a reviewer, or accepted
 without review). Gold and qualification tasks are left out. Choose completed
 tasks only or every task, and optionally a single batch.
 
-`GET /projects/:id/download?format=&scope=&batch=&annotators=`
+`GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=`
 
 | Parameter    | Values                                         | Default     |
 | ------------ | ---------------------------------------------- | ----------- |
@@ -199,6 +199,7 @@ tasks only or every task, and optionally a single batch.
 | `scope`      | `complete`, `all`                              | `complete`  |
 | `batch`      | a batch id of the project                      | all batches |
 | `annotators` | `pseudonym`, `email`                           | `pseudonym` |
+| `versions`   | `yes`                                          | left out    |
 
 | Format  | Kinds    | File         | What it holds                                        |
 | ------- | -------- | ------------ | ---------------------------------------------------- |
@@ -220,6 +221,9 @@ column is not renamed or removed, and new ones are added at the end.
   which is the same in every export of the project and differs between
   projects. Exports get passed around. `annotators=email` gives the email
   address instead.
+- `versions=yes` adds the version of the instructions to each annotation, in
+  `jsonl` and `csv`. Without it the files are what they were. The other formats
+  hold one label per task, made by several people, and ignore it.
 - `coco`, `yolo`, `voc` and `conll` hold one label per task: the consensus, or
   the single accepted answer when there is no consensus. A task with neither
   has no label yet. `conll`, `yolo` and `voc` leave such a task without
@@ -264,6 +268,13 @@ and `submitted_at`. An answer has the shape of a gold answer above; entity
 spans also carry the covered `text`, and a pairwise answer has `scores` and
 `rationale`.
 
+With `versions=yes` each annotation also has `claimed_under_version`, the
+version of the instructions when the annotator took the task, and
+`handed_in_under_version`, the one when the answer was last handed in. The same
+number twice means the answer was made under that version; two numbers mean the
+text changed in between. Both are `null` for work from before versions were
+kept, and the first alone for a task that was claimed before then.
+
 ### CSV
 
 One row per accepted annotation, then one row with `consensus` as the
@@ -271,7 +282,9 @@ annotator for a task that has a consensus. Columns, in this order:
 
 `task_id`, `external_id`, `batch`, `annotator`, `review_status`, `qa_score`,
 `active_seconds`, the answer columns, `submitted_at`, `answer`, `data`,
-`task_status` (`open`, `adjudication` or `complete`).
+`task_status` (`open`, `adjudication` or `complete`). With `versions=yes`,
+`claimed_under_version` and `handed_in_under_version` follow, empty where the
+version is not known and on the consensus row.
 
 | Kind           | Answer columns                                                            |
 | -------------- | ------------------------------------------------------------------------- |

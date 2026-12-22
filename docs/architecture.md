@@ -26,6 +26,8 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `Membership`           | A user's role in an org: admin, project manager, reviewer, annotator |
 | `Project`              | Instructions, task schema, overlap, time limit, review share, pay    |
 | `ProjectTemplate`      | The setup of a project, kept for the next one of its kind            |
+| `InstructionVersion`   | The instructions from one change to the next: text, note, author     |
+| `InstructionRead`      | Someone pressed "I have read this" on a version                      |
 | `ProjectMember`        | Who may work on or review a project; `qualifiedAt` after the test    |
 | `Batch` / `Task`       | Imported rows. Tasks can be gold (honeypots) or qualification items  |
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
@@ -62,7 +64,9 @@ tests/integration/  loaders and actions against a real PostgreSQL
    resumes it. `countAvailable` answers 0 for a project whose limit the
    person has reached, so the dashboard does not offer work the claim would
    refuse. A resubmission moves `submittedAt`, so revising sent-back work
-   counts towards the day it is handed in again.
+   counts towards the day it is handed in again. While there are instructions
+   the person has to confirm first it is refused too (`reason:
+'instructions'`, see "Versions of the instructions" below).
 2. The claim expires after the project's time limit. In the last two minutes
    the annotator can ask for more time, up to three times per claim
    (`MAX_EXTENSIONS` in `domain/time-limit.ts`), and each time adds another
@@ -121,6 +125,62 @@ tests/integration/  loaders and actions against a real PostgreSQL
    `refreshTaskStatus` runs in the transaction that accepted the submission
    and locks the task row before it counts, so acceptances that arrive at the
    same moment are counted one after the other and none is missed.
+
+## Versions of the instructions
+
+`Project.instructions` is the text every page shows. Each settings save that
+changes it (`sameText` in `domain/text-diff.ts`: other line ends or spaces
+around the text are no change) also writes an `InstructionVersion` with the
+next number of the project, in the same transaction and under the lock on the
+project row, so two saves cannot take one number. A new project and a copy
+start with version 1 (`firstInstructions`), and so did every project that
+existed when versions came. **Whatever else creates a project has to call
+`firstInstructions` too.** A project without versions still works: its work
+gets no version, and its first change writes both version 1 and version 2.
+
+**Which rules was this made under?** An assignment has two numbers:
+
+| `instructionsAtClaim` | `instructionsAtHandIn` | Means                                     |
+| --------------------- | ---------------------- | ----------------------------------------- |
+| 3                     | 3                      | made under version 3                      |
+| 3                     | 4                      | the text changed while they were working  |
+| empty                 | empty                  | from before versions were kept; not known |
+
+Two plain numbers answer the question without a join and without comparing
+dates, and the second one is written by every hand-in, so after a revision it
+is the version of the answer that is stored now. Old rows are left empty: a
+guess from the dates would look like a fact in an export. `madeUnder` turns the
+two into one. For a first submission that is the version of the claim, since
+nothing tells an open page that the text changed; once the work was revised it
+is the version of the last hand-in.
+
+**Confirmation.** With "Annotators have to confirm" (`mustConfirm`, asked with
+every change and off unless ticked) nobody is given a new task before they have
+pressed "I have read this" on that version or a later one (`mustReadFirst`). A
+typo fixed afterwards neither lifts the wait nor starts a second one. It holds
+for people who join later as well. `claimNextTask` reads it inside its
+transaction, so an old page or a direct request gets no task either. A claim the
+person holds is returned before that point, and handing in, drafts and
+revisions never look at it. `countAvailable` answers 0 meanwhile, and the
+dashboard and the overview say why. A manager can stop asking on the overview;
+that is an audit entry of its own.
+
+`/projects/:id/instructions` shows the comparison with the version the person
+knows, next to the full text. The button sends the number that was on the page,
+so a version that came meanwhile is not confirmed by it. The notice on the
+labeling pages goes by the same numbers (`hasNews`) and ends when the version is
+confirmed or new work was made under it, and so do the unread notifications
+about that text once it is confirmed. For work without a version the notice goes
+by the dates, as before.
+
+**The comparison** (`compareTexts`) is by line: the shortest edit between the
+two texts, then lines that went in one place and came in another are called
+moved, and lines that share enough words are called changed, with the words
+marked. Long stretches of a changed line that stayed are cut, and so are runs of
+unchanged lines. Texts with too little in common are shown one after the other,
+which keeps the work bounded. It compares the Markdown source and the page shows
+the result as text nodes: nothing in it is rendered, so it is no way around
+`renderMarkdown`.
 
 ## Which task comes next
 
@@ -1565,7 +1625,7 @@ after the settings save has committed and do not hold the project row.
 | A dispute settled                               | the annotator and the reviewer who decided |
 | A gold rescore changed a score (`applyRescore`) | that annotator, only with gold feedback on |
 | A claim released by a manager (`releaseClaim`)  | the annotator                              |
-| Changed instructions (settings save)            | the project's members                      |
+| Changed instructions (settings save)            | the project's members, once per change     |
 | The forecast passes the due date or the budget  | the organisation's admins and managers     |
 | A reviewer asked to work on a quality audit     | that reviewer                              |
 | A comment                                       | see "Comments on tasks"                    |
@@ -1587,7 +1647,8 @@ in `app/domain/activity.ts` and a small `detail`. `describeActivity` there
 turns an entry into the sentence both pages show, and covers every action.
 
 - **What is recorded**: projects created, copied, launched, paused or
-  archived; settings saves with what changed; batches imported, deleted,
+  archived; settings saves with what changed; a confirmation of the
+  instructions that is no longer asked for; batches imported, deleted,
   reprioritised, paused and resumed; people added to or removed from a
   project and qualification resets; gold tasks made, edited, retired, brought
   back and rescored; tasks moved to another batch (how many, from where, which
@@ -1603,7 +1664,7 @@ turns an entry into the sentence both pages show, and covers every action.
   recorded too (item 11), and so are comments a manager removed.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
-  not the text. `schema` holds the two schemas, as item 2 wrote it, and is
+  not the text; `detail.instructionsVersion` names the version that has it. `schema` holds the two schemas, as item 2 wrote it, and is
   diffed again when the entry is read.
 - **No secrets and no answers.** A password event says who and whose. A
   review entry has no feedback and no corrected answer, a dispute entry no

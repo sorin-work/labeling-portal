@@ -209,6 +209,8 @@ model User {
   commentsRemoved       Comment[]              @relation("CommentRemovedBy")
   layoutChoices         LayoutChoice[]
   projectTemplates      ProjectTemplate[]
+  instructionsWritten   InstructionVersion[]
+  instructionsRead      InstructionRead[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -331,6 +333,7 @@ model Project {
   qualityAudits            QualityAudit[]
   taskViews                TaskView[]
   commentThreads           CommentThread[]
+  instructionVersions      InstructionVersion[]
 
   @@index([orgId])
 }
@@ -358,6 +361,41 @@ model ProjectTemplate {
 
   @@unique([orgId, name])
   @@index([createdById])
+}
+
+/// The instructions of a project as they were from one save to the next. The
+/// newest one is also `Project.instructions`. Never changed, but for `mustConfirm`.
+model InstructionVersion {
+  id          String            @id @default(cuid())
+  projectId   String
+  /// 1 for the first, then up by one per project
+  number      Int
+  text        String
+  /// what the manager says has changed, in one line; may be empty
+  note        String            @default("")
+  /// annotators get no new task before they have confirmed this version or a later one
+  mustConfirm Boolean           @default(false)
+  /// empty for the version every project was given when versions came
+  createdById String?
+  createdAt   DateTime          @default(now())
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  reads       InstructionRead[]
+
+  @@unique([projectId, number])
+}
+
+/// Someone pressed "I have read this" on a version of the instructions.
+model InstructionRead {
+  id        String             @id @default(cuid())
+  versionId String
+  userId    String
+  readAt    DateTime           @default(now())
+  version   InstructionVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, userId])
+  @@index([userId])
 }
 
 /// The key of the hashes that decide gold timing and the shuffled order of a
@@ -570,6 +608,11 @@ model Assignment {
   takenBackAt    DateTime?
   /// the review status it had then (PENDING or NOT_REQUIRED), which a resubmission returns to
   takenBackFrom  ReviewStatus?
+  /// the version of the instructions when the task was claimed, and the one when the
+  /// answer was last handed in. The same number twice: made under that version. Two
+  /// numbers: they changed in between. Empty on work from before versions were kept.
+  instructionsAtClaim Int?
+  instructionsAtHandIn Int?
   /// the warnings of rule checks this answer was handed in over; empty for none
   checkWarnings  Json?
   checkFirings   CheckFiring[]

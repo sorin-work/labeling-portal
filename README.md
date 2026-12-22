@@ -12,6 +12,12 @@ or fix the work.
   sampled share or of nothing, pay rate. The schema can still be edited once
   work exists: edits that would break stored answers are refused, and the
   form says why before the save
+- **Versions of the instructions**: every change is kept, with who, when and a
+  line on what changed, and any two versions can be compared line by line. A
+  manager can ask annotators to confirm a change; they get no new task before
+  they have, while tasks they hold and work that was sent back go on. Every
+  submission keeps the version it was made under, reviewers see when that is an
+  older one, and the export can carry it
 - **Visual task builder**: put the page annotators work on together without
   JSON. For custom forms a palette, a page and the properties of each part,
   by drag and drop, buttons or keys; for the other kinds lists of labels,

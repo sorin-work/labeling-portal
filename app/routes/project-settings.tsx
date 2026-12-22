@@ -9,6 +9,7 @@ import { ProjectLimitsForm } from '~/components/project-limits-form';
 import { SaveTemplateForm } from '~/components/templates/save-template-form';
 import { Alert, Button, Card } from '~/components/ui';
 import { readChecks } from '~/domain/checks';
+import { parseInstructionChange } from '~/domain/instructions';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
@@ -270,7 +271,13 @@ export async function action({ request, params }: Route.ActionArgs) {
     );
   }
   // the save writes its entry in the audit trail itself, with what changed
-  const result = await updateProject(project.id, parsed.value, current.user.id);
+  const result = await updateProject(
+    project.id,
+    parsed.value,
+    current.user.id,
+    new Date(),
+    parseInstructionChange(form),
+  );
   if (!result.ok) {
     return data(
       {

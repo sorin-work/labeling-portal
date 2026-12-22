@@ -15,6 +15,7 @@ import type { Finding } from '~/domain/checks';
 import { startOfUtcDay, underLimit } from '~/domain/daily-limit';
 import { sameAnswer } from '~/domain/gold';
 import { payableSince } from '~/domain/payouts';
+import { mustReadFirst } from '~/domain/instructions';
 import { goldDraw, SESSION_GAP_MINUTES } from '~/domain/queue-order';
 import { holdCutoff } from '~/domain/review-hold';
 import { decideReview, type SamplingDecision } from '~/domain/review-sampling';
@@ -34,13 +35,14 @@ import { checkBeforeStoring } from './checks.server';
 import { notify } from './notifications.server';
 import { blockedByDispute } from './disputes.server';
 import { scoreGoldSubmission } from './gold.server';
+import { newestVersion, standingOf, waitingToRead } from './instructions.server';
 import { startLlmCheck } from './llm-check.server';
 import { isAnnotatorFlagged } from './quality.server';
 import { refreshTaskStatus } from './tasks.server';
 
 export type ClaimResult =
   | { ok: true; assignment: Assignment; resumed: boolean }
-  | { ok: false; reason: 'inactive' | 'empty' | 'unqualified' | 'limit' };
+  | { ok: false; reason: 'inactive' | 'empty' | 'unqualified' | 'limit' | 'instructions' };
 
 const MAX_CLAIM_ATTEMPTS = 5;
 
@@ -363,7 +365,7 @@ export async function countAvailable(
   if (projectIds.length === 0) return new Map();
   // the slot counter counts a claim past its limit until it is marked expired
   await expireClaims(projectIds, now);
-  const [rows, atLimit] = await Promise.all([
+  const [rows, atLimit, toRead] = await Promise.all([
     prisma.$queryRaw<Array<{ projectId: string; count: bigint }>>`
       SELECT t."projectId", count(*) AS count
       FROM "Task" t
@@ -372,9 +374,12 @@ export async function countAvailable(
         AND ${eligibleFor(userId, Prisma.sql`p.overlap`)}
       GROUP BY t."projectId"`,
     projectsAtLimit(projectIds, userId, now),
+    waitingToRead(projectIds, userId),
   ]);
-  // a claim refuses someone at the daily limit, so the dashboard offers nothing there
-  return new Map(rows.map((r) => [r.projectId, atLimit.has(r.projectId) ? 0 : Number(r.count)]));
+  // a claim refuses someone at the daily limit, or who has to read the new
+  // instructions first, so the dashboard offers nothing there
+  const refused = (id: string) => atLimit.has(id) || toRead.has(id);
+  return new Map(rows.map((r) => [r.projectId, refused(r.projectId) ? 0 : Number(r.count)]));
 }
 
 /**
@@ -483,6 +488,11 @@ export async function claimNextTask(
           const { submittedToday, open } = await dailyCount(tx, project.id, userId, now);
           if (!underLimit(project.dailyTaskLimit, submittedToday, open)) return 'limit' as const;
         }
+        // Read here and not before the transaction: a save that asks for a
+        // confirmation holds from the moment it is committed, also for a page
+        // that was open. Claims they hold were returned above and never wait.
+        const instructions = await standingOf(tx, project.id, userId);
+        if (mustReadFirst(instructions)) return 'instructions' as const;
         const first = await pickWithKind(tx, pick);
         if (!first || (!first.wanted && !waitedForWanted)) {
           const next = await pickNextTask(tx, { ...pick, lock: 'none' });
@@ -504,12 +514,13 @@ export async function claimNextTask(
             userId,
             claimedAt: now,
             expiresAt: addMinutes(now, project.timeLimitMinutes),
+            instructionsAtClaim: instructions.current,
           },
         });
       }),
     );
     if (outcome === 'empty') return { ok: false, reason: 'empty' };
-    if (outcome === 'limit') return { ok: false, reason: 'limit' };
+    if (outcome === 'limit' || outcome === 'instructions') return { ok: false, reason: outcome };
     if (outcome && 'resumed' in outcome && outcome.resumed) {
       return { ok: true, assignment: outcome.resumed, resumed: true };
     }
@@ -786,6 +797,9 @@ export async function submitAssignment(
         data: {
           status: 'SUBMITTED',
           submittedAt: now,
+          // the claim keeps the version it started under; this one says
+          // whether the text changed before the answer came in
+          instructionsAtHandIn: await newestVersion(tx, found.assignment.projectId),
           rateCents: pay.rateCents,
           payMode: pay.payMode,
           // work that needs no review is payable from this moment
@@ -966,6 +980,7 @@ export async function resubmitAssignment(
           answer: input.answer,
           reviewStatus: accepted ? 'NOT_REQUIRED' : 'PENDING',
           submittedAt: now,
+          instructionsAtHandIn: current ? await newestVersion(tx, current.projectId) : null,
           reviewedAt: null,
           // work that needed no review was payable from its first submission,
           // which this field still holds; that date stays, so a pay period

@@ -227,6 +227,10 @@ describe('project templates', () => {
         dailyLimit: 30,
       },
     });
+    // its instructions start their own versions, so work says what it was made under
+    expect(
+      await prisma.instructionVersion.findMany({ where: { projectId: copy.id } }),
+    ).toMatchObject([{ number: 1, text: copy.instructions, mustConfirm: false }]);
     const created = await prisma.activity.findFirstOrThrow({ where: { projectId: copy.id } });
     expect(created).toMatchObject({ action: 'project.created', detail: { template: 'Triage' } });
   });

@@ -17,6 +17,7 @@ lists who can open each page.
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
 | `/templates`                        | Templates: rename, remove, import        | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
+| `/projects/:id/instructions`        | What changed, the text; confirm it       | the same (confirm: annotators, admins)       |
 | `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget | reviewers, managers; the money: managers     |
 | `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
 | `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
@@ -59,6 +60,15 @@ own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
 the list of findings, when a check stops it; nothing about the work has
 changed then. `intent=submit-anyway` with `seenWarnings` (the keys of the
 warnings on the page) hands it in over exactly those.
+
+`/projects/:id?from=1&to=3` opens the overview with those two versions of the
+instructions compared. `/projects/:id/instructions` takes `intent=confirm` with
+the `version` that was on the page, and answers with `error` when a newer one
+came meanwhile; `?for=<assignment>` starts the comparison at the version that
+piece of the person's own work was made under and leads back to it.
+`intent=stop-asking` lifts the confirmation (admins and project managers). The
+settings form takes `instructionsNote` and `instructionsConfirm=on`, which count
+only when the text changed.
 
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
@@ -141,17 +151,17 @@ quotes from the work page, and so does the one on the task table.
 
 These are resource routes that return files or JSON instead of pages.
 
-| Path                                                           | Returns                                                                  |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /healthz`                                                 | `{"status":"ok","database":"ok"}` or 503                                 |
-| `GET /projects/:id/download?format=&scope=&batch=&annotators=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
-| `GET /projects/:id/example?format=csv\|jsonl`                  | Example import file for the project's schema                             |
-| `GET /projects/:id/quality.csv`                                | Annotator quality table                                                  |
-| `GET /projects/:id/audits/:auditId/results.csv`                | Quality audit, one row per item (admins, project managers)               |
-| `GET /payouts/export?from=&to=`                                | Payout CSV, one row per person, project, rate                            |
-| `GET /payouts/runs/:runId/export`                              | The CSV of a closed pay run, read from its copied lines                  |
-| `GET /templates/:templateId/export`                            | A project template as a JSON file, without its rate (managers)           |
-| `GET /audit/export?person=&action=&project=&from=&to=`         | Audit CSV with the filters of `/audit`, oldest first (admins)            |
+| Path                                                                     | Returns                                                                  |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                 |
+| `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
+| `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
+| `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
+| `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |
+| `GET /payouts/export?from=&to=`                                          | Payout CSV, one row per person, project, rate                            |
+| `GET /payouts/runs/:runId/export`                                        | The CSV of a closed pay run, read from its copied lines                  |
+| `GET /audit/export?person=&action=&project=&from=&to=`                   | Audit CSV with the filters of `/audit`, oldest first (admins)            |
+| `GET /templates/:templateId/export`                                      | A project template as a JSON file, without its rate (managers)           |
 
 Projects from another organisation answer 404, not 403, so their ids cannot
 be probed.

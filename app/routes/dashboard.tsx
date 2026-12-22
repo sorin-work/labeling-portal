@@ -8,6 +8,7 @@ import { formatDateTime, KIND_NAMES, STATUS_TONES, titleCase } from '~/lib/forma
 import { can } from '~/lib/permissions';
 import { myStats, reviewerStats } from '~/models/annotator-stats.server';
 import { backupStatus, needsAttention } from '~/models/attention.server';
+import { waitingToRead } from '~/models/instructions.server';
 import { listProjects } from '~/models/projects.server';
 import { countAvailable } from '~/models/queue.server';
 
@@ -24,13 +25,10 @@ export async function loader({ request }: Route.LoaderArgs) {
   const canAnnotate = can(membership.role, 'annotate');
   const now = new Date();
 
-  const [available, submittedToday, active] = await Promise.all([
+  const activeIds = projects.filter((p) => p.status === 'ACTIVE').map((p) => p.id);
+  const [available, submittedToday, active, toRead] = await Promise.all([
     canAnnotate
-      ? countAvailable(
-          projects.filter((p) => p.status === 'ACTIVE').map((p) => p.id),
-          user.id,
-          now,
-        )
+      ? countAvailable(activeIds, user.id, now)
       : Promise.resolve(new Map<string, number>()),
     prisma.assignment.count({
       where: { userId: user.id, status: 'SUBMITTED', submittedAt: { gte: startOfUtcDay(now) } },
@@ -39,6 +37,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       where: { userId: user.id, status: 'ACTIVE', expiresAt: { gt: now } },
       select: { id: true, project: { select: { name: true } } },
     }),
+    canAnnotate ? waitingToRead(activeIds, user.id) : Promise.resolve(new Set<string>()),
   ]);
 
   const stats = canAnnotate ? await myStats(user.id, 30, now) : null;
@@ -61,7 +60,12 @@ export async function loader({ request }: Route.LoaderArgs) {
     active: active.map((a) => ({ id: a.id, projectName: a.project.name })),
     projects: projects
       .filter((p) => p.status !== 'ARCHIVED')
-      .map((p) => ({ ...p, available: available.get(p.id) ?? 0 })),
+      .map((p) => ({
+        ...p,
+        available: available.get(p.id) ?? 0,
+        // why there is no work: new instructions to confirm first
+        readFirst: toRead.has(p.id),
+      })),
   };
 }
 
@@ -239,7 +243,21 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                   <Badge tone={STATUS_TONES[project.status]}>{titleCase(project.status)}</Badge>
                 </div>
                 <p className="text-sm text-slate-500">{KIND_NAMES[project.kind]}</p>
-                {canAnnotate && project.status === 'ACTIVE' && (
+                {canAnnotate && project.status === 'ACTIVE' && project.readFirst && (
+                  <div className="mt-auto flex items-center justify-between gap-2">
+                    <span className="text-sm text-slate-600">
+                      No new tasks until you have read the new instructions
+                    </span>
+                    <Link
+                      to={`/projects/${project.id}/instructions`}
+                      className="inline-flex rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500"
+                    >
+                      Read
+                      <span className="sr-only"> the instructions of {project.name}</span>
+                    </Link>
+                  </div>
+                )}
+                {canAnnotate && project.status === 'ACTIVE' && !project.readFirst && (
                   <div className="mt-auto flex items-center justify-between">
                     <span className="text-sm text-slate-600">
                       {project.available} task{project.available === 1 ? '' : 's'} available

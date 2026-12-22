@@ -2,7 +2,8 @@ import { limitReachedMessage } from '~/domain/daily-limit';
 
 /**
  * Messages for the ?queue= parameter the work routes redirect to when there
- * is no task to show.
+ * is no task to show. `instructions` has none: the overview then has a card
+ * that says so and leads to the text.
  */
 const MESSAGES: Record<string, string> = {
   empty: 'There are no more tasks for you in this project right now.',

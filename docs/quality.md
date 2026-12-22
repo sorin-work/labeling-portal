@@ -324,6 +324,15 @@ too strictly. A check that was removed stays in the table while it has counts.
 
 Gold tasks are checked like any other task, with the same messages.
 
+## By version of the instructions
+
+Once the instructions were changed, the quality page has a table with one row
+per version: submissions, approval rate, average QA score and gold accuracy,
+counted by the rules of the table of annotators. It answers whether a change
+helped. Work counts for the version the project had when it was last handed in;
+work from before versions were kept has a row of its own. Agreement is not
+split, since the answers to one task can come from two versions.
+
 ## Consensus
 
 When a task has as many accepted answers as the project's overlap, they are

@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@pr
 
 import { settingsChanges } from '~/domain/activity';
 import { parsePrelabel } from '~/domain/prelabel';
+import { PLAIN_CHANGE, type InstructionChange } from '~/domain/instructions';
 import type { ProjectInput } from '~/domain/project-form';
 import {
   copiedColumns,
@@ -19,6 +20,7 @@ import {
   type SchemaUsage,
 } from '~/domain/schema-diff';
 import { KIND_TO_ENUM, parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
+import { sameText } from '~/domain/text-diff';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { forbidden, notFound } from '~/lib/http';
@@ -26,6 +28,7 @@ import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
 import { copiedCategories } from './error-categories.server';
+import { firstInstructions, nextInstructions } from './instructions.server';
 import { addCheckSettings, copyCheckSettings } from './llm-check.server';
 import { notify } from './notifications.server';
 
@@ -76,6 +79,14 @@ export async function requireProject(
   return project;
 }
 
+/** Whether the current user may open a project's pages, for a link to one. */
+export async function mayOpenProject(current: CurrentUser, projectId: string): Promise<boolean> {
+  const found = await prisma.project.count({
+    where: { id: projectId, ...visibleProjectsWhere(current) },
+  });
+  return found > 0;
+}
+
 /**
  * A project whose tasks the current user may look at one by one, with every
  * answer: managers and reviewers. The task page and the API's task lookup
@@ -120,6 +131,7 @@ export async function createProject(
       },
     });
     if (llmCheck) await addCheckSettings(tx, project.id, llmCheck);
+    await firstInstructions(tx, project, actorId);
     await logActivity(tx, {
       orgId,
       projectId: project.id,
@@ -363,12 +375,16 @@ export type UpdateProjectResult =
  * Saves the settings form. A schema edit that would orphan or corrupt stored
  * work is refused here, whatever sent the form: the edit is compared with the
  * saved schema and with what the project's tasks and answers use.
+ *
+ * New instructions become their next version. `change` is what the manager
+ * says about it; it counts for nothing when the text stayed the same.
  */
 export async function updateProject(
   projectId: string,
   input: ProjectInput,
   actorId: string,
   now = new Date(),
+  change: InstructionChange = PLAIN_CHANGE,
 ): Promise<UpdateProjectResult> {
   let tellMembers: { orgId: string; name: string } | null = null;
   const result: UpdateProjectResult = await prisma.$transaction(async (tx) => {
@@ -390,7 +406,10 @@ export async function updateProject(
       if (breaking.length > 0) return { ok: false, breaking };
     }
 
-    const instructionsChanged = before.instructions.trim() !== input.instructions.trim();
+    const instructionsChanged = !sameText(before.instructions, input.instructions);
+    const version = instructionsChanged
+      ? await nextInstructions(tx, before, input.instructions, change, actorId, now)
+      : null;
     const project = await tx.project.update({
       where: { id: projectId },
       data: {
@@ -433,7 +452,12 @@ export async function updateProject(
         projectId,
         actorId,
         action: 'project.settings',
-        detail: { changes: fieldChanges } as Prisma.InputJsonValue,
+        detail: {
+          changes: fieldChanges,
+          ...(version === null
+            ? {}
+            : { instructionsVersion: version, mustConfirm: change.mustConfirm }),
+        } as Prisma.InputJsonValue,
         createdAt: now,
       });
     }
@@ -448,7 +472,13 @@ export async function updateProject(
   if (result.ok && tellMembers) {
     const { orgId, name } = tellMembers;
     const [members, actor] = await Promise.all([
-      prisma.projectMember.findMany({ where: { projectId }, select: { userId: true } }),
+      prisma.projectMember.findMany({
+        where: { projectId },
+        select: {
+          userId: true,
+          user: { select: { memberships: { where: { orgId }, select: { role: true } } } },
+        },
+      }),
       prisma.user.findUniqueOrThrow({ where: { id: actorId }, select: { name: true } }),
     ]);
     await notify(
@@ -458,8 +488,15 @@ export async function updateProject(
         orgId,
         projectId,
         kind: 'project.instructions' as const,
-        link: `/projects/${projectId}`,
-        detail: { projectName: name, actorName: actor.name },
+        link: `/projects/${projectId}/instructions`,
+        detail: {
+          projectName: name,
+          actorName: actor.name,
+          // only for those who claim tasks: nobody else has to confirm
+          mustConfirm:
+            change.mustConfirm &&
+            m.user.memberships.some((membership) => can(membership.role, 'annotate')),
+        },
         createdAt: now,
       })),
       actorId,
@@ -537,6 +574,7 @@ export async function duplicateProject(project: Project, actorId: string) {
         errorCategories: copiedCategories(project),
       },
     });
+    await firstInstructions(tx, copy, actorId);
     for (const copyTable of Object.values(COPY_TABLE)) await copyTable(tx, project.id, copy.id);
     await logActivity(tx, {
       orgId: project.orgId,

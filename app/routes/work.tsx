@@ -4,6 +4,7 @@ import { data, Form, Link, redirect, useFetcher, useNavigation } from 'react-rou
 
 import { CommentPanel } from '~/components/comment-panel';
 import { Countdown } from '~/components/countdown';
+import { WhatChangedLink } from '~/components/instructions/what-changed-link';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
@@ -52,6 +53,7 @@ import { userTag } from '~/lib/user-tag.server';
 import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
 import { checksForPage } from '~/models/checks.server';
+import { instructionsNews } from '~/models/instructions.server';
 import { projectSchema } from '~/models/projects.server';
 import {
   claimNextTask,
@@ -115,11 +117,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     lastSubmission && lastState && lastState.submittedAt && !takeBackRefusal(lastState, now)
       ? { id: lastSubmission.id, until: takeBackUntil(lastState.submittedAt).toISOString() }
       : null;
-  const instructionsChanged = Boolean(
-    project.instructionsUpdatedAt &&
-    lastSubmission?.submittedAt &&
-    project.instructionsUpdatedAt > lastSubmission.submittedAt,
-  );
+  const instructionsChanged = await instructionsNews(project, user.id, lastSubmission, assignment);
   return {
     // the key of unsaved work in the tab; the user's id does not leave the server
     userTag: userTag(user.id),
@@ -454,10 +452,12 @@ function WorkPage({
         {instructionsChanged && (
           <Alert tone="info">
             <p>
-              The instructions were updated since your last submission. Please read them again
-              before you continue.
+              The instructions were updated since{' '}
+              {loaderData.firstTask ? 'you took this task' : 'your last submission'}. Please read
+              them again before you continue.
             </p>
             <ReadInstructions instructions={instructions} />
+            <WhatChangedLink to={`/projects/${project.id}/instructions`} />
           </Alert>
         )}
         {loaderData.suggestion && (

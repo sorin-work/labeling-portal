@@ -103,6 +103,8 @@ export const PROJECT_PARTS = {
   llmUsage: 'own',
   qualityAudits: 'own',
   taskViews: 'own',
+  // a copy starts with version 1 of the text it takes over
+  instructionVersions: 'own',
   commentThreads: 'own',
 } as const satisfies Record<ProjectPart, Fate>;
 

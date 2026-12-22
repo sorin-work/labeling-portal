@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { BarChart } from '~/components/bar-chart';
 import { CategoryCounts } from '~/components/category-counts';
 import { CheckCounts } from '~/components/check-counts';
+import { QualityByVersion } from '~/components/instructions/quality-by-version';
 import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { describeKappa } from '~/domain/agreement';
@@ -13,6 +14,7 @@ import { projectTitle } from '~/lib/meta';
 import { checkCounts } from '~/models/checks.server';
 import { categoryCounts, projectCategories } from '~/models/error-categories.server';
 import { lowestGoldTasks } from '~/models/gold.server';
+import { qualityByVersion } from '~/models/instructions.server';
 import { requireProject } from '~/models/projects.server';
 import { suggestionQuality } from '~/models/prelabel.server';
 import { dailyThroughput, projectQuality } from '~/models/quality.server';
@@ -26,16 +28,16 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }] = await Promise.all(
-    [
+  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }, byVersion] =
+    await Promise.all([
       projectQuality(project),
       dailyThroughput(project.id),
       lowestGoldTasks(project),
       suggestionQuality(project),
       checkCounts(project),
       categoryCounts(project.id),
-    ],
-  );
+      qualityByVersion(project.id),
+    ]);
   return {
     ...quality,
     daily,
@@ -44,6 +46,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     checks,
     wrong: { ...found, table: categoryTable(counts, projectCategories(project), new Date()) },
     projectId: project.id,
+    ...(byVersion.length > 0 ? { byVersion } : {}),
   };
 }
 
@@ -320,6 +323,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           )}
         </section>
       )}
+
+      <QualityByVersion rows={loaderData.byVersion} />
 
       <CheckCounts counts={checks} />
 
