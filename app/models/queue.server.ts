@@ -26,11 +26,13 @@ import {
   retryOnLockConflict,
   utc,
 } from '~/lib/db.server';
+import { wakeJobs } from '~/lib/jobs.server';
 
 import { logActivity } from './activity.server';
 import { notify } from './notifications.server';
 import { blockedByDispute } from './disputes.server';
 import { scoreGoldSubmission } from './gold.server';
+import { startLlmCheck } from './llm-check.server';
 import { isAnnotatorFlagged } from './quality.server';
 import { refreshTaskStatus } from './tasks.server';
 
@@ -759,10 +761,12 @@ export async function submitAssignment(
       if (submitted && !sampling.review && !task.isGold) {
         await refreshTaskStatus(submitted.taskId, tx, now);
       }
+      if (submitted && !task.isGold) await startLlmCheck(tx, submitted, now);
       return submitted;
     }),
   );
   if (!assignment) return { ok: false, error: 'not_active' };
+  wakeJobs(); // a check of the work may have been added with it
   return { ok: true, assignment };
 }
 
@@ -794,6 +798,7 @@ const REVISION_FIELDS = {
   activeSeconds: true,
   draftSeconds: true,
   takenBackFrom: true,
+  projectId: true,
   taskId: true,
   task: { select: { isGold: true } },
   project: { select: { timeLimitMinutes: true, orgId: true, schema: true } },
@@ -830,7 +835,8 @@ export async function resubmitAssignment(
     where: { id: assignmentId, userId },
     select: { project: { select: { orgId: true } } },
   });
-  return retryOnLockConflict(() =>
+  type Revised = { ok: true } | { ok: false; error: AssignmentError | 'disputed' };
+  const revised: Revised = await retryOnLockConflict(() =>
     prisma.$transaction(async (tx) => {
       // the full order (docs/architecture.md): the person's clock, then the
       // task row, then the assignment row
@@ -895,6 +901,9 @@ export async function resubmitAssignment(
       if (result.count > 0 && accepted && current && !current.task.isGold) {
         await refreshTaskStatus(current.taskId, tx, now);
       }
+      if (result.count > 0 && current && !current.task.isGold) {
+        await startLlmCheck(tx, { id: assignmentId, projectId: current.projectId }, now);
+      }
       if (result.count === 0) {
         const exists = await tx.assignment.count({ where: { id: assignmentId, userId } });
         return { ok: false, error: exists ? 'not_active' : 'not_found' };
@@ -902,6 +911,8 @@ export async function resubmitAssignment(
       return { ok: true };
     }),
   );
+  if (revised.ok) wakeJobs();
+  return revised;
 }
 
 /** Hands a claim back without an answer so someone else can take it. */

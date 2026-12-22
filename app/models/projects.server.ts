@@ -18,6 +18,7 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { copyCheckSettings } from './llm-check.server';
 import { notify } from './notifications.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -469,6 +470,7 @@ export async function duplicateProject(project: Project, actorId: string) {
         members: { create: members },
       },
     });
+    await copyCheckSettings(tx, project.id, copy.id);
     await logActivity(tx, {
       orgId: project.orgId,
       projectId: project.id,
