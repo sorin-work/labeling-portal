@@ -7,6 +7,7 @@ import {
   SETUP_PARTS,
   type ProjectSetup,
 } from './project-setup';
+import type { TaskSchema } from './task-schema';
 
 /**
  * A project template as a file, for taking it to another organisation or
@@ -138,14 +139,23 @@ export function readTemplateFile(bytes: Uint8Array): ReadTemplateFile {
 
 export const TOO_LARGE = `Template files can be at most ${MAX_TEMPLATE_BYTES / 1024 / 1024} MB.`;
 
+/** The Markdown a manager wrote into a schema, which annotators see rendered. */
+function schemaTexts(schema: TaskSchema): string[] {
+  switch (schema.kind) {
+    case 'form':
+      return schema.components.flatMap((c) => (c.type === 'note' ? [c.markdown] : []));
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+      return [];
+  }
+}
+
 /** The other sites that pictures in the instructions and the notes of a setup come from. */
-export function setupPictureHosts(setup: ProjectSetup): string[] {
-  const { schema } = setup;
-  const notes =
-    schema.kind === 'form'
-      ? schema.components.flatMap((c) => (c.type === 'note' ? [c.markdown] : []))
-      : [];
-  return [...new Set([setup.instructions, ...notes].flatMap(pictureHosts))].sort();
+export function setupPictureHosts({ instructions, schema }: ProjectSetup): string[] {
+  return [...new Set([instructions, ...schemaTexts(schema)].flatMap(pictureHosts))].sort();
 }
 
 /** A file name from the name of a template, in plain letters. */

@@ -8,49 +8,49 @@ pages and their comment panel, described at the end, and `/layout-choice` are th
 answer JSON. The table
 lists who can open each page.
 
-| Path                                | What                                      | Who                                          |
-| ----------------------------------- | ----------------------------------------- | -------------------------------------------- |
-| `/login`, `/logout`                 | Sign in and out                           | everyone                                     |
-| `/login/two-step`                   | The code after the password               | a sign-in that has passed the password       |
-| `/`                                 | Dashboard: your projects, stats, claims   | signed in                                    |
-| `/projects`                         | Project list                              | signed in (members only see their projects)  |
-| `/projects/new`                     | Create a project, from a template or not  | admin, project manager                       |
-| `/templates`                        | Project templates: rename, remove, import | admin, project manager                       |
-| `/projects/:id`                     | Overview, instructions, start labeling    | project members, managers                    |
-| `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget  | reviewers, managers; the money: managers     |
-| `/projects/:id/qualification`       | Qualification test                        | annotators on the project                    |
-| `/projects/:id/work` (POST)         | Claim the next task                       | annotators, admins                           |
-| `/work/:assignmentId`               | Label, skip, release; take the last back  | the annotator who claimed it                 |
-| `/projects/:id/review`              | Review queue, filters, who holds what     | reviewers, managers                          |
-| `/projects/:id/review` (POST)       | Reserve the next one; release a hold      | reviewers; releasing: admin, project manager |
-| `/review/:assignmentId`             | Compare, reserve, decide, or spot check   | reviewers, managers (not on their own work)  |
-| `/projects/:id/disputes`            | Disputes on review decisions              | reviewers, managers                          |
-| `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision    | reviewers, managers (not who decided it)     |
-| `/projects/:id/comments`            | Comment threads, open and resolved        | reviewers, managers                          |
-| `/projects/:id/adjudication`        | Tasks whose answers agreed too little     | reviewers, managers                          |
-| `/projects/:id/quality`             | Annotator stats, kappa, gold accuracy     | reviewers, managers                          |
-| `/projects/:id/audits`              | Quality audits, not the audit trail       | managers; reviewers see those they work on   |
-| `/projects/:id/audits/new`          | Count what matches and draw a sample      | admin, project manager                       |
-| `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close   | managers; asked reviewers, without results   |
-| `.../audits/:auditId/items/:itemId` | One item, its history and its findings    | the same (not on work they had a hand in)    |
-| `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause  | admin, project manager                       |
-| `/projects/:id/tasks`               | Every task: filters, views, bulk actions  | reviewers, managers (actions: managers)      |
-| `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication      | reviewers, managers                          |
-| `/projects/:id/members`             | Add people, reset qualification           | admin, project manager                       |
-| `/projects/:id/export`              | Download labels                           | admin, project manager                       |
-| `/projects/:id/activity`            | What managers changed                     | admin, project manager                       |
-| `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate   | admin, project manager                       |
-| `/projects/:id/llm-check`           | Language model check: rules, use, try it  | admin, project manager                       |
-| `/my-work`                          | Your submissions, feedback, corrections   | annotators                                   |
-| `/my-work/:assignmentId`            | Revise or dispute work, see a gold check  | the annotator who did the work               |
-| `/comments`                         | Threads on your own work                  | signed in                                    |
-| `/comments/:threadId`               | One thread; where notifications lead      | whoever may see the thread                   |
-| `/earnings`                         | Your own pay for a date range             | signed in (the menu shows it to annotators)  |
-| `/payouts`                          | Pay report; closed runs; close (admin)    | admin, project manager                       |
-| `/people`                           | Members, roles, passwords, sessions       | admin                                        |
-| `/audit`                            | The organisation's audit trail            | admin                                        |
-| `/account`                          | Your password, sessions, API tokens       | signed in                                    |
-| `/notifications`                    | Your notifications; POST marks them read  | signed in                                    |
+| Path                                | What                                     | Who                                          |
+| ----------------------------------- | ---------------------------------------- | -------------------------------------------- |
+| `/login`, `/logout`                 | Sign in and out                          | everyone                                     |
+| `/login/two-step`                   | The code after the password              | a sign-in that has passed the password       |
+| `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
+| `/projects`                         | Project list                             | signed in (members only see their projects)  |
+| `/projects/new`                     | Create a project                         | admin, project manager                       |
+| `/templates`                        | Templates: rename, remove, import        | admin, project manager                       |
+| `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
+| `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget | reviewers, managers; the money: managers     |
+| `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
+| `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
+| `/work/:assignmentId`               | Label, skip, release; take the last back | the annotator who claimed it                 |
+| `/projects/:id/review`              | Review queue, filters, who holds what    | reviewers, managers                          |
+| `/projects/:id/review` (POST)       | Reserve the next one; release a hold     | reviewers; releasing: admin, project manager |
+| `/review/:assignmentId`             | Compare, reserve, decide, or spot check  | reviewers, managers (not on their own work)  |
+| `/projects/:id/disputes`            | Disputes on review decisions             | reviewers, managers                          |
+| `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision   | reviewers, managers (not who decided it)     |
+| `/projects/:id/comments`            | Comment threads, open and resolved       | reviewers, managers                          |
+| `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |
+| `/projects/:id/quality`             | Annotator stats, kappa, gold accuracy    | reviewers, managers                          |
+| `/projects/:id/audits`              | Quality audits, not the audit trail      | managers; reviewers see those they work on   |
+| `/projects/:id/audits/new`          | Count what matches and draw a sample     | admin, project manager                       |
+| `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
+| `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
+| `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
+| `/projects/:id/tasks`               | Every task: filters, views, bulk actions | reviewers, managers (actions: managers)      |
+| `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
+| `/projects/:id/members`             | Add people, reset qualification          | admin, project manager                       |
+| `/projects/:id/export`              | Download labels                          | admin, project manager                       |
+| `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
+| `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
+| `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
+| `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
+| `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
+| `/comments`                         | Threads on your own work                 | signed in                                    |
+| `/comments/:threadId`               | One thread; where notifications lead     | whoever may see the thread                   |
+| `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
+| `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
+| `/people`                           | Members, roles, passwords, sessions      | admin                                        |
+| `/audit`                            | The organisation's audit trail           | admin                                        |
+| `/account`                          | Your password, sessions, API tokens      | signed in                                    |
+| `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
 
 The project's rule checks are saved on the settings page by a form of their
 own (`intent=checks`, the list as JSON in `checks`), which answers 400 with

@@ -105,9 +105,11 @@ export function TemplateGallery({
       </div>
       <p role="status" className="mt-1 text-sm text-slate-600">
         {picked
-          ? `The form below is filled in. Change what you like; nothing is created until you press “Create project”.${
-              picked.pay ? ' Check the rate: it is the one the template was saved with.' : ''
-            }${picked.pay ? '' : ' The template has no rate, so set one under Pay.'}`
+          ? `The form below is filled in. Change what you like; nothing is created until you press “Create project”. ${
+              picked.pay
+                ? 'Check the rate: it is the one the template was saved with.'
+                : 'The template has no rate, so set one under Pay.'
+            }`
           : 'Pick one to fill in the form below, or start with an empty form.'}
       </p>
 
