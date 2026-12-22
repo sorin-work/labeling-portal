@@ -38,60 +38,60 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 
 ## Overview
 
-| #   | Item                                         | Group   | Area          | Size | Depends on |
-| --- | -------------------------------------------- | ------- | ------------- | ---- | ---------- |
-| 1   | Drafts that survive a reload                 | Shipped | labeling      | S    | -          |
-| 2   | Safe schema edits once work exists           | Shipped | projects      | S    | -          |
-| 3   | Hotkeys for every action                     | Shipped | labeling      | M    | -          |
-| 4   | Review sampling and reviewer reservations    | Shipped | review        | M    | -          |
-| 5   | Earnings page and rates frozen at submission | Shipped | payouts       | M    | -          |
-| 6   | More import and export formats               | Shipped | import/export | M    | -          |
-| 7   | Scheduled backups                            | Shipped | ops           | S    | -          |
-| 8   | Accessibility pass                           | Shipped | ui            | M    | -          |
-| 9   | Disputes on review decisions                 | Shipped | review        | M    | -          |
-| 10  | Gold tasks: add, fix and rescore             | Shipped | quality       | M    | -          |
-| 11  | Low-agreement tasks: extras and adjudication | Shipped | quality       | M    | -          |
-| 12  | Queue order, batch priority and gold spacing | Shipped | queue         | M    | -          |
-| 13  | Moving, resizing and zooming boxes           | Shipped | labeling      | M    | -          |
-| 14  | Image classification                         | Shipped | labeling      | M    | -          |
-| 15  | Audit trail                                  | Shipped | ops           | M    | -          |
-| 16  | API tokens and a JSON API                    | Shipped | api           | L    | -          |
-| 17  | Faster on large projects                     | Shipped | performance   | L    | 12         |
-| 18  | Pre-labeling hook                            | Shipped | labeling      | L    | -          |
-| 19  | Releasing a claim and a daily task limit     | Shipped | queue         | M    | -          |
-| 20  | Signing out everywhere                       | Shipped | security      | S    | -          |
-| 21  | Spot checks and letting go of a review hold  | Shipped | review        | M    | -          |
-| 22  | Taking back the last submission              | Shipped | labeling      | M    | -          |
-| 23  | Backup status the app can see                | Shipped | ops           | S    | -          |
-| 24  | Notifications inside the app                 | Shipped | ui            | M    | -          |
-| 25  | Marking a pay period as paid                 | Shipped | payouts       | M    | -          |
-| 26  | Background jobs that survive a restart       | Shipped | ops           | M    | -          |
-| 27  | Undo and redo for entity spans               | Shipped | labeling      | S    | -          |
-| 28  | Two-step sign-in                             | Shipped | security      | M    | 20         |
-| 29  | Ranking several responses                    | Later   | labeling      | L    | -          |
-| 30  | Webhooks                                     | Later   | api           | L    | 26         |
-| 31  | Rate limits shared between processes         | Shipped | security      | S    | -          |
-| 32  | Keeping the audit trail for a set time       | Maybe   | ops           | M    | 26         |
-| 33 | Custom form tasks | Next | labeling | L | - |
-| 34 | Visual task builder | Next | projects | L | 33 |
-| 35 | Rule checks before a submission | Next | quality | M | - |
-| 36 | LLM checks on submissions | Next | quality | L | - |
-| 37 | A review view of its own | Next | review | L | - |
-| 38 | Audits and an audit view | Next | quality | L | - |
-| 39 | Layouts for the labeling view | Next | labeling | M | - |
-| 40 | A table of all tasks | Next | projects | L | - |
-| 41 | Board and gallery views of tasks | Later | projects | M | 40 |
-| 42 | Comments on tasks | Next | labeling | M | - |
-| 43 | Categories for what was wrong | Later | review | S | - |
-| 44 | Automations | Later | ops | L | 30 |
-| 45 | Stages a project can define | Later | review | L | 37, 38 |
-| 46 | Giving work to people and teams | Later | queue | M | - |
-| 47 | Versions of the instructions, with a confirmation | Later | projects | M | - |
-| 48 | Suggestions from a language model | Later | labeling | M | 36 |
-| 49 | Project templates | Later | projects | S | - |
-| 50 | Rating conversations | Later | labeling | L | - |
-| 51 | Polygons and outlines | Maybe | labeling | L | - |
-| 52 | Progress, forecast and cost | Next | projects | M | - |
+| #   | Item                                              | Group   | Area          | Size | Depends on |
+| --- | ------------------------------------------------- | ------- | ------------- | ---- | ---------- |
+| 1   | Drafts that survive a reload                      | Shipped | labeling      | S    | -          |
+| 2   | Safe schema edits once work exists                | Shipped | projects      | S    | -          |
+| 3   | Hotkeys for every action                          | Shipped | labeling      | M    | -          |
+| 4   | Review sampling and reviewer reservations         | Shipped | review        | M    | -          |
+| 5   | Earnings page and rates frozen at submission      | Shipped | payouts       | M    | -          |
+| 6   | More import and export formats                    | Shipped | import/export | M    | -          |
+| 7   | Scheduled backups                                 | Shipped | ops           | S    | -          |
+| 8   | Accessibility pass                                | Shipped | ui            | M    | -          |
+| 9   | Disputes on review decisions                      | Shipped | review        | M    | -          |
+| 10  | Gold tasks: add, fix and rescore                  | Shipped | quality       | M    | -          |
+| 11  | Low-agreement tasks: extras and adjudication      | Shipped | quality       | M    | -          |
+| 12  | Queue order, batch priority and gold spacing      | Shipped | queue         | M    | -          |
+| 13  | Moving, resizing and zooming boxes                | Shipped | labeling      | M    | -          |
+| 14  | Image classification                              | Shipped | labeling      | M    | -          |
+| 15  | Audit trail                                       | Shipped | ops           | M    | -          |
+| 16  | API tokens and a JSON API                         | Shipped | api           | L    | -          |
+| 17  | Faster on large projects                          | Shipped | performance   | L    | 12         |
+| 18  | Pre-labeling hook                                 | Shipped | labeling      | L    | -          |
+| 19  | Releasing a claim and a daily task limit          | Shipped | queue         | M    | -          |
+| 20  | Signing out everywhere                            | Shipped | security      | S    | -          |
+| 21  | Spot checks and letting go of a review hold       | Shipped | review        | M    | -          |
+| 22  | Taking back the last submission                   | Shipped | labeling      | M    | -          |
+| 23  | Backup status the app can see                     | Shipped | ops           | S    | -          |
+| 24  | Notifications inside the app                      | Shipped | ui            | M    | -          |
+| 25  | Marking a pay period as paid                      | Shipped | payouts       | M    | -          |
+| 26  | Background jobs that survive a restart            | Shipped | ops           | M    | -          |
+| 27  | Undo and redo for entity spans                    | Shipped | labeling      | S    | -          |
+| 28  | Two-step sign-in                                  | Shipped | security      | M    | 20         |
+| 29  | Ranking several responses                         | Later   | labeling      | L    | -          |
+| 30  | Webhooks                                          | Later   | api           | L    | 26         |
+| 31  | Rate limits shared between processes              | Shipped | security      | S    | -          |
+| 32  | Keeping the audit trail for a set time            | Maybe   | ops           | M    | 26         |
+| 33  | Custom form tasks                                 | Next    | labeling      | L    | -          |
+| 34  | Visual task builder                               | Next    | projects      | L    | 33         |
+| 35  | Rule checks before a submission                   | Next    | quality       | M    | -          |
+| 36  | LLM checks on submissions                         | Next    | quality       | L    | -          |
+| 37  | A review view of its own                          | Next    | review        | L    | -          |
+| 38  | Audits and an audit view                          | Next    | quality       | L    | -          |
+| 39  | Layouts for the labeling view                     | Next    | labeling      | M    | -          |
+| 40  | A table of all tasks                              | Next    | projects      | L    | -          |
+| 41  | Board and gallery views of tasks                  | Later   | projects      | M    | 40         |
+| 42  | Comments on tasks                                 | Next    | labeling      | M    | -          |
+| 43  | Categories for what was wrong                     | Later   | review        | S    | -          |
+| 44  | Automations                                       | Later   | ops           | L    | 30         |
+| 45  | Stages a project can define                       | Later   | review        | L    | 37, 38     |
+| 46  | Giving work to people and teams                   | Later   | queue         | M    | -          |
+| 47  | Versions of the instructions, with a confirmation | Later   | projects      | M    | -          |
+| 48  | Suggestions from a language model                 | Later   | labeling      | M    | 36         |
+| 49  | Project templates                                 | Later   | projects      | S    | -          |
+| 50  | Rating conversations                              | Later   | labeling      | L    | -          |
+| 51  | Polygons and outlines                             | Maybe   | labeling      | L    | -          |
+| 52  | Progress, forecast and cost                       | Next    | projects      | M    | -          |
 
 ## Next
 
