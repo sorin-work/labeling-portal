@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { useEffect, useRef, useState } from 'react';
 import { data, Form, Link, redirect, useFetcher, useNavigation } from 'react-router';
 
+import { CommentPanel } from '~/components/comment-panel';
 import { Countdown } from '~/components/countdown';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
@@ -336,6 +337,8 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
   const navigation = useNavigation();
   const busy = navigation.state !== 'idle';
   const [activeSeconds, raiseActiveSeconds] = useActiveTime(assignment.draftSeconds);
+  // a question in the comment panel can release the task, too
+  const [lettingGo, setLettingGo] = useState(false);
   const draftState = useDraftSave({
     url: `/work/${assignment.id}/draft`,
     user: loaderData.userTag,
@@ -345,8 +348,9 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
     // Submit, skip and release end the claim; a save after them would be
     // refused. Asking for more time and the layout's sign-out do not.
     handingIn:
-      navigation.formAction === `/work/${assignment.id}` &&
-      navigation.formData?.get('intent') !== 'extend',
+      lettingGo ||
+      (navigation.formAction === `/work/${assignment.id}` &&
+        navigation.formData?.get('intent') !== 'extend'),
     onRecover: (unsaved) => {
       const fitted = fitDraft(schema, task.data, unsaved.draft).answer;
       if (fitted) setAnswer(fitted);
@@ -533,7 +537,7 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
           </Form>
         )}
       </div>
-      <aside>
+      <aside className="space-y-4">
         <Card className="max-h-[70vh] overflow-y-auto">
           <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
             Instructions
@@ -544,6 +548,18 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
             <p className="text-sm text-slate-500">No instructions for this project.</p>
           )}
         </Card>
+        <CommentPanel
+          place={{ assignmentId: assignment.id }}
+          schema={schema}
+          data={task.data}
+          answers={{ [assignment.id]: answer }}
+          live
+          claim={{
+            projectId: project.id,
+            hasAnswer: answer !== null,
+            onLettingGo: setLettingGo,
+          }}
+        />
       </aside>
     </div>
   );

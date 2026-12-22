@@ -46,6 +46,7 @@ export const ACTIVITY_ACTIONS = {
   'review.spot_checked': 'Spot check',
   'review.hold_released': 'Review reservation released',
   'dispute.resolved': 'Dispute settled',
+  'comment.removed': 'Comment removed',
   'person.added': 'Person added',
   'person.role': 'Role changed',
   'person.password': 'Password set by an admin',
@@ -343,6 +344,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return `released the reservation ${typeof d.holderName === 'string' ? d.holderName : 'a reviewer'} had on the work of ${who} on task #${String(d.position)}`;
     case 'dispute.resolved':
       return `${d.outcome === 'OVERTURNED' ? 'overturned' : 'upheld'} a review of the work of ${who} on task #${String(d.position)} after a dispute`;
+    case 'comment.removed':
+      return `removed a comment by ${who} on task #${String(d.position)}`;
     case 'person.added':
       return `added ${who} as ${String(d.role).toLowerCase().replace('_', ' ')}`;
     case 'person.role':

@@ -18,6 +18,7 @@ export default [
   route('projects/:projectId/example', 'routes/project-sample.ts'),
   route('projects/:projectId/quality.csv', 'routes/project-quality-export.ts'),
   route('projects/:projectId/audits/:auditId/results.csv', 'routes/quality-audit-export.ts'),
+  route('comment-threads', 'routes/comment-threads.ts'),
   route('work/:assignmentId/draft', 'routes/work-draft.ts'),
   route('my-work/:assignmentId/draft', 'routes/my-work-draft.ts'),
   layout('routes/app-layout.tsx', [
@@ -35,6 +36,8 @@ export default [
     route('account', 'routes/account.tsx'),
     route('notifications', 'routes/notifications.tsx'),
     route('my-work/:assignmentId', 'routes/my-work-revise.tsx'),
+    route('comments', 'routes/comments.tsx'),
+    route('comments/:threadId', 'routes/comment-thread.tsx'),
     route('projects/:projectId', 'routes/project-layout.tsx', [
       index('routes/project-overview.tsx'),
       route('progress', 'routes/project-progress.tsx'),
@@ -50,6 +53,7 @@ export default [
       route('qualification', 'routes/project-qualification.tsx'),
       route('review', 'routes/project-review.tsx'),
       route('disputes', 'routes/project-disputes.tsx'),
+      route('comments', 'routes/project-comments.tsx'),
       route('adjudication', 'routes/project-adjudication.tsx'),
       route('disputes/:disputeId', 'routes/project-dispute.tsx'),
       route('quality', 'routes/project-quality.tsx'),

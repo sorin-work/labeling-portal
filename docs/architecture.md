@@ -30,6 +30,8 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
 | `Review`               | A reviewer's decision on a submission: approve, send back or fix     |
 | `Dispute`              | An annotator's objection to one review decision, and its outcome     |
+| `CommentThread`        | A question or remark on a task or a submission, open or resolved     |
+| `Comment`              | One message in a thread, plain text                                  |
 | `GoldRevision`         | A change to a gold task: who, when, why, the answer before and after |
 | `QueueSecret`          | The key of a project's queue hashes; no page ever gets it            |
 | `QualificationAttempt` | A graded attempt at a project's qualification test                   |
@@ -418,6 +420,74 @@ be disputed.
   in the export. "My work", the revise page and the annotator page show the
   outcome of the dispute in place of the review's feedback and score. The
   histories on the review page and the task page keep the row and mark it.
+
+## Comments on tasks
+
+A thread (`CommentThread`, with its `Comment` rows) is about one claim or
+submission, or, without one, about the task itself. The rules are pure
+functions in `app/domain/comments.ts`; everything that reads or writes is in
+`app/models/comments.server.ts`.
+
+- **Who sees a thread** is one function, `threadScope`: all threads of a
+  project (managers of the organisation; reviewers who are on the project
+  while it is active or paused), those on one's own work (its annotators), or
+  none. `maySeeThread` applies it to one thread and `visibleWhere` turns it
+  into the filter of the lists and the tab count. A thread on someone else's
+  answer gives that answer away, so an annotator never sees one, and having
+  written in it earlier as a reviewer does not count. A thread on the task
+  itself is for reviewers and managers. What someone may not see answers 404
+  with the same body as what does not exist.
+- **Names after an @** come from `audience`: the project's reviewers and
+  managers, plus the annotator the thread is about, each checked with
+  `maySeeThread`. The suggestions, the mentions, and who hears of a reply all
+  use it, so no annotator learns the name of another one. Naming someone who
+  may not see the thread tells nobody and gives no access; the author reads
+  "nobody by that name can see this thread", which is what a typo says too. A
+  first name is enough when one person has it.
+- **Who is told** (`comment.opened`, `comment.reply`, `comment.mention`): people
+  named; on a reply also everyone who wrote in the thread and its annotator;
+  the annotator when a reviewer comments on their submission; the reviewer who
+  decided when the annotator asks about reviewed work. Each person gets one
+  notice per comment. A new question tells nobody else: it is on the Comments
+  tab and in its count. A mention alone is no subscription.
+- **Gold.** What an annotator gets is the same for a gold task: no `gold` key,
+  no id, number or external id of the task, and notices name the claim's
+  reference instead of the task's number. The id column of the row is no field
+  a thread can point at, since a gold copy has none. Someone who let a task go
+  can be given it again, or its gold copy; `sameItem` shows their earlier
+  question next to either one. Reviewers and managers see that the task is
+  gold, except on their own work (`maySeeGold`): an admin who labels is an
+  annotator there. On a gold task the panel starts a reviewer on "Reviewers
+  and managers only" and warns them.
+- **What it points at** is stored with its words (`Anchor`): the start of the
+  field, the text and type of the span, the label and place of the box. The
+  words are taken from the row on the server. `anchorChange` compares with the
+  answer as it is now, the unsaved one on the page included, and the panel says
+  when the span or box is gone, moved or has another type. Reviewers are never
+  shown a comparison with a draft.
+- **The claim.** Asking does not touch it: no time is added, and when it runs
+  out the task goes back to the queue as always. "Ask and let it go" is the
+  question followed by `releaseAssignment`; the task can come back to the same
+  person, with their question and its answer next to it. Threads outlive the
+  claim, and `/comments` lists them. Writing a comment counts as working time
+  like everything else done on the page, within the same limits.
+- **The panel** (`components/comment-panel.tsx`) uses plain `fetch` to
+  `/comment-threads`, for the reason the draft autosave does. It is no form.
+  Ctrl+Enter and Escape in it never reach the page's keys; it calls
+  `preventDefault`, which the key map respects. While a thread is open it asks
+  for news every 30 seconds.
+- **Once.** The page makes a key per comment, unique per author in the
+  database. A repeated post rolls back and answers with the first comment, and
+  tells nobody again. Replies lock the thread's row, so they and a resolve
+  come one after the other. A reply opens a resolved thread again.
+- **Changing and removing.** Authors can change a comment for ten minutes. A
+  manager's removal deletes the text and keeps the row, and the audit trail
+  says whose comment it was, not what it said.
+- **Text** is plain. `commentParts` cuts it into words, `http(s)` links and
+  names, and React renders each piece as text. Control characters and the
+  marks that reverse the reading direction are dropped. 2000 characters, 200
+  comments in a thread, 20 open threads in one place, and 30 comments and edits
+  per person in ten minutes (`commentLimiter`).
 
 ## Gold tasks
 
@@ -1208,11 +1278,12 @@ tenth of a second.
 
 `RateLimiter` in `app/lib/rate-limit.server.ts` counts in PostgreSQL, so
 every app process shares one count and a restart does not clear a lockout.
-There are five: `login` (ten wrong passwords per email and client address
+There are six: `login` (ten wrong passwords per email and client address
 per fifteen minutes), `login-email` (wrong passwords per email from
 anywhere), `two-step` (five wrong codes per account and client address per
 fifteen minutes), `two-step-account` (twenty wrong codes per account per
-hour) and `api` (120 requests a minute per token).
+hour), `api` (120 requests a minute per token) and `comment` (thirty comments
+and edits per person per ten minutes).
 
 - **Sign-in** reserves a try per email and client address before the
   password is checked, in the one `hit` statement, so a burst of parallel
@@ -1385,6 +1456,7 @@ after the settings save has committed and do not hold the project row.
 | Changed instructions (settings save)            | the project's members                      |
 | The forecast passes the due date or the budget  | the organisation's admins and managers     |
 | A reviewer asked to work on a quality audit     | that reviewer                              |
+| A comment                                       | see "Comments on tasks"                    |
 
 A notification holds what its sentence needs (a task number, an outcome,
 two scores, who acted), never an answer, feedback or a reason. A rescore
@@ -1414,7 +1486,7 @@ turns an entry into the sentence both pages show, and covers every action.
   sign-ins and lockouts; quality audits made and closed, and reviewers asked
   to work on one or taken off it; and the downloads of labels, the quality
   table, the pay report and the results of a quality audit. Tasks settled in adjudication or sent there by hand are
-  recorded too (item 11).
+  recorded too (item 11), and so are comments a manager removed.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
   not the text. `schema` holds the two schemas, as item 2 wrote it, and is

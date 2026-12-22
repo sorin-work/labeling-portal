@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { useEffect, useRef, useState } from 'react';
 import { data, Link, redirect, useLocation, useNavigation } from 'react-router';
 
+import { CommentPanel } from '~/components/comment-panel';
 import { LabelingInterface } from '~/components/labeling';
 import { LlmCheckPanel } from '~/components/llm-check-panel';
 import { KeyboardHelp } from '~/components/keyboard-help';
@@ -495,6 +496,12 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
               batch={task.batch}
               sampleNote={loaderData.sampleNote}
               suggestionUse={assignment.suggestionUse}
+            />
+            <CommentPanel
+              place={{ assignmentId: assignment.id }}
+              schema={schema}
+              data={task.data}
+              answers={{ [assignment.id]: assignment.answer }}
             />
             <EarlierRounds rounds={history} hrefFor={compareHref} onCompare={focusCompare} />
             <AnnotatorRecordSection

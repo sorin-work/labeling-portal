@@ -75,6 +75,11 @@ enum GoldChange {
   RESTORED
 }
 
+enum ThreadStatus {
+  OPEN
+  RESOLVED
+}
+
 enum DisputeStatus {
   OPEN
   UPHELD
@@ -177,6 +182,10 @@ model User {
   qualityItemsAudited   QualityAuditItem[]     @relation("QualityAuditedBy")
   qualityItemsAccepted  QualityAuditItem[]     @relation("QualityAuditReviewer")
   taskViews             TaskView[]
+  threadsOpened         CommentThread[]        @relation("ThreadOpenedBy")
+  threadsResolved       CommentThread[]        @relation("ThreadResolvedBy")
+  comments              Comment[]              @relation("CommentAuthor")
+  commentsRemoved       Comment[]              @relation("CommentRemovedBy")
 }
 
 model Membership {
@@ -273,6 +282,7 @@ model Project {
   llmUsage                 LlmUsageDay[]
   qualityAudits            QualityAudit[]
   taskViews                TaskView[]
+  commentThreads           CommentThread[]
 
   @@index([orgId])
 }
@@ -391,6 +401,7 @@ model Task {
   adjudicatedBy   User?          @relation("Adjudication", fields: [adjudicatedById], references: [id], onDelete: SetNull)
   goldRevisions   GoldRevision[]
   assignments     Assignment[]
+  commentThreads  CommentThread[]
 
   @@index([projectId, status, position])
   @@index([projectId, position])
@@ -493,6 +504,7 @@ model Assignment {
   disputes       Dispute[]
   llmResults     LlmCheckResult[]
   qualityAuditItems QualityAuditItem[]
+  commentThreads CommentThread[]
   project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   task           Task             @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -576,6 +588,59 @@ model Dispute {
 
   @@index([assignmentId])
   @@index([status])
+}
+
+/// A question or remark on a task, and what was said about it. Who may see one
+/// is decided by `maySeeThread` in app/domain/comments.ts and nowhere else.
+model CommentThread {
+  id            String       @id @default(cuid())
+  projectId     String
+  taskId        String
+  /// the claim or submission it is about, whose annotator sees it; empty: a
+  /// thread on the task itself, for reviewers and managers only
+  assignmentId  String?
+  openedById    String
+  /// what it points at, with the quoted text or label (`Anchor` in app/domain/comments.ts)
+  anchor        Json
+  status        ThreadStatus @default(OPEN)
+  resolvedById  String?
+  resolvedAt    DateTime?
+  createdAt     DateTime     @default(now())
+  lastCommentAt DateTime     @default(now())
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task          Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignment    Assignment?  @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  openedBy      User         @relation("ThreadOpenedBy", fields: [openedById], references: [id], onDelete: Cascade)
+  resolvedBy    User?        @relation("ThreadResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  comments      Comment[]
+
+  @@index([projectId, status, lastCommentAt])
+  @@index([taskId])
+  @@index([assignmentId])
+}
+
+/// One message in a thread: plain text, never HTML.
+model Comment {
+  id          String        @id @default(cuid())
+  threadId    String
+  authorId    String
+  /// empty once the comment was removed
+  body        String
+  /// who was named with @ and told: [{ id, text }], `text` as it stands in the body
+  mentions    Json          @default("[]")
+  /// made by the page for each comment it posts; a repeated post finds the first one
+  clientKey   String
+  createdAt   DateTime      @default(now())
+  editedAt    DateTime?
+  /// a manager removed it; the row stays, its text does not
+  removedAt   DateTime?
+  removedById String?
+  thread      CommentThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author      User          @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  removedBy   User?         @relation("CommentRemovedBy", fields: [removedById], references: [id], onDelete: SetNull)
+
+  @@unique([authorId, clientKey])
+  @@index([threadId, createdAt])
 }
 
 model QualificationAttempt {

@@ -1,6 +1,7 @@
 import { data, Form, Link, useNavigation } from 'react-router';
 
 import { AdjudicationPanel } from '~/components/adjudication-panel';
+import { CommentPanel } from '~/components/comment-panel';
 import { CopyButton } from '~/components/copy-button';
 import { GoldPanel } from '~/components/gold-panel';
 import { LabelingInterface } from '~/components/labeling';
@@ -642,6 +643,14 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
           </ul>
         </section>
       )}
+
+      <CommentPanel
+        key={task.id}
+        place={{ taskId: task.id }}
+        schema={schema}
+        data={task.data}
+        answers={Object.fromEntries(submitted.map((a) => [a.id, a.answer]))}
+      />
 
       <details className="rounded-lg bg-white p-4 text-sm ring-1 ring-slate-200">
         <summary className="cursor-pointer font-medium">Raw task data</summary>

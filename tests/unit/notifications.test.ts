@@ -33,6 +33,23 @@ describe('describeNotification', () => {
     ).toBe('The cost of “Sentiment”, with the estimate for what is left, is over its budget.');
   });
 
+  it('names one’s own work by its reference and other work by the task', () => {
+    const own = { projectName: 'Sentiment', actorName: 'Rafael', ref: 'ABC123' };
+    const other = { projectName: 'Sentiment', actorName: 'Ana', position: 7 };
+    expect(describeNotification('comment.opened', own)).toBe(
+      'Rafael commented on your work ABC123 in “Sentiment”.',
+    );
+    expect(describeNotification('comment.opened', other)).toBe(
+      'Ana asked a question about task #7 in “Sentiment”.',
+    );
+    expect(describeNotification('comment.reply', own)).toBe(
+      'Rafael replied to a comment on your work ABC123 in “Sentiment”.',
+    );
+    expect(describeNotification('comment.mention', other)).toBe(
+      'Ana mentioned you in a comment on task #7 in “Sentiment”.',
+    );
+  });
+
   it('reads an unknown kind as its name, and has a sentence for every kind', () => {
     expect(describeNotification('something.new', {})).toBe('something.new');
     for (const kind of Object.keys(NOTIFICATION_KINDS)) {

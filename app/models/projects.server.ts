@@ -24,7 +24,7 @@ import { notify } from './notifications.server';
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** Admins and project managers see every project in the org; others only their own. */
-function visibleProjectsWhere(current: CurrentUser): Prisma.ProjectWhereInput {
+export function visibleProjectsWhere(current: CurrentUser): Prisma.ProjectWhereInput {
   const base: Prisma.ProjectWhereInput = { orgId: current.membership.orgId };
   if (can(current.membership.role, 'manageProjects')) return base;
   return {
