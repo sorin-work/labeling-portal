@@ -9,9 +9,10 @@ import { imageFields } from '~/domain/task-schema';
 import { readTemplateFile, writeTemplateFile } from '~/domain/template-file';
 
 describe('the templates that come with the app', () => {
-  it('has the ones the roadmap asked for, each with a name of its own', () => {
+  it('has the ones the roadmap asked for and one for conversations, each with a name of its own', () => {
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual([
       'Chat response rating',
+      'Conversations with an assistant',
       'Comparison of two models',
       'Content moderation',
       'Fields of an invoice',
@@ -42,7 +43,7 @@ describe('the templates that come with the app', () => {
         expect(result.rows.length).toBeLessThanOrEqual(2);
         for (const row of examples) {
           for (const field of imageFields(setup.schema)) {
-            expect(existsSync(`public${row[field]}`), row[field]).toBe(true);
+            expect(existsSync(`public${row[field]}`), String(row[field])).toBe(true);
           }
         }
       });
@@ -54,6 +55,9 @@ describe('the templates that come with the app', () => {
         // the labels annotators choose from are explained
         if ('labels' in setup.schema) {
           for (const label of setup.schema.labels) expect(setup.instructions).toContain(label);
+        }
+        if (setup.schema.kind === 'conversation') {
+          for (const tag of setup.schema.tags) expect(setup.instructions).toContain(tag);
         }
       });
 

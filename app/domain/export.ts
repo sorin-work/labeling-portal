@@ -2,9 +2,11 @@ import type {
   Answer,
   BboxAnswer,
   ClassificationAnswer,
+  ConversationAnswer,
   NerAnswer,
   PairwiseAnswer,
 } from './answers';
+import { ratingOf } from './conversation';
 import { toCsvLine, type CsvCell } from './csv';
 import { formInputs, valueOf } from './form-answer';
 import type { FormAnswer, FormValue } from './form-schema';
@@ -169,6 +171,14 @@ function answerColumns(schema: TaskSchema): string[] {
     // the prefix keeps an input called `answer` or `batch` apart from the fixed columns
     case 'form':
       return formInputs(schema).map((input) => `input_${input.id}`);
+    case 'conversation':
+      return [
+        ...schema.dimensions.map((d) => `turn_${d.key}`),
+        ...(schema.tags.length > 0 ? ['turn_tags'] : []),
+        ...(schema.rewrite ? ['rewritten_turns'] : []),
+        ...(schema.markWrongTurn ? ['wrong_turn'] : []),
+        ...schema.overall.map((d) => `overall_${d.key}`),
+      ];
   }
 }
 
@@ -209,6 +219,33 @@ function answerCells(
       return formInputs(schema).map((input) =>
         formCell(valueOf((answer as FormAnswer).values, input.id)),
       );
+    case 'conversation': {
+      const { turns, overall, wrongTurn } = answer as ConversationAnswer;
+      // `3=4; 5=2`: the turn and what was said about it; a rewrite is in `answer`
+      const byTurn = (say: (turn: ConversationAnswer['turns'][number]) => CsvCell | undefined) =>
+        turns
+          .flatMap((t) => {
+            const said = say(t);
+            return said === undefined || said === '' ? [] : [`${t.turn}=${said}`];
+          })
+          .join('; ');
+      return [
+        ...schema.dimensions.map((d) => byTurn((t) => ratingOf(t.ratings, d.key))),
+        ...(schema.tags.length > 0 ? [byTurn((t) => t.tags?.join('|'))] : []),
+        ...(schema.rewrite
+          ? [
+              turns
+                .filter((t) => t.rewrite)
+                .map((t) => t.turn)
+                .join('; '),
+            ]
+          : []),
+        ...(schema.markWrongTurn
+          ? [wrongTurn === undefined ? '' : wrongTurn === null ? 'none' : wrongTurn]
+          : []),
+        ...schema.overall.map((d) => ratingOf(overall, d.key) ?? ''),
+      ];
+    }
   }
 }
 

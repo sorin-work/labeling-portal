@@ -1,5 +1,11 @@
+import { MAX_TAGS } from './conversation-schema';
 import { mostOptions } from './form-answer';
-import { KIND_LABELS, type SchemaKind, type TaskSchema } from './task-schema';
+import {
+  KIND_LABELS,
+  type ConversationSchema,
+  type SchemaKind,
+  type TaskSchema,
+} from './task-schema';
 
 /**
  * The one key map of the app. Every keyboard shortcut is a row in the tables
@@ -70,6 +76,14 @@ export const LABEL_KEYS: readonly string[] = [...'1234567890abcdefghijklmnopqrst
 export function labelKeys(count: number): string[] {
   return LABEL_KEYS.slice(0, Math.max(0, count));
 }
+
+/** Letters the conversation interface needs itself, for going around and for the wrong turn. */
+const CONVERSATION_LETTERS = 'jkugxw';
+
+/** The keys of the tags of a turn: letters, as the digits are for the ratings. */
+export const TAG_KEYS: readonly string[] = LABEL_KEYS.filter(
+  (key) => /[a-z]/.test(key) && !CONVERSATION_LETTERS.includes(key),
+).slice(0, MAX_TAGS);
 
 // ---------- the tables ----------
 
@@ -375,6 +389,32 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
         'Answer the question that has focus, or the first open one, with its first, second, … option',
     },
   ],
+  // The keys for going from turn to turn also work where the answer is only
+  // looked at. The others are cut to what the project asks (`interfaceKeys`).
+  conversation: [
+    { action: 'nextTurn', keys: ['j'], label: 'Next answer to rate', readOnly: true, repeat: true },
+    {
+      action: 'previousTurn',
+      keys: ['k'],
+      label: 'Previous answer',
+      readOnly: true,
+      repeat: true,
+    },
+    { action: 'openTurn', keys: ['u'], label: 'First answer that is not rated yet' },
+    {
+      action: 'score',
+      keys: LABEL_KEYS.slice(0, 10),
+      label: 'Rate the row that has focus, or the first empty one of the turn (0 is 10)',
+    },
+    {
+      action: 'tag',
+      keys: TAG_KEYS,
+      label: 'Put the tag with that letter on the turn, or take it off',
+    },
+    { action: 'wrongHere', keys: ['x'], label: 'It went wrong at this turn' },
+    { action: 'wrongNowhere', keys: ['g'], label: 'It did not go wrong' },
+    { action: 'rewrite', keys: ['w'], label: 'Write a better answer for this turn' },
+  ],
 };
 
 /**
@@ -463,11 +503,45 @@ function labelCount(schema: TaskSchema): number {
       return 0;
     case 'form':
       return mostOptions(schema);
+    // its keys have rows of their own
+    case 'conversation':
+      return 0;
   }
+}
+
+/** The keys of a conversation, without those for what the project does not ask. */
+function conversationKeys(schema: ConversationSchema): KeyBinding[] {
+  const rates = schema.dimensions.length > 0;
+  return INTERFACE_KEYS.conversation.flatMap((b): KeyBinding[] => {
+    switch (b.action) {
+      case 'openTurn':
+        return rates ? [b] : [];
+      case 'score':
+        return rates || schema.overall.length > 0
+          ? [
+              {
+                ...b,
+                keys: b.keys.slice(0, schema.scale),
+                label: schema.scale === 10 ? b.label : b.label.replace(' (0 is 10)', ''),
+              },
+            ]
+          : [];
+      case 'tag':
+        return schema.tags.length > 0 ? [{ ...b, keys: b.keys.slice(0, schema.tags.length) }] : [];
+      case 'wrongHere':
+      case 'wrongNowhere':
+        return schema.markWrongTurn ? [b] : [];
+      case 'rewrite':
+        return schema.rewrite ? [b] : [];
+      default:
+        return [b];
+    }
+  });
 }
 
 /** The interface keys for one project: as many label keys as it has labels, no tie key without ties. */
 export function interfaceKeys(schema: TaskSchema): KeyBinding[] {
+  if (schema.kind === 'conversation') return conversationKeys(schema);
   return INTERFACE_KEYS[schema.kind]
     .filter((b) => b.action !== 'preferTie' || (schema.kind === 'pairwise' && schema.allowTie))
     .map((b) => (b.action === 'label' ? { ...b, keys: labelKeys(labelCount(schema)) } : b));

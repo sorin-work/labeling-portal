@@ -287,6 +287,7 @@ const quality: Data<typeof qualityLoader> = {
   skipReasons: [{ reason: 'Content is broken or unreadable', count: 2 }],
   agreement: {
     categorical: true,
+    words: { about: null, mean: 'Mean task agreement', meanHint: 'Across completed tasks' },
     fleiss: 0.61,
     pairs: [{ a: 'Ann', b: 'Bob', kappa: 0.6, shared: 8 }],
     meanTaskAgreement: 0.8,

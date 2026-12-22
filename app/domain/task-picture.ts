@@ -29,6 +29,7 @@ export function pictureFields(schema: TaskSchema): string[] {
     case 'text_classification':
     case 'ner':
     case 'pairwise':
+    case 'conversation':
       return [];
   }
 }
@@ -53,6 +54,7 @@ function resultBoxes(schema: TaskSchema, result: unknown): TaskPicture['boxes'] 
     case 'text_classification':
     case 'ner':
     case 'pairwise':
+    case 'conversation':
       return null;
   }
 }

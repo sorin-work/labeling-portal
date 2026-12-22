@@ -7,6 +7,7 @@ import { describeAudience } from '~/domain/audience';
 import {
   describeGoldAnswer,
   goldImpact,
+  goldFromConsensus,
   parseGold,
   rescore,
   sameAnswer,
@@ -521,7 +522,11 @@ export async function promoteToGold(
           continue;
         }
         const data = source.data as Record<string, unknown>;
-        const parsed = parseGold(schema, data, source.consensus);
+        const parsed = goldFromConsensus(schema, data, source.consensus);
+        if (!parsed) {
+          skip('nothing in its consensus can be scored');
+          continue;
+        }
         if (!parsed.ok) {
           skip(`its consensus is not a valid answer any more: ${parsed.error}`);
           continue;

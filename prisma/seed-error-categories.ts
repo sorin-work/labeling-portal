@@ -25,6 +25,7 @@ const PICKED: Record<TaskKind, string[][]> = {
   PAIRWISE: [['scores', 'rationale'], ['rationale']],
   BBOX: [['boundary', 'missed', 'wrong_choice'], ['boundary']],
   FORM: [['wrong_choice'], ['instructions']],
+  CONVERSATION: [['scores'], ['missed', 'scores']],
 };
 
 export async function seedErrorCategories(prisma: PrismaClient, projectId: string, kind: TaskKind) {

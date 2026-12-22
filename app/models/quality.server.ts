@@ -1,8 +1,13 @@
 import { Prisma, type Project } from '@prisma/client';
 
-import { categoricalValue, fleissKappa, isCategorical, pairwiseKappas } from '~/domain/agreement';
+import {
+  agreementWords,
+  categoricalValue,
+  fleissKappa,
+  isCategorical,
+  pairwiseKappas,
+} from '~/domain/agreement';
 import type { Answer } from '~/domain/answers';
-import { mainQuestion } from '~/domain/form-answer';
 import { round } from '~/domain/geometry';
 import { isGoldFlagged } from '~/domain/gold';
 import { finalAnswer, standingReviews } from '~/domain/outcome';
@@ -261,7 +266,7 @@ export async function projectQuality(project: Project) {
     agreement: {
       categorical,
       // a form: which question the kappa is about, or null when it names none
-      ...(schema.kind === 'form' ? { form: { mainQuestion: mainQuestion(schema) } } : {}),
+      words: agreementWords(schema),
       fleiss: fleiss === null ? null : round(fleiss, 3),
       pairs,
       meanTaskAgreement:

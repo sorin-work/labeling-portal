@@ -614,7 +614,8 @@ functions in `app/domain/comments.ts`; everything that reads or writes is in
   annotator there. On a gold task the panel starts a reviewer on "Reviewers
   and managers only" and warns them.
 - **What it points at** is stored with its words (`Anchor`): the start of the
-  field, the text and type of the span, the label and place of the box. The
+  field, the text and type of the span, the label and place of the box, the start of
+  the turn. The
   words are taken from the row on the server. `anchorChange` compares with the
   answer as it is now, the unsaved one on the page included, and the panel says
   when the span or box is gone, moved or has another type. Reviewers are never
@@ -2218,12 +2219,26 @@ For a custom form, by the id of each component:
 | Show a field as a picture that was not one                    | Refused once the project has a task: nobody checked the addresses               |
 | Labels, hints, order, limits, the main question               | Saved                                                                           |
 
+For a conversation:
+
+| Edit                                       | Outcome                                                     |
+| ------------------------------------------ | ----------------------------------------------------------- |
+| Another `turnsField`                       | Refused once the project has a task                         |
+| Add a rating, or ask where it went wrong   | Refused while a full answer has nothing for it              |
+| Remove a rating, or stop asking for a part | Saved, with a warning when stored answers have it           |
+| Remove or rename a tag                     | Refused while a stored answer uses it                       |
+| Lower the highest rating                   | Refused while a stored answer has a higher one              |
+| Any other change of the highest rating     | Saved, with a warning: stored ratings were given on the old |
+| Add a tag, allow rewrites, names, order    | Saved                                                       |
+
 "Full" answers are submissions, corrections, disputed answers and
 qualification answers. Gold answers and the consensus of a form may leave
 questions open. Each `SchemaChange` of a form names its `component`.
 `schemaUsage` counts, per question of the saved schema, the answers with a
 value (`inputs`) and per choice or rating the answers that gave it (`options`);
-texts and numbers are not listed, as they can all be different.
+texts and numbers are not listed, as they can all be different. A conversation
+uses the same two for its parts (`turn:<key>`, `overall:<key>`, `wrongTurn`,
+`rewrite`) and for every rating that was given (`rating:<n>`).
 
 About the other kinds:
 
@@ -2407,6 +2422,16 @@ the kind with `===` or ask for one field and have to be checked by hand:
 - An image kind reports a picture that did not load (`onImageFailed`).
   The interface takes no labels then, and the work, revise and review
   pages hand nothing in: Skip, or on review Send back, is the way on.
+- `LabelingInterface` and `KindEditor` are switches over every kind, but a
+  missing case there returns nothing and still compiles.
+- What a kind asks of a row besides having its fields (`readRowData` in
+  `import.ts`), and where a search looks for its text (`searchedText` in
+  `app/models/task-query.server.ts`, `textCondition` on the batch page).
+- `anchorChoices`, `parseAnchor` and `marksName` in `comments.ts`: what of it
+  a comment can point at.
+- `ALL_KINDS` and `TEXT_KINDS` in `checks.ts` and `MARKED` in
+  `error-categories.ts` are lists: a kind that is not in them silently gets no
+  rule checks or no error categories.
 - `tests/integration/helpers.ts` creates projects with the app's own
   `KIND_TO_ENUM`, and `tests/dom/fixtures.ts` has one project of each kind
   that the page tests go through.
@@ -2450,6 +2475,40 @@ and `gold.ts` with the other kinds; [quality](quality.md) says how they count.
 - **Texts.** Row fields shown as Markdown go through the sanitiser of the
   instructions, and pictures in them become links (`renderRowMarkdown`).
   Headings are moved below those of the page.
+
+## Conversations
+
+The `conversation` kind has its schema in `app/domain/conversation-schema.ts`,
+reading turns and checking answers in `conversation.ts` and its interface in
+`app/components/labeling/conversation.tsx`. [Import and
+export](import-export.md) has the formats, [quality](quality.md) the numbers.
+
+- **One reader.** `readTurns` is the only code that knows what a turn may look
+  like. The import refuses what it refuses, and everything later reads the
+  stored field with it again, so a row is never judged by other rules.
+- **Turn numbers** count all turns from 1. They are what the page shows, what
+  answers store and what comments point at. They hold because the row of a task
+  is never changed after its import.
+- **Nothing said yet** is a missing key, as in a form. `wrongTurn: null` is an
+  answer, and so is an empty list of tags; a submission gets one for every
+  turn, a draft does not.
+- **One place to rate.** The ratings of the turn one is at stand in a panel that
+  stays where it is, and the conversation scrolls in an area of its own to
+  meet it: only that area is moved, never the page. In the split layout it is
+  the left side. The order in the page is conversation, turn, whole, for
+  screen readers as well, and a live region says which turn it is now.
+- **Keys.** `j` and `k` go over the answers of the assistant, also where the
+  answer is only looked at. Digits rate, letters set tags, and after the last
+  rating of a turn nothing moves on by itself: a digit too many must not rate
+  the next turn or the whole. `interfaceKeys` drops the keys of what the
+  project does not ask.
+- **Long chats.** A turn is a memoised component whose props keep their
+  identity (`withTurn` leaves the other entries alone), so rating one of 200
+  turns does not render the Markdown of the others.
+- **Untrusted text.** Only what the assistant says is Markdown, through
+  `renderRowMarkdown`; it can be shown as it was written. Everything else is
+  plain text, with code fences set as code. A long system prompt or tool
+  output is folded, and what a turn holds besides its text is shown as JSON.
 
 ## Conventions
 

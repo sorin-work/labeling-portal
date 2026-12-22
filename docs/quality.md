@@ -115,6 +115,13 @@ scored from 0 to 1:
   One that only they were asked does not count, since the answer that opened
   it already does.
 
+- **Conversations**: only what the gold answer says. A rating is 1 when it is
+  the same and 0.5 when it is the next one on the scale, on scales of 4 or
+  more; tags count the overlap of the two sets. Those are averaged for each
+  turn and then over the turns. The turns together, the ratings of the whole
+  and the turn where it went wrong (right or wrong) count the same. Rewrites
+  are never scored.
+
 The qualification test uses the same scores; the attempt passes when the
 average, in percent, reaches the project's pass mark.
 
@@ -236,6 +243,12 @@ A custom form asks several questions and kappa needs one category per task, so
 it reads the form's main question (`mainInput`), and the page says which one
 that is. An answer that leaves that question open is not a rating. A form
 without a main question shows the mean agreement of its completed tasks.
+
+A conversation has many ratings, and turn 4 means something else in every
+task. What can be compared across tasks is whether it went wrong at all, so
+kappa reads that: two people who name different turns agree that it went
+wrong. A project that does not ask where it went wrong has no kappa; the page
+says so and shows the mean agreement of its completed tasks.
 
 Image classification counts as categorical, like text classification: its
 label sets get kappa. Entity and box projects use F1 between annotators
@@ -388,6 +401,19 @@ merged:
     ask it.
   - A question without a result is left out and the others stay. There is no
     consensus at all when nothing is left.
+- Conversations: turn by turn.
+  - Ratings, of a turn and of the whole: the median, if more than half gave
+    one, rounded down between two. Tags: those that more than half chose at
+    that turn.
+  - Where it went wrong: the turn most people named, "nowhere" included; left
+    out on a tie.
+  - Rewrites are never merged. They stay with the people who wrote them, on
+    the task page and in the export.
+  - Agreement is worked out for every turn (how close the ratings are, and the
+    share of people behind each chosen tag) and averaged over the turns. The
+    turns together, the ratings of the whole and the turn where it went wrong
+    then count the same, so a long conversation does not drown the last two. A
+    project that only asks for rewrites has no agreement.
 
 The agreement of a form is the mean over the questions that at least two
 annotators were asked, free text aside: for choices, yes/no and numbers the

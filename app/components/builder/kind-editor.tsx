@@ -1,3 +1,4 @@
+import { MAX_TAGS } from '~/domain/conversation-schema';
 import type { SchemaUsage } from '~/domain/schema-diff';
 import { ENTITY_COLORS } from '~/domain/palette';
 import {
@@ -16,6 +17,7 @@ import { Input } from '../ui';
 
 import { ChangeNotes, UsedNote, usedBy } from './changes';
 import { CommittedBox, NumberBox, TextBox, TickBox } from './fields';
+import { RatingList } from './rating-list';
 import { RowList } from './row-list';
 import type { EditOptions, TaskBuilderState } from './use-task-builder';
 
@@ -63,7 +65,7 @@ export function KindEditor({
 
   /** Labels and entity types: names, with whatever else a row has beside them. */
   const nameList = <T,>(list: {
-    field: 'labels' | 'entities';
+    field: 'labels' | 'entities' | 'tags';
     legend: string;
     noun: string;
     hint: string;
@@ -76,7 +78,12 @@ export function KindEditor({
     const { field, items, nameOf, named, noun } = list;
     const names = items.map(nameOf);
     // names that stored answers use and the draft no longer has
-    const before = saved?.draft as { labels?: string[]; entities?: Named[]; kind?: string };
+    const before = saved?.draft as {
+      labels?: string[];
+      entities?: Named[];
+      tags?: string[];
+      kind?: string;
+    };
     const lost =
       before?.kind === draft.kind
         ? ((before[field] ?? []) as T[]).filter(
@@ -381,6 +388,75 @@ export function KindEditor({
               set({ minRationaleLength }, { tag: 'minRationaleLength' })
             }
           />
+        </div>
+      );
+    }
+    case 'conversation': {
+      const ratings = (field: 'dimensions' | 'overall', legend: string, hint: string) => (
+        <div>
+          <RatingList
+            legend={legend}
+            hint={hint}
+            items={draft[field] ?? []}
+            problems={problems}
+            field={field}
+            stored={(key) =>
+              usedBy(usage?.inputs.get(`${field === 'overall' ? 'overall' : 'turn'}:${key}`))
+            }
+            say={builder.say}
+            onChange={(items, options) => set({ [field]: items }, options)}
+          />
+          {about(field)}
+        </div>
+      );
+      const tick = (field: 'markWrongTurn' | 'rewrite', label: string) => (
+        <div>
+          <TickBox
+            label={label}
+            checked={draft[field] ?? false}
+            onChange={(on) => set({ [field]: on })}
+          />
+          {about(field)}
+        </div>
+      );
+      return (
+        <div className="space-y-5">
+          {column(
+            'turnsField',
+            'Column with the conversation',
+            'A list of turns, each with a role (system, user, assistant or tool) and a text. In a CSV file it is JSON text.',
+          )}
+          <p className="text-sm text-slate-600">
+            Annotators read the conversation and judge each answer of the assistant. Every part
+            below can be left out, but not all of them.
+          </p>
+          {ratings('dimensions', 'Ratings of each answer', 'Every answer gets a number on each.')}
+          {nameList<string>({
+            field: 'tags',
+            legend: 'Tags of an answer',
+            hint: 'What can be wrong or right about an answer. Annotators pick any number of them, or none.',
+            noun: 'tag',
+            max: MAX_TAGS,
+            items: draft.tags ?? [],
+            nameOf: (tag) => tag,
+            named: (name) => name,
+          })}
+          {tick('markWrongTurn', 'Ask where the conversation went wrong')}
+          {tick('rewrite', 'Annotators can write a better answer')}
+          {ratings('overall', 'Ratings of the whole conversation', 'Asked once, at the end.')}
+          <div>
+            <NumberBox
+              label="Highest rating"
+              hint="All ratings go from 1 to this. Empty is 5."
+              value={draft.scale}
+              min={2}
+              max={10}
+              placeholder="5"
+              problem={problemAt(problems, ['scale'])}
+              onChange={(scale) => set({ scale }, { tag: 'scale' })}
+            />
+            {about('scale')}
+          </div>
         </div>
       );
     }

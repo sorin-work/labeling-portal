@@ -26,6 +26,12 @@ import { seedErrorCategories } from './seed-error-categories';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
 
+import {
+  CHAT_INSTRUCTIONS,
+  CHAT_SCHEMA,
+  chatRows,
+  seedConversationActivity,
+} from './seed-conversation';
 import { seedFormActivity, SUPPORT_FORM, SUPPORT_INSTRUCTIONS, supportRows } from './seed-form';
 import {
   INSTRUCTIONS,
@@ -203,6 +209,18 @@ async function main() {
       rateCents: 14,
       rows: supportRows,
     },
+    {
+      name: 'Assistant conversations',
+      description: 'Rate every answer of a support assistant, and say where a chat went wrong.',
+      instructions: CHAT_INSTRUCTIONS,
+      kind: 'CONVERSATION',
+      schema: CHAT_SCHEMA,
+      overlap: 2,
+      timeLimitMinutes: 45,
+      payMode: 'PER_TASK',
+      rateCents: 60,
+      rows: chatRows,
+    },
   ];
 
   for (const spec of projects) {
@@ -273,6 +291,7 @@ async function main() {
     if (spec.kind === 'PAIRWISE') await seedChecks(prisma, project.id);
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);
     if (spec.kind === 'FORM') await seedFormActivity(prisma, project.id, ids);
+    if (spec.kind === 'CONVERSATION') await seedConversationActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
     await seedReviewRounds(prisma, project.id, spec.kind, ids);
     await seedErrorCategories(prisma, project.id, spec.kind);

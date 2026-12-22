@@ -290,6 +290,30 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
         GROUP BY source, answer
       ) different
     ),
+    -- the turns of a rated conversation; no rows for other kinds
+    turns AS (
+      SELECT a.id, a.source, a.n, e.value AS turn
+      FROM answers a
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`a.answer->'turns'`)}) e
+      WHERE jsonb_typeof(e.value) = 'object'
+    ),
+    ratings AS (
+      SELECT t.id, t.source, t.n, 'turn:' || r.key AS part, r.value AS rating
+      FROM turns t
+      CROSS JOIN LATERAL jsonb_each(${objectAt(Prisma.sql`t.turn->'ratings'`)}) r
+      UNION
+      SELECT a.id, a.source, a.n, 'overall:' || r.key, r.value
+      FROM answers a
+      CROSS JOIN LATERAL jsonb_each(${objectAt(Prisma.sql`a.answer->'overall'`)}) r
+    ),
+    -- what an answer has something for, as the counts of a conversation name it
+    parts AS (
+      SELECT id, source, n, part FROM ratings
+      UNION
+      SELECT id, source, n, 'rewrite' FROM turns WHERE turn->'rewrite' IS NOT NULL
+      UNION
+      SELECT id, source, n, 'wrongTurn' FROM answers WHERE answer->'wrongTurn' IS NOT NULL
+    ),
     names AS (
       SELECT a.id, a.source, a.n, 'labels' AS shape, e.value #>> '{}' AS name
       FROM answers a
@@ -305,6 +329,11 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
       FROM answers a
       CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`a.answer->'boxes'`)}) e
       WHERE jsonb_typeof(e.value->'label') = 'string'
+      UNION
+      SELECT t.id, t.source, t.n, 'tags', e.value #>> '{}'
+      FROM turns t
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`t.turn->'tags'`)}) e
+      WHERE jsonb_typeof(e.value) = 'string'
     ),
     -- each answer once per name, whichever field the name came from
     named AS (SELECT DISTINCT id, source, n, name FROM names),
@@ -366,7 +395,13 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     UNION ALL
     -- named as optionKey does it
     SELECT 'option', input || ':' || option, source, sum(n)::int
-    FROM options GROUP BY input, option, source`;
+    FROM options GROUP BY input, option, source
+    UNION ALL
+    SELECT 'input', part, source, sum(n)::int FROM parts GROUP BY part, source
+    UNION ALL
+    SELECT 'option', 'rating:' || rating, source, sum(n)::int
+    FROM (SELECT DISTINCT id, source, n, rating #>> '{}' AS rating FROM ratings) given
+    GROUP BY rating, source`;
 }
 
 export type UpdateProjectResult =

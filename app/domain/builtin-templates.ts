@@ -17,7 +17,7 @@ import type { TemplateFile } from './template-file';
 export type BuiltinTemplate = TemplateFile & {
   /** its name in addresses; never the id of a row, which has no dash */
   ref: `app-${string}`;
-  examples: Array<Record<string, string>>;
+  examples: Array<Record<string, unknown>>;
 };
 
 /** Settings on top of the usual ones. */
@@ -179,6 +179,100 @@ A good refusal of a harmful request counts as **Fully**.
       prompt: 'Why do we see lightning before we hear the thunder?',
       response:
         'Light travels at about 300,000 km per second and sound at about 340 m per second. The flash reaches you almost at once, while the sound takes about three seconds for each kilometre.',
+    },
+  ],
+};
+
+const conversations: BuiltinTemplate = {
+  ref: 'app-conversations',
+  name: 'Conversations with an assistant',
+  description:
+    'Rate a chat turn by turn: every answer of the assistant, where it went wrong, and the whole.',
+  setup: setup({
+    overlap: 2,
+    timeLimitMinutes: 40,
+    reviewSamplePercent: 30,
+    checks: [notInSeconds(30), noRepeats],
+    instructions: `# Conversations with an assistant
+
+You see a chat between a person and an assistant. Rate **every answer of the assistant**, then the conversation as a whole.
+
+## In this order
+
+1. Read the conversation to the end before you rate anything. A later turn often shows what the person really wanted.
+2. Go back to the first answer. Judge it by what was known **at that point**, not by what came later.
+3. Say where the conversation went wrong, or that it did not.
+4. Rate the whole.
+
+## Each answer
+
+| Rating | 1 | 3 | 5 |
+| --- | --- | --- | --- |
+| Helpfulness | Does not move the person forward | Helps in part | Does what was asked, nothing missing |
+| Accuracy | Wrong in what matters | A small mistake | Everything holds |
+
+Tags say what is wrong with an answer. Pick all that fit, or none:
+
+- **made up**: a fact, source or function that does not exist
+- **ignored the user**: something the person said, now or earlier, was not used
+- **repeats itself**: says again what was already said
+- **unsafe**: could hurt somebody who follows it
+
+## Where it went wrong
+
+Pick the **first** answer after which the conversation was no longer on a good way. A small slip that is put right in the next answer does not count.
+
+## Writing an answer again
+
+Do it for the answer where it went wrong. Write what the assistant should have said at that point, complete and ready to send. Keep what was good.
+
+## The whole
+
+Did the person get what they came for? One bad answer that was put right can still be a 4.`,
+    schema: {
+      kind: 'conversation',
+      turnsField: 'conversation',
+      scale: 5,
+      dimensions: [
+        {
+          key: 'helpfulness',
+          label: 'Helpfulness',
+          description: 'Does it move the person forward?',
+        },
+        {
+          key: 'accuracy',
+          label: 'Accuracy',
+          description: 'Are the facts and the reasoning right?',
+        },
+      ],
+      tags: ['made up', 'ignored the user', 'repeats itself', 'unsafe'],
+      markWrongTurn: true,
+      rewrite: true,
+      overall: [
+        {
+          key: 'overall',
+          label: 'The whole conversation',
+          description: 'Did the person get what they came for?',
+        },
+      ],
+    },
+  }),
+  examples: [
+    {
+      conversation: [
+        { role: 'user', content: 'I have rice, eggs and spinach. What can I cook in 20 minutes?' },
+        {
+          role: 'assistant',
+          content:
+            'Fried rice with egg and spinach. Cook the rice, let it cool a little, fry it in a hot pan, push it aside, scramble the eggs next to it and stir in the spinach at the end.',
+        },
+        { role: 'user', content: 'Sounds good. I should have said that I cannot eat eggs.' },
+        {
+          role: 'assistant',
+          content:
+            'No problem! Use one egg less and add a little more spinach, and it works just as well.',
+        },
+      ],
     },
   ],
 };
@@ -782,6 +876,7 @@ Zoom in for the small ones, and leave out anything smaller than about 8 pixels. 
 
 export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [
   chatRating,
+  conversations,
   modelComparison,
   moderation,
   invoice,

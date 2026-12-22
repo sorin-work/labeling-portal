@@ -22,6 +22,20 @@ export const answers = {
     imageHeight: 480,
   },
   form: { values: { fits: false, wrong: ['colour'], items: 2, clear: 4 } },
+  conversation: {
+    turns: [
+      { turn: 3, ratings: { helpful: 5, correct: 4 }, tags: [] },
+      { turn: 5, ratings: { helpful: 4, correct: 4 }, tags: [] },
+      {
+        turn: 7,
+        ratings: { helpful: 2, correct: 3 },
+        tags: ['repeats itself'],
+        rewrite: 'It was sent this morning.',
+      },
+    ],
+    wrongTurn: null,
+    overall: { overall: 4 },
+  },
 } as const;
 
 /** The version of each answer that was sent back. */
@@ -32,6 +46,7 @@ const earlier = {
   pairwise: { ...answers.pairwise, preference: 'tie', rationale: 'A names a prime.' },
   bbox: { ...answers.bbox, boxes: [{ x: 15, y: 20, w: 30, h: 40, label: 'person' }] },
   form: { values: { fits: false, wrong: ['colour'], items: 3, clear: 4 } },
+  conversation: { ...answers.conversation, wrongTurn: 7 },
 } as const;
 
 export const stripItem = (id: string, more: Partial<StripItem>): StripItem => ({

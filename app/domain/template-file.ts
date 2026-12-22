@@ -149,6 +149,7 @@ function schemaTexts(schema: TaskSchema): string[] {
     case 'ner':
     case 'pairwise':
     case 'bbox':
+    case 'conversation':
       return [];
   }
 }

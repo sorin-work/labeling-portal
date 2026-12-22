@@ -158,8 +158,10 @@ describe('categorical kinds', () => {
       Object.values(SCHEMA_TEMPLATES)
         .filter(isCategorical)
         .map((s) => s.kind),
-      // the template form has a main question; without one a form has no category
-    ).toEqual(['text_classification', 'image_classification', 'pairwise', 'form']);
+      // the template form has a main question; without one a form has no category,
+      // and the template conversation asks where it went wrong
+    ).toEqual(['text_classification', 'image_classification', 'pairwise', 'form', 'conversation']);
     expect(isCategorical({ ...SCHEMA_TEMPLATES.form, mainInput: undefined })).toBe(false);
+    expect(isCategorical({ ...SCHEMA_TEMPLATES.conversation, markWrongTurn: false })).toBe(false);
   });
 });

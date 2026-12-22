@@ -9,7 +9,7 @@ import { coverageProblem, describeAudience, readAudience } from '~/domain/audien
 import { taskPreview } from '~/domain/preview';
 import { MAX_BATCH_PRIORITY, parseBatchPriority } from '~/domain/queue-order';
 import { refSuffix } from '~/domain/reference';
-import { mainField } from '~/domain/task-schema';
+import { mainField, type TaskSchema } from '~/domain/task-schema';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { formatDate, formatDateTime, TASK_STATUS_BADGES } from '~/lib/format';
@@ -34,6 +34,7 @@ import { wakeJobs } from '~/lib/jobs.server';
 import { batchSuggestState } from '~/models/llm-suggest.server';
 import { continuePrelabel, resetRuleSuggestions } from '~/models/prelabel.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
+import { tasksWithText } from '~/models/task-query.server';
 
 import type { Route } from './+types/batch-detail';
 
@@ -41,6 +42,26 @@ const STATUSES = ['OPEN', 'ADJUDICATION', 'COMPLETE'] as const;
 
 export function meta({ data }: Route.MetaArgs) {
   return [{ title: `${data?.batch.name ?? 'Batch'} · Labeling Portal` }];
+}
+
+/** Finds the tasks with a text in what stands for them. */
+async function textCondition(
+  schema: TaskSchema,
+  batchId: string,
+  q: string,
+): Promise<Prisma.TaskWhereInput> {
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+    case 'form':
+      return { data: { path: [mainField(schema)], string_contains: q } };
+    // a list of turns, which Prisma cannot look into
+    case 'conversation':
+      return { id: { in: await tasksWithText(schema, batchId, q) } };
+  }
 }
 
 export async function loader({ request, params }: Route.LoaderArgs) {
@@ -56,7 +77,6 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const status = STATUSES.find((s) => s === statusParam) ?? null;
   const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
   const schema = projectSchema(project);
-  const textField = mainField(schema);
   // a reference an annotator quoted from the work page finds the task they had
   const ref = refSuffix(q);
   const where: Prisma.TaskWhereInput = {
@@ -66,7 +86,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       ? {
           OR: [
             { externalId: { contains: q, mode: 'insensitive' } },
-            { data: { path: [textField], string_contains: q } },
+            await textCondition(schema, batch.id, q),
             ...(ref ? [{ assignments: { some: { id: { endsWith: ref } } } }] : []),
           ],
         }

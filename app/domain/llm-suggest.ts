@@ -549,6 +549,11 @@ export function suggesterFor(schema: TaskSchema): SuggesterFor {
     case 'image_classification':
     case 'bbox':
       return { ok: false, why: NO_PICTURES };
+    case 'conversation':
+      return {
+        ok: false,
+        why: 'Ratings of a conversation, turn by turn, are not suggested here yet. Suggestions from a model that ran elsewhere can come in with the import, in a “_prediction” column.',
+      };
   }
 }
 

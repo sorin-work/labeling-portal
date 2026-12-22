@@ -2,10 +2,13 @@ import type {
   Answer,
   BboxAnswer,
   ClassificationAnswer,
+  ConversationAnswer,
   FormAnswer,
   NerAnswer,
   PairwiseAnswer,
 } from './answers';
+import { WENT_WELL, WENT_WRONG } from './conversation';
+import type { ConversationSchema } from './conversation-schema';
 import { formInputs, isFreeText, valueOf } from './form-answer';
 import type { FormInput, FormSchema } from './form-schema';
 import type { TaskSchema } from './task-schema';
@@ -20,6 +23,20 @@ import type { TaskSchema } from './task-schema';
 /** Something an answer can hold: a stable key and what people call it. */
 export type Part = { key: string; name: string };
 
+/** A text as it was written. */
+export type WrittenPart = Part & { text: string };
+
+type ReadParts = {
+  chosen: Map<string, number>;
+  written: Map<string, string>;
+  /**
+   * For a kind where one text of the schema can be written several times (the
+   * rewrite of any turn): each of them, under a key of its own that starts
+   * with the text's key and a colon. `written` then has the longest.
+   */
+  each?: WrittenPart[];
+};
+
 export type AnswerParts = {
   /** every choice the schema offers */
   choices: Part[];
@@ -30,8 +47,24 @@ export type AnswerParts = {
   /** what is marked in the task, for the kinds where a number of marks is an answer */
   marks: { one: string; many: string } | null;
   /** what one answer holds: how often each choice, and each text as it was written */
-  read: (answer: Answer) => { chosen: Map<string, number>; written: Map<string, string> };
+  read: (answer: Answer) => ReadParts;
 };
+
+/** The texts of an answer, one by one. A text that was not written is not among them. */
+export function writtenParts(parts: AnswerParts, answer: Answer): WrittenPart[] {
+  const { written, each } = parts.read(answer);
+  if (each) return each;
+  return parts.texts.flatMap((part) => {
+    const text = written.get(part.key);
+    return text === undefined ? [] : [{ ...part, text }];
+  });
+}
+
+/** True when two texts were written in the same place, or in one of the same sort. */
+export function sameText(a: Part, b: Part): boolean {
+  const place = (key: string) => key.split(':', 1)[0];
+  return place(a.key) === place(b.key);
+}
 
 function count(keys: readonly string[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -85,6 +118,51 @@ function formParts(schema: FormSchema): AnswerParts {
         return value === undefined ? [] : [[id, String(value)]];
       });
       return { chosen: count(chosen), written: new Map(written) };
+    },
+  };
+}
+
+const REWRITE = 'rewrite';
+const WRONG = 'wrong';
+const WELL = 'well';
+
+/**
+ * A conversation: the tags are its choices, whatever turn they are on, and so
+ * is whether it went wrong. Its texts are the rewrites, one for any turn.
+ */
+function conversationParts(schema: ConversationSchema): AnswerParts {
+  return {
+    choices: [
+      ...schema.tags.map((tag) => ({ key: `tag=${tag}`, name: tag })),
+      ...(schema.markWrongTurn
+        ? [
+            { key: WRONG, name: WENT_WRONG },
+            { key: WELL, name: WENT_WELL },
+          ]
+        : []),
+    ],
+    texts: schema.rewrite ? [{ key: REWRITE, name: 'Rewritten turn' }] : [],
+    severalChoices: true,
+    marks: null,
+    read: (answer) => {
+      const { turns, wrongTurn } = answer as ConversationAnswer;
+      const each = turns.flatMap(({ turn, rewrite }) =>
+        rewrite === undefined
+          ? []
+          : [{ key: `${REWRITE}:${turn}`, name: `Rewrite of turn ${turn}`, text: rewrite }],
+      );
+      const longest = each.reduce(
+        (best, { text }) => (text.length > best.length ? text : best),
+        '',
+      );
+      return {
+        chosen: count([
+          ...turns.flatMap((t) => (t.tags ?? []).map((tag) => `tag=${tag}`)),
+          ...(wrongTurn === undefined ? [] : [wrongTurn === null ? WELL : WRONG]),
+        ]),
+        written: new Map(each.length > 0 ? [[REWRITE, longest]] : []),
+        each,
+      };
     },
   };
 }
@@ -145,5 +223,7 @@ export function answerParts(schema: TaskSchema): AnswerParts {
       };
     case 'form':
       return formParts(schema);
+    case 'conversation':
+      return conversationParts(schema);
   }
 }

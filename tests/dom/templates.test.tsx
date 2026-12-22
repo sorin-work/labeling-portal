@@ -18,7 +18,7 @@ type Template = {
   description: string;
   setup: ProjectSetup;
   pay: { payMode: 'PER_TASK' | 'HOURLY'; rateCents: number } | null;
-  examples: Array<Record<string, string>>;
+  examples: Array<Record<string, unknown>>;
 };
 
 /** Nothing in it has its usual value, so a setting that gets lost on the way is seen. */
@@ -187,7 +187,7 @@ describe('the gallery on the new project page', () => {
     await user.type(box, 'entites 3');
     expect(screen.getByRole('link', { name: 'Entités 3' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Image quality' })).toBeNull();
-    expect(screen.getByText('1 of 14 templates')).toBeTruthy();
+    expect(screen.getByText('1 of 15 templates')).toBeTruthy();
     await user.clear(box);
     await user.type(box, 'zebra');
     expect(screen.getByText('No template has these words.')).toBeTruthy();

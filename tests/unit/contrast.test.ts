@@ -79,6 +79,12 @@ const ON_PARENT: Array<{ file: string; text: string; on: string[]; where: string
     where: 'the key cap on a chosen option',
   },
   {
+    file: 'app/components/labeling/conversation.tsx',
+    text: 'indigo-100',
+    on: ['indigo-600'],
+    where: 'the key cap on a chosen tag',
+  },
+  {
     file: 'app/components/flash.tsx',
     text: 'slate-300',
     on: ['slate-900'],

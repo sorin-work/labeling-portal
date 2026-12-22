@@ -110,6 +110,36 @@ export const KINDS = {
       photo: '/kettle.png',
     },
   },
+  conversation: {
+    schema: {
+      kind: 'conversation',
+      turnsField: 'chat',
+      scale: 5,
+      dimensions: [
+        { key: 'helpful', label: 'Helpfulness', description: 'Does it move the user forward?' },
+        { key: 'correct', label: 'Correctness' },
+      ],
+      tags: ['made up', 'repeats itself'],
+      markWrongTurn: true,
+      rewrite: true,
+      overall: [{ key: 'overall', label: 'Overall' }],
+    },
+    data: {
+      chat: [
+        { role: 'system', text: 'You help the customers of a bakery.' },
+        { role: 'user', text: 'Can I freeze a loaf?' },
+        { role: 'assistant', text: '# Yes\n\nSlice it **first**.' },
+        { role: 'user', text: 'When will my order come?' },
+        {
+          role: 'assistant',
+          text: '',
+          tool_calls: [{ name: 'find_order', arguments: { id: 7 } }],
+        },
+        { role: 'tool', name: 'find_order', text: '{"status":"sent"}' },
+        { role: 'assistant', text: 'It was sent. Track it with:\n\n```\ncurl /orders/7\n```' },
+      ],
+    },
+  },
 } satisfies Record<string, { schema: TaskSchema; data: Record<string, unknown> }>;
 
 export type Kind = keyof typeof KINDS;

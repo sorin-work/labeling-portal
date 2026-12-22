@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
 import { validateAnswer, type Answer } from './answers';
+import { describeConversation } from './conversation';
 import { describeForm } from './form-answer';
-import { parseFormAnswer, parseGold } from './gold';
+import { parseConversationAnswer, parseFormAnswer, parseGold } from './gold';
 import type { SchemaKind, TaskSchema } from './task-schema';
 
 /**
@@ -260,15 +261,26 @@ export function suggest(
 /**
  * A `_prediction` from an import file: the same short forms as `_gold`
  * ("label", "a|b", "A", "tie") or a full answer, checked against the schema.
- * For a form it may cover only some of the inputs; the annotator does the rest.
+ * For a form or a conversation it may cover only some of what is asked; the
+ * annotator does the rest.
  */
 export function parsePrediction(
   schema: TaskSchema,
   data: Record<string, unknown>,
   raw: unknown,
 ): { ok: true; answer: Answer } | { ok: false; error: string } {
-  if (schema.kind === 'form') return parseFormAnswer(schema, raw, 'suggestion');
-  return parseGold(schema, data, raw);
+  switch (schema.kind) {
+    case 'form':
+      return parseFormAnswer(schema, raw, 'suggestion');
+    case 'conversation':
+      return parseConversationAnswer(schema, data, raw, 'suggestion');
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+      return parseGold(schema, data, raw);
+  }
 }
 
 /** A suggestion in a few words, for the note above the interface. */
@@ -302,5 +314,7 @@ export function describeSuggestion(
     }
     case 'form':
       return describeForm(schema, answer);
+    case 'conversation':
+      return describeConversation(schema, answer);
   }
 }

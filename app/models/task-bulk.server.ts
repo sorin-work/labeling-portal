@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { Prisma, type Project } from '@prisma/client';
 
 import { describeAudience } from '~/domain/audience';
-import { parseGold } from '~/domain/gold';
+import { goldFromConsensus } from '~/domain/gold';
 import { numberRanges, type TaskSelection } from '~/domain/task-filters';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
@@ -366,7 +366,7 @@ export async function planGold(
     );
   }
   const schema = projectSchema(project);
-  const usable = candidates.filter((t) => parseGold(schema, t.data, t.consensus).ok);
+  const usable = candidates.filter((t) => goldFromConsensus(schema, t.data, t.consensus)?.ok);
   const ids = usable.map((t) => t.id);
   const from = [...new Set(usable.map((t) => t.batchId))];
   const audience = await audienceCheck(project.id, target.id, from, prisma);

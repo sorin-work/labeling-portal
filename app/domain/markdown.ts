@@ -96,3 +96,11 @@ export function withHeadingsFrom(html: string, level: number): string {
     (_, close: string, depth: string) => `<${close}h${Math.min(6, Number(depth) + shift)}>`,
   );
 }
+
+/**
+ * Lets the keyboard reach the code blocks of rendered Markdown, which scroll
+ * sideways when a line is long. As above, every tag here is the renderer's.
+ */
+export function withReachableCode(html: string): string {
+  return html.replace(/<pre>/g, '<pre tabindex="0" role="group" aria-label="Code">');
+}

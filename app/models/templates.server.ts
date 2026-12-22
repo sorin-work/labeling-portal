@@ -75,7 +75,7 @@ export type PickedTemplate = TemplateLabel & {
   /** null when it does not say: one from a file or from the app */
   pay: { payMode: PayMode; rateCents: number } | null;
   /** made-up rows for the preview; only the app's own templates have any */
-  examples: Array<Record<string, string>>;
+  examples: Array<Record<string, unknown>>;
 };
 
 /**

@@ -1,5 +1,5 @@
-import type { Answer, ClassificationAnswer, PairwiseAnswer } from './answers';
-import { shownValues, valueOf } from './form-answer';
+import type { Answer, ClassificationAnswer, ConversationAnswer, PairwiseAnswer } from './answers';
+import { mainQuestion, shownValues, valueOf } from './form-answer';
 import type { FormAnswer } from './form-schema';
 import type { SchemaKind, TaskSchema } from './task-schema';
 
@@ -13,6 +13,10 @@ import type { SchemaKind, TaskSchema } from './task-schema';
  * form names at most one of them as its main question and only that one is
  * read. An answer that leaves it open, or was never asked it, has no
  * category and is not a rating at all.
+ *
+ * A conversation has many ratings, and the number of a turn means something
+ * else in every task. What can be compared across tasks is whether it went
+ * wrong at all, so that is its category, where the project asks for it.
  */
 export function categoricalValue(schema: TaskSchema, answer: Answer): string | null {
   switch (schema.kind) {
@@ -29,13 +33,19 @@ export function categoricalValue(schema: TaskSchema, answer: Answer): string | n
       const value = valueOf(shownValues(schema, (answer as FormAnswer).values), schema.mainInput);
       return value === undefined ? null : String(value);
     }
+    case 'conversation': {
+      const { wrongTurn } = answer as ConversationAnswer;
+      if (!schema.markWrongTurn || wrongTurn === undefined) return null;
+      return wrongTurn === null ? 'fine' : 'wrong';
+    }
   }
 }
 
 /**
  * An answer of each kind, only to ask `categoricalValue` whether the kind has
  * a categorical value. The `Record` makes a new kind name one. For a form it
- * is not the kind that decides but whether it has a main question.
+ * is not the kind that decides but whether it has a main question, and a
+ * conversation has a value where the project asks if it went wrong.
  */
 const PROBES: Record<Exclude<SchemaKind, 'form'>, Answer> = {
   text_classification: { labels: [] },
@@ -43,6 +53,7 @@ const PROBES: Record<Exclude<SchemaKind, 'form'>, Answer> = {
   pairwise: { preference: 'A', scores: { a: {}, b: {} }, rationale: '' },
   ner: { spans: [] },
   bbox: { boxes: [], imageWidth: 1, imageHeight: 1 },
+  conversation: { turns: [], wrongTurn: null, overall: {} },
 };
 
 /**
@@ -52,6 +63,42 @@ const PROBES: Record<Exclude<SchemaKind, 'form'>, Answer> = {
 export function isCategorical(schema: TaskSchema): boolean {
   if (schema.kind === 'form') return schema.mainInput !== undefined;
   return categoricalValue(schema, PROBES[schema.kind]) !== null;
+}
+
+/**
+ * What the quality page says next to the agreement of a project: what its
+ * kappa is about, where that is not the whole answer, or what it shows
+ * instead and why there is no kappa.
+ */
+export function agreementWords(schema: TaskSchema): {
+  about: string | null;
+  mean: string;
+  meanHint: string;
+} {
+  const completed = 'Across completed tasks';
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+    case 'pairwise':
+      return { about: null, mean: 'Mean task agreement', meanHint: completed };
+    case 'ner':
+    case 'bbox':
+      return { about: null, mean: 'Mean task agreement (F1)', meanHint: completed };
+    case 'form': {
+      const question = mainQuestion(schema);
+      return {
+        about: question === null ? null : `“${question}”`,
+        mean: 'Mean task agreement',
+        meanHint: `${completed}. A form with a main question gets kappa too`,
+      };
+    }
+    case 'conversation':
+      return {
+        about: schema.markWrongTurn ? 'whether the conversation went wrong' : null,
+        mean: 'Mean task agreement',
+        meanHint: `${completed}, measured turn by turn. Kappa needs one category per task, which a conversation only has when the project asks where it went wrong`,
+      };
+  }
 }
 
 /** Cohen's kappa for two raters who labelled the same items. */

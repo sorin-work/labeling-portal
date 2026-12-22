@@ -25,6 +25,17 @@ function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
       return { title: 'Box labels', items: schema.labels };
     case 'form':
       return { title: 'Questions', items: formInputs(schema).map((input) => input.label) };
+    case 'conversation':
+      return {
+        title: 'What to say about it',
+        items: [
+          ...schema.dimensions.map((d) => `${d.label}, each answer`),
+          ...schema.tags.map((tag) => `Tag: ${tag}`),
+          ...(schema.markWrongTurn ? ['Where it went wrong'] : []),
+          ...(schema.rewrite ? ['A better answer (optional)'] : []),
+          ...schema.overall.map((d) => `${d.label}, the whole conversation`),
+        ],
+      };
   }
 }
 import { requireUser } from '~/lib/auth.server';
