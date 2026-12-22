@@ -20,6 +20,12 @@
 # still migrating) gets no row and a line in the log, and the dump is not
 # affected. BACKUP_STATUS=off writes no rows.
 #
+# Pictures the app keeps in a folder (FILES_DIR) are not in the database. With
+# that folder at $FILES_SOURCE, every dump is followed by a copy of what is new
+# in it to $BACKUP_DIR/files, and labeling-<UTC time>.files lists what the dump
+# needs. A copy goes once no list has it any more. A restore puts back what is
+# missing. Pictures in a bucket are not copied.
+#
 # A dump whose name is dated in the future was made while the clock was
 # wrong. Such dumps, and dumps whose name holds a date that does not exist,
 # are never removed here and do not use up BACKUP_KEEP, and every run names
@@ -30,13 +36,14 @@ dir=${BACKUP_DIR:-/backups}
 keep=${BACKUP_KEEP:-7}
 interval=${BACKUP_INTERVAL_SECONDS:-86400}
 status=${BACKUP_STATUS:-on}
+source=${FILES_SOURCE:-/files}
 # where psql's complaint about a row it could not write is kept for the log
 work_file=${TMPDIR:-/tmp}/backup-record.$$
 
 # A dump holds accounts, password hashes, answers and pay data: owner only.
 umask 077
 
-# The dump being written, if any, so that it can be removed when stopped.
+# The dump or list being written, if any, so that it can be removed when stopped.
 partial=''
 
 log() {
@@ -207,8 +214,101 @@ dump() {
   partial=''
   bytes=$(wc -c <"$dir/$name" | tr -d ' ')
   log "wrote $name ($bytes bytes)"
-  record "$started" true "$name" "$bytes" ''
+  # The dump counts whatever happens to the pictures: another one a minute later
+  # would not help, and would push an old one out.
+  if copy_files "$name"; then
+    record "$started" true "$name" "$bytes" ''
+  else
+    rm -f "$partial"
+    partial=''
+    log "WARNING: $name is fine, but the pictures could not be copied" >&2
+    record "$started" false "$name" "$bytes" 'the dump is fine, but the pictures could not be copied (see the log of the backup service)'
+  fi
   prune "$name"
+  prune_files
+}
+
+# Copies the pictures that are not in $dir/files yet, after the dump $1: later
+# ones are copied too much, earlier ones would be missing. A file is never
+# changed once it is there, so a copy with the same name is the same picture.
+# Each is copied under another name first, like a dump, and the list comes last:
+# a dump with a list has all of its pictures. Without the folder this does nothing.
+copy_files() {
+  [ -d "$source/files" ] || return 0
+  list="${1%.dump}.files"
+  partial="$dir/.$list.partial"
+  (cd "$source" && find files -type f ! -name '*.partial') >"$partial" || return 1
+  copied=0
+  while read -r file; do
+    [ ! -e "$dir/$file" ] || continue
+    mkdir -p "$dir/${file%/*}" || return 1
+    if ! cp "$source/$file" "$dir/$file.partial"; then
+      rm -f "$dir/$file.partial"
+      # deleted by the app since the list was made
+      [ -e "$source/$file" ] || continue
+      return 1
+    fi
+    mv "$dir/$file.partial" "$dir/$file" || return 1
+    copied=$((copied + 1))
+  done <"$partial"
+  if [ "$(id -u)" = 0 ]; then
+    chown -R "$(stat -c %u:%g "$dir")" "$dir/files" "$partial" 2>/dev/null || true
+  fi
+  mv "$partial" "$dir/$list" || return 1
+  partial=''
+  log "copied $copied new pictures, $(wc -l <"$dir/$list" | tr -d ' ') belong to $1"
+}
+
+# Removes the lists of dumps that are gone, and then the copies that are in no
+# list. A list under any other name counts: a dump renamed to keep it for good
+# keeps its pictures when its list is renamed too. While a dump has no list,
+# because its pictures could not be copied or it is older than the first list,
+# nothing is removed.
+prune_files() {
+  [ -d "$dir/files" ] || return 0
+  for list in "$dir"/labeling-????????T??????Z.files; do
+    [ ! -e "$list" ] || [ -e "${list%.files}.dump" ] || rm -f "$list"
+  done
+  for dump in "$dir"/labeling-????????T??????Z.dump; do
+    [ -e "${dump%.dump}.files" ] || return 0
+  done
+  needed=$(mktemp)
+  if cat "$dir"/*.files >"$needed"; then
+    (cd "$dir" && find files -type f) | grep -v -x -F -f "$needed" | while read -r old; do
+      rm -f "$dir/$old"
+    done
+  fi
+  rm -f "$needed"
+}
+
+# After a restore of the dump $1: puts back the pictures it needs that are not
+# there. Those that are there are left alone, also ones the dump does not know.
+restore_files() {
+  list="${1%.dump}.files"
+  [ -s "$list" ] || return 0
+  if [ ! -d "$source" ] || [ ! -w "$source" ]; then
+    log "WARNING: $(basename "$1") has pictures, but there is no folder to put them in at $source" >&2
+    return 0
+  fi
+  from=$(dirname "$1")
+  back=0
+  missing=0
+  while read -r file; do
+    [ ! -e "$source/$file" ] || continue
+    if mkdir -p "$source/${file%/*}" && cp "$from/$file" "$source/$file.partial" &&
+      mv "$source/$file.partial" "$source/$file"; then
+      back=$((back + 1))
+    else
+      rm -f "$source/$file.partial"
+      missing=$((missing + 1))
+    fi
+  done <"$list"
+  # the app is not root, and only the owner may read them
+  if [ "$(id -u)" = 0 ] && [ -d "$source/files" ]; then
+    chown -R "$(stat -c %u:%g "$source")" "$source/files" || true
+  fi
+  log "put back $back pictures"
+  [ "$missing" -eq 0 ] || log "WARNING: $missing pictures of the dump could not be put back" >&2
 }
 
 # When the newest dump was made, as seconds since 1970, for a clock that
@@ -370,6 +470,7 @@ restore() {
     exit 1
   fi
   log "restored $PGDATABASE from $(basename "$file")"
+  restore_files "$file"
 
   if ! drop "$replaced"; then
     log "The data it replaced is still there as the database $replaced. Remove it with: dropdb $replaced" >&2
