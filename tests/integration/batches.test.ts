@@ -176,7 +176,11 @@ describe('batch import', () => {
     for (const name of ['reviews.tsv', 'reviews-semicolon.csv', 'reviews.json', 'reviews.jsonl']) {
       const result = await run(
         importAction,
-        makeRequest(path, { cookie, form: { file: new File([fixture(name)], name) } }),
+        makeRequest(path, {
+          cookie,
+          // the four files have rows in common, which is not what this is about
+          form: { file: new File([fixture(name)], name), duplicates: 'import' },
+        }),
         { projectId: project.id },
       );
       expect(statusOf(result), name).toBe(302);
