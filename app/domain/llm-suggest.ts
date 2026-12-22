@@ -22,6 +22,7 @@ import {
   MAX_LLM_DAILY_LIMIT,
   type LlmErrorCode,
 } from './llm-check';
+import { MAX_SPANS } from './prelabel';
 import type { ClassificationSchema, NerSchema, PairwiseSchema, TaskSchema } from './task-schema';
 
 /** `Task.suggestionSource` of what the model suggested. */
@@ -188,6 +189,10 @@ export type Suggester = {
 
 const NOT_AS_ASKED = 'The reply did not have the form it was asked for';
 const UNDECIDED = 'The model could not decide';
+const UNCLEAR_PLACE =
+  'It names a passage that is in the text more than once, without saying which one';
+/** A reason can quote the reply, which can be long. */
+const MAX_REASON = 300;
 
 const text = { type: 'string' };
 const oneOf = (values: readonly (string | number)[]) => ({ enum: [...values] });
@@ -256,6 +261,9 @@ function placesOf(source: string, quote: string): number[] {
   return whole.length > 0 ? whole : all;
 }
 
+/** More places of one quote than this are not told apart, and more entities are not read. */
+const MAX_PLACES = 1000;
+
 export type Quote = { before: string; text: string; type: string };
 
 /**
@@ -276,16 +284,20 @@ export function placeQuotes(
   const spans: Array<{ start: number; end: number; label: string }> = [];
   const taken = new Set<string>();
   const named = new Map<string, number>();
+  const found = new Map<string, number[]>();
+  if (quotes.length > MAX_SPANS) return { ok: false, reason: 'It names too many passages' };
   const cleaned = quotes.map((q) => ({ ...q, text: q.text.trim() }));
   for (const { text: quote } of cleaned) named.set(quote, (named.get(quote) ?? 0) + 1);
   const free = (quote: string, at: number) => !taken.has(`${at}:${quote}`);
 
   for (const { before, text: quote, type } of cleaned) {
     if (quote === '') return { ok: false, reason: NOT_AS_ASKED };
-    const places = placesOf(source, quote);
+    const places = found.get(quote) ?? placesOf(source, quote);
+    found.set(quote, places);
     if (places.length === 0) {
       return { ok: false, reason: 'It names a passage that is not in the text' };
     }
+    if (places.length > MAX_PLACES) return { ok: false, reason: UNCLEAR_PLACE };
     const open = places.filter((at) => free(quote, at));
     if (open.length === 0) return { ok: false, reason: 'It names the same passage twice' };
     const lead = before.trimEnd();
@@ -301,10 +313,7 @@ export function placeQuotes(
             ? (fitting[0] ?? open[0])
             : null;
     if (at === null) {
-      return {
-        ok: false,
-        reason: 'It names a passage that is in the text more than once, without saying which one',
-      };
+      return { ok: false, reason: UNCLEAR_PLACE };
     }
     taken.add(`${at}:${quote}`);
     spans.push({ start: at, end: at + quote.length, label: type });
@@ -555,7 +564,7 @@ export function readSuggestion(schema: TaskSchema, data: Data, reply: unknown): 
   const checked = validateAnswer(schema, data, read.answer);
   return checked.ok
     ? { ok: true, answer: checked.answer }
-    : { ok: false, reason: `The answer does not hold: ${checked.error}` };
+    : { ok: false, reason: `The answer does not hold: ${checked.error}`.slice(0, MAX_REASON) };
 }
 
 // ---------- the request ----------

@@ -261,6 +261,33 @@ Suggestions are not answers. They never count in consensus, agreement, gold
 scores or pay. But every annotator of a task sees the same suggestion, so
 agreement and the consensus lean towards it, and the page says so.
 
+### With and without a model's suggestion
+
+A run of a language model leaves out a share of the tasks on purpose (10%
+unless the project says otherwise), drawn at random. The quality page compares
+those with the tasks the model was asked about:
+
+| Figure                 | From                                                                     |
+| ---------------------- | ------------------------------------------------------------------------ |
+| Agreement              | mean agreement of finished tasks with two or more answers, without gold  |
+| Gold accuracy          | mean score on gold tasks that are not retired                            |
+| Time per task          | median active time of a submission                                       |
+| Sent back or corrected | share of the reviewed submissions; spot checks and overturned ones apart |
+
+- The groups are the tasks the model **was asked about** and those it was not.
+  A task for which it had no usable answer stays in the first group. Those can
+  be the hard ones; taking them out would make the first group look better.
+- Tasks that were handed out before the run are in neither group.
+- Each figure stands with its number of cases. Under 50 in either group the
+  page says that a difference is most likely chance. That is a rule of thumb
+  and not a test: 80% and 90% from 50 cases each can still be chance.
+- Higher agreement alone is no good sign, since everybody saw the same
+  suggestion. When agreement is at least five points higher and gold accuracy
+  is not higher, with enough cases for both, the page says that this is what
+  agreeing with the suggestion looks like.
+- The groups differ in nothing but the draw as long as one share was used. When
+  the share changed between batches, the batches differ too.
+
 ## Checks before a submission
 
 A manager can set rules under Settings that look at an answer when it is

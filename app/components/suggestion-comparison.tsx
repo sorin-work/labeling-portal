@@ -9,6 +9,8 @@ import {
 
 import { formatDuration } from './use-active-time';
 
+const inWords = (items: string[]) =>
+  new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(items);
 const numbers = new Intl.NumberFormat('en-GB');
 
 function show(key: (typeof COMPARED)[number]['key'], figure: Figure): string {
@@ -88,9 +90,8 @@ export function SuggestionComparison({
           </div>
           {thin.length > 0 && (
             <p className="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
-              Too little to go by yet for {thin.map((label) => label.toLowerCase()).join(', ')}:
-              under {ENOUGH_CASES} cases in one of the groups. A difference there is most likely
-              chance.
+              Too little to go by yet for {inWords(thin.map((label) => label.toLowerCase()))}: under{' '}
+              {ENOUGH_CASES} cases in one of the groups. A difference there is most likely chance.
             </p>
           )}
           {leansOnSuggestion(withOne, without) && (

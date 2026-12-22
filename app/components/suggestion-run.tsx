@@ -50,7 +50,7 @@ export function PlanFacts({ plan, model }: { plan: RunPlan; model: string }) {
         <dt className="text-slate-600">Sent to the service</dt>
         <dd className="font-medium">{tasks(estimate.requests)}</dd>
         <dt className="text-slate-600">Kept without a suggestion</dt>
-        <dd>{tasks(plan.heldOut)}, drawn at random</dd>
+        <dd>{plan.heldOut > 0 ? `${tasks(plan.heldOut)}, drawn at random` : 'none'}</dd>
         <dt className="text-slate-600">Tokens, roughly</dt>
         <dd className="font-medium">
           {n(estimate.inputTokens + estimate.outputTokens)}{' '}
@@ -227,13 +227,20 @@ export function RunCard({
         </p>
       )}
       <div>
-        <progress
-          className="h-2 w-full accent-indigo-600"
-          max={Math.max(all, 1)}
-          value={all === 0 ? 1 : done}
+        <div
+          role="progressbar"
           aria-label="Tasks dealt with"
-        />
-        <p className="text-sm text-slate-600">
+          aria-valuemin={0}
+          aria-valuemax={all}
+          aria-valuenow={done}
+          className="h-2 overflow-hidden rounded-full bg-slate-200"
+        >
+          <div
+            className="h-full bg-indigo-600"
+            style={{ width: `${all === 0 ? 100 : (done / all) * 100}%` }}
+          />
+        </div>
+        <p className="mt-1 text-sm text-slate-600">
           {n(done)} of {tasks(all)}
         </p>
       </div>

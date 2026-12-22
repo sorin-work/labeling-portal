@@ -133,6 +133,15 @@ describe('entities', () => {
     });
   });
 
+  it('stays quick and gives up on a reply that names a letter everywhere', () => {
+    const long = 'a b '.repeat(25_000);
+    expect(placeQuotes(long, [q('b ', 'a')])).toMatchObject({ ok: false });
+    expect(placeQuotes('a', Array(5000).fill(q('', 'a')))).toEqual({
+      ok: false,
+      reason: 'It names too many passages',
+    });
+  });
+
   it('refuses overlapping entities and takes an empty list as "none"', () => {
     const overlapping = { entities: [q('and ', 'Annabel stayed'), q('Annabel ', 'stayed')] };
     expect(readSuggestion(ner, { text: source }, overlapping).ok).toBe(false);

@@ -42,6 +42,9 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `LlmCheck`             | A project's language model check: switch, rules, model, share, limit |
 | `LlmCheckResult`       | What came of checking one version of one answer                      |
 | `LlmTrial`             | The last "Try it" of a project; its results hang on it               |
+| `LlmSuggester`         | A project's settings for a language model's suggestions              |
+| `LlmSuggestionRun`     | One run over a batch: state, model, limit, tokens                    |
+| `LlmSuggestionResult`  | How one task ended in one run, which also keeps it from coming twice |
 | `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
 
 ## Task lifecycle
@@ -737,7 +740,7 @@ draws them.
 ## Suggested answers
 
 A task can carry a suggested answer (`Task.suggestion`, with
-`suggestionSource`: `file` or the name of a rule), so annotators correct
+`suggestionSource`: `file`, the name of a rule, or `llm`), so annotators correct
 instead of starting from nothing.
 
 - **Where they come from.** A `_prediction` column in the import file (any
@@ -751,8 +754,9 @@ instead of starting from nothing.
   deduplicated and indexed by their first character, the longest term where
   several start at the same place, never two that overlap, compared on the
   text itself so offsets stay right where lower case changes a character's
-  length. There is no hosted model and no regular expression written by a
-  manager. The lists are capped (`MAX_TERMS`, `MAX_TERM_LENGTH`), only the
+  length. No rule calls a service (a language model is
+  [apart from them](#suggestions-from-a-language-model)), and there is no
+  regular expression written by a manager. The lists are capped (`MAX_TERMS`, `MAX_TERM_LENGTH`), only the
   first `MAX_SCAN` characters of a text are read, and one task stops after
   `MAX_SPANS` matches or a fixed number of comparisons, so one task costs a
   bounded amount of work and the run's time limit holds.
@@ -790,9 +794,92 @@ instead of starting from nothing.
   alone, like any other task's; a task without one would stand out as gold.
   A `_prediction` on a `_gold` row is refused at import, since a prediction
   written next to the answer could be the answer, and a gold copy keeps
-  only a rule's suggestion of the task it was copied from. A project that
+  only a rule's suggestion of the task it was copied from, or a language
+  model's when it goes among tasks that have those. A project that
   uses only file predictions therefore has gold tasks without suggestions,
   and the quality page says that they can be told apart.
+
+## Suggestions from a language model
+
+A manager lets a language model suggest answers for a batch.
+`domain/llm-suggest.ts` has what is asked for each kind, how a reply becomes an
+answer, the estimate and the words; `domain/llm-prices.ts` the prices;
+`models/llm-suggest.server.ts` the run and the queries. The call, the untrusted
+data and the errors are those of the
+[language model check](#language-model-checks). What comes out is a suggestion
+like any other, and everything in "Suggested answers" holds for it.
+
+- **Not one of the rules.** A rule is a function that answers at once and for
+  nothing, and it runs by itself after an import. A model costs money, so it
+  runs when somebody has seen the estimate and said yes.
+- **The kinds** are in one `switch` in `suggesterFor`, without a default: a new
+  kind does not compile until it is decided. Each gives its setup in words, a
+  JSON schema for the reply and `read`, which makes the kind's answer of it.
+  Then `validateAnswer` decides, as for an annotator. A model cannot count
+  characters, so for entities it copies the passage and what stands before it,
+  and `placeQuotes` finds the offsets in the text. Where that leaves a doubt
+  the whole reply is given up. Image kinds, and forms that show a picture, are
+  refused: the picture is not sent, and a guess is no suggestion.
+- **The reply's schema** has closed objects, everything required and no
+  unions, which all models on offer take. "Not answered" is an empty text or
+  list and "cannot tell" has a value of its own, so the model is never forced
+  into a made-up answer.
+- **A run is a row and a chain of jobs.** A job (`llm-suggest`, `beside`) works
+  for 15 seconds with four requests at a time and then adds the next one in
+  the transaction that ends its part. So other jobs get their turn and a
+  restart loses no more than the requests under way. `slice` numbers the
+  jobs: one that is delivered twice finds another number and does nothing.
+  `working` says that a job is still finishing, so a run that is stopped and
+  goes on at once does not get a second chain.
+- **No task twice.** A task that ended has a row in `LlmSuggestionResult`,
+  written with the suggestion, and the next look leaves it out. The one
+  exception: a process that dies during a request asks about that task again,
+  since nobody knows what came of it. It is counted and paid twice, and stored
+  once.
+- **Only tasks nobody was handed.** `OPEN_FOR_IT` is the condition, read when a
+  task is chosen and again under its row lock when the reply is stored. A task
+  handed out during the request ends as `DROPPED`. A file's prediction is never
+  touched, and a rule's neither.
+- **The batch is paused while a run goes.** Otherwise tasks would be handed out
+  before their turn, gold tasks among them, and those can never get a
+  suggestion afterwards. The run lifts the pause it made (`pausedAt` is the
+  same moment) when it is done, and leaves somebody else's. After a stop the
+  batch stays paused until the run ends or somebody resumes it.
+- **Limits.** Before each request the run reads its state, the switch, the
+  pause and its token limit. What is under way counts with its estimate, so
+  the four lanes cannot pass the limit together; only a reply longer than
+  expected can end above it. The daily limit is the same upsert as for checks
+  with a column of its own, so a large run does not use up the checks of that
+  day. Ten tasks in a row without a usable answer (`MAX_FRUITLESS`) stop the
+  run: something is wrong with the setup, and it would only cost.
+- **Errors.** `afterError` sorts them: the task's own (declined, cut off, too
+  long) are written down and the run goes on; a missing or refused key, the
+  bill or a rejected request stop it; a busy or unreachable service makes it
+  wait, 30 seconds after some progress and with the job's growing wait
+  otherwise, until the fifth attempt in a row fails.
+- **The estimate** comes from the bytes of the tasks and the prompt, a third of
+  a token each, which is on the high side, and from the average reply of the
+  project's earlier runs with that model or an assumed one. The service can
+  count tokens exactly, but only when it is sent the tasks, before anybody
+  agreed to that. The start carries the number of tasks the manager saw and is
+  refused when more are waiting by then.
+- **The share without a suggestion** is an HMAC of the task's id with the
+  project's queue secret, so it is the same in every run and a larger share
+  only adds tasks. `Task.suggestionHeldOut` is true for those, false for tasks
+  the model was asked about, null for all others. No page or answer an
+  annotator or a reviewer gets on a task mentions it. The comparison is in
+  [quality](quality.md#with-and-without-a-models-suggestion).
+- **Gold.** A gold task is asked about, drawn and stored like any other, and a
+  wrong suggestion for it is kept: taking it back would say which tasks are
+  gold, and whether people fall for it is what gold is there to show. A task
+  without a suggestion says nothing, because the draw and unusable replies
+  leave some of every sort without one. What would tell is gold that no run
+  reached. So a run does not start in a batch where gold was handed out
+  without a suggestion already, a gold copy takes over what its original had
+  and is refused when the original was never asked, and the batch page counts
+  gold that came in some other way.
+- **Not here**: the Message Batches API, which costs half and answers within a
+  day; prompt caching; a notification at the end of a run.
 
 ## Checks before a submission
 
@@ -845,8 +932,8 @@ from an answer to what is wrong with it. A new rule needs nothing else.
 it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
-`JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`, and
-`forecast`, which runs once a day.
+`JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
+`llm-suggest`, and `forecast`, which runs once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -867,11 +954,11 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
 - **Beside.** Jobs of one take run one after the other. A kind marked
-  `beside` (`llm-check`) spends its time waiting for another service, so its
+  `beside` (`llm-check`, `llm-suggest`) spends its time waiting for another service, so its
   jobs of one take run at the same time and next to the others. Otherwise ten
   slow calls would hold up an import, and the leases of the last ones would
-  run out before their turn. The loop still waits for the whole take, at most
-  one call's timeout.
+  run out before their turn. The loop still waits for the whole take: at most
+  one call's timeout, and 15 seconds more while a model runs over a batch.
 - **After.** Done sets `doneAt`. A failure stores the first line of the error
   and puts the job back after `retryDelayMs` (30 seconds, doubling, at most
   an hour); after the last attempt it sets `failedAt` and calls the
@@ -911,7 +998,8 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
 - **Not here**: done and failed jobs other than daily ones are never removed
-  (one per import and one per checked submission), and there is no page that
+  (one per import and one per checked submission; a run over a batch removes
+  its own), and there is no page that
   lists jobs.
 
 ## Language model checks
@@ -1178,7 +1266,7 @@ is another one, nothing is done and the new plan is shown to confirm.
   once they are held. No assignment row is locked or written. `deleteBatch`
   locks its batch before it looks for work, so it either sees the tasks that
   were moved in or the move finds the batch gone. Left out are qualification
-  questions, tasks of a batch the suggestion rule is still running over, and
+  questions, tasks of a batch whose suggestions are still being made, and
   gold tasks when the target would have no open task to put them among. The
   plan also says when the target is paused, when tasks leave a paused batch
   and when gold is left behind alone.
@@ -2022,8 +2110,10 @@ schema union:
    and what to mark in the task.
 8. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
    keys it needs.
-9. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
-   (`app/lib/format.ts`), which is keyed by that enum.
+9. `app/domain/llm-suggest.ts`: how a language model answers it, or why it
+   does not (`suggesterFor`).
+10. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
+    (`app/lib/format.ts`), which is keyed by that enum.
 
 TypeScript finds the places above. It does not find these, which compare
 the kind with `===` or ask for one field and have to be checked by hand:

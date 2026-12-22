@@ -151,7 +151,8 @@ way; a prediction the schema refuses fails the line. A gold row (one with
 apart from every answer and shown to annotators as a suggestion (see
 "Suggested answers" in `docs/architecture.md`). A qualification test takes no
 `_prediction`. The JSON Lines export writes each task's `suggestion` (its
-answer and where it came from) and, for each annotation, `from_suggestion`
+answer and where it came from: `file`, the name of the rule, or `llm` for a
+language model) and, for each annotation, `from_suggestion`
 and `suggestion_unchanged`.
 
 ### Gold answers

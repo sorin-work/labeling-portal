@@ -44,8 +44,9 @@ services:
       # The app runs the background jobs itself unless this is false; then
       # start the worker service (profile "worker") to run them.
       JOBS_IN_WEB: ${JOBS_IN_WEB:-true}
-      # Key of the Claude API for the language model check of submissions.
-      # Empty: no project can switch it on and nothing is sent.
+      # Key of the Claude API for the language model check of submissions
+      # and the suggestions for a batch. Empty: neither can be switched on and
+      # nothing is sent.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - app-data:/app/data

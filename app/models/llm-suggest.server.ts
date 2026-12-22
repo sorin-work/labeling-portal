@@ -814,6 +814,17 @@ async function workThrough(
   return { halt, done: false, settled };
 }
 
+/** Removes the finished jobs of a run, of which a large batch leaves hundreds. */
+async function forgetSlices(tx: Prisma.TransactionClient, runId: string): Promise<void> {
+  await tx.job.deleteMany({
+    where: {
+      kind: LLM_SUGGEST_JOB,
+      doneAt: { not: null },
+      payload: { path: ['runId'], equals: runId },
+    },
+  });
+}
+
 /**
  * Ends this job's part of the run: adds the next job, or writes how the run
  * ended. One transaction that holds the job and then the run, so whoever
@@ -834,6 +845,7 @@ async function endSlice(
         tx.llmSuggestionRun.update({ where: { id: run.id }, data });
       if (run.state !== 'RUNNING') {
         await write({ working: false });
+        await forgetSlices(tx, run.id);
         return;
       }
       // stopped by a person and let go on again while this job was finishing
@@ -853,8 +865,10 @@ async function endSlice(
           working: false,
           finishedAt: now,
         });
+        await forgetSlices(tx, run.id);
         return;
       }
+      await forgetSlices(tx, run.id);
       await write({ state: 'DONE', stopReason: null, working: false, finishedAt: now });
       // the pause this run made, and no other
       if (run.pausedAt) {
