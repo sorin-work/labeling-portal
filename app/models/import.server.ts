@@ -3,12 +3,18 @@ import { createHash } from 'node:crypto';
 import type { Batch } from '@prisma/client';
 
 import type { AudienceChoice } from '~/domain/audience';
+import {
+  describeDuplicates,
+  type DuplicateChoice,
+  type DuplicateReport,
+} from '~/domain/duplicates';
 import { readImportFile, type ImportError } from '~/domain/import';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { internalImageHosts } from '~/lib/env.server';
 
 import { createBatch, earlierBatch, type CreateBatchResult } from './batches.server';
+import { followTaskHashes } from './duplicates.server';
 import { wakeJobs } from '~/lib/jobs.server';
 import { projectSchema, requireProject } from './projects.server';
 
@@ -16,7 +22,13 @@ export const SCHEMA_CHANGED =
   'The project’s schema was changed while the file was being read. Nothing was imported. Upload the file again.';
 
 export type ImportFileResult =
-  | { ok: true; batch: Batch; tasks: number; repeated: boolean }
+  | {
+      ok: true;
+      batch: Batch;
+      tasks: number;
+      repeated: boolean;
+      duplicates: DuplicateReport | null;
+    }
   | {
       ok: false;
       status: 400 | 409 | 422;
@@ -26,6 +38,10 @@ export type ImportFileResult =
       more?: number;
       unit?: 'line' | 'item';
       validRows?: number;
+      /** nothing was imported because of rows that are there already */
+      duplicates?: DuplicateReport;
+      /** they were to be left out, and that was every row */
+      nothingLeft?: boolean;
     };
 
 /**
@@ -46,6 +62,8 @@ export async function importFile(
     via?: 'page' | 'api';
     /** who the batch is for; everyone when left out */
     audience?: AudienceChoice;
+    /** what to do with rows that are there already; they are taken in when it is left out */
+    duplicates?: DuplicateChoice;
   },
 ): Promise<ImportFileResult> {
   const project = await requireProject(current, projectId, 'manageProjects');
@@ -88,7 +106,11 @@ export async function importFile(
     idempotencyHash: hash,
     via: input.via ?? 'page',
     audience: input.audience ?? null,
+    duplicates: input.duplicates,
   });
+  // not every task from before can be compared yet: a job goes through them
+  const report = 'duplicates' in created ? created.duplicates : null;
+  if (report && !report.complete) await followTaskHashes(project);
   // the project's rule runs after this request has been answered, as a job
   // that createBatch added with the batch
   if (created.ok && !created.repeated && created.batch.prelabelState === 'PENDING') wakeJobs();
@@ -102,6 +124,18 @@ function settled(result: CreateBatchResult): ImportFileResult {
       ok: false,
       status: 422,
       error: 'This Idempotency-Key was used for another file. Use a new key for a new file.',
+    };
+  }
+  if (result.error === 'duplicates' || result.error === 'nothing_left') {
+    const nothingLeft = result.error === 'nothing_left';
+    return {
+      ok: false,
+      status: 409,
+      error: nothingLeft
+        ? `${describeDuplicates(result.duplicates)} Nothing is left to import.`
+        : `${describeDuplicates(result.duplicates)} Nothing was imported.`,
+      duplicates: result.duplicates,
+      nothingLeft,
     };
   }
   if (result.error === 'audience') return { ok: false, status: 400, error: result.message };

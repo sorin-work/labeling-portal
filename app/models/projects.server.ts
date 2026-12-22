@@ -27,6 +27,7 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { startTaskHashes } from './duplicates.server';
 import { copiedCategories } from './error-categories.server';
 import { firstInstructions, nextInstructions } from './instructions.server';
 import { addCheckSettings, copyCheckSettings } from './llm-check.server';
@@ -508,6 +509,8 @@ export async function updateProject(
       });
     }
     if (instructionsChanged) tellMembers = { orgId: before.orgId, name: project.name };
+    // a schema that shows other fields: what the import compares is made again
+    if (changes.length > 0 || !saved.ok) await startTaskHashes(tx, projectId, input.schema);
     return { ok: true, project, changes, schemaChange };
   });
   // The people who work on the project hear that the instructions changed,
