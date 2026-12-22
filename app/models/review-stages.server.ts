@@ -428,6 +428,7 @@ export type StagePlan = {
   agree: string;
 };
 
+/** Which stages move where, without the numbers: those change while a team works. */
 const planKey = (moves: StageMove[], unstaffed: string | null) =>
   JSON.stringify([moves.map((m) => [m.fromName, m.toName]), unstaffed]);
 

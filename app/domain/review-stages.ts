@@ -198,7 +198,9 @@ export function stageMoves(
   const nameIn = (stages: ReviewStage[] | null, key: string | null) =>
     stages ? stageAt(stages, key).name : PLAIN_REVIEW;
   const moves: StageMove[] = [];
-  for (const { stage, waiting, sentBack } of loads) {
+  // in the order of the stages, whatever order they were counted in
+  const at = (load: StageLoad) => (before ? before.indexOf(stageAt(before, load.stage)) : 0);
+  for (const { stage, waiting, sentBack } of [...loads].sort((a, b) => at(a) - at(b))) {
     const to = stageAfterChange(before, after, stage);
     if (to === stage || waiting + sentBack === 0) continue;
     moves.push({
