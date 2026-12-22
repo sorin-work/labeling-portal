@@ -61,7 +61,9 @@ describe('the hash of what a task shows', () => {
 
   it('stays what it is from one version of the app to the next', () => {
     // change VERSION in content-hash.ts when this changes on purpose
-    expect(hashOf(text, { text: ' The Same  text' })).toMatchInlineSnapshot(`"e404200f:1ea7024c060aea875b997aa7d35b2486"`);
+    expect(hashOf(text, { text: ' The Same  text' })).toMatchInlineSnapshot(
+      `"e404200f:1ea7024c060aea875b997aa7d35b2486"`,
+    );
   });
 
   it('reads a number like its text, and a missing field like an empty one', () => {
