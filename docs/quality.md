@@ -217,6 +217,38 @@ Suggestions are not answers. They never count in consensus, agreement, gold
 scores or pay. But every annotator of a task sees the same suggestion, so
 agreement and the consensus lean towards it, and the page says so.
 
+## Checks before a submission
+
+A manager can set rules under Settings that look at an answer when it is
+handed in, for the first time or after a revision:
+
+| Rule                         | Looks at                                                      | Kinds                |
+| ---------------------------- | ------------------------------------------------------------- | -------------------- |
+| Working time too short       | the working time of the page, at most half the time limit     | all                  |
+| Text too short or too long   | the characters of a text                                      | pairwise             |
+| Words that must not be used  | whole words and phrases from a list, capitals not minded      | pairwise             |
+| Repeated text                | the share of words that came up before within fifty words     | pairwise             |
+| Same text as their last ones | up to 20 of the annotator's own last answers in the project   | pairwise             |
+| A label that needs something | another label, or a text of some length, when a label is used | all but single-label |
+| Too many or too few marks    | the number of entities or boxes, all or of one type           | entities, boxes      |
+
+Each is a **block**, which refuses the work and says why, or a **warning**,
+which the annotator can hand the work in over. The warnings they left standing
+are kept with the submission and shown on the review page. A reviewer's own
+correction and the qualification test are not checked.
+
+The working time is what the browser counted, cut down to the time since the
+claim. It catches answers given without reading. It does not show what someone
+did in that time, and a browser that was tampered with can claim all of the
+time since the claim, so it is no proof of work.
+
+The quality page counts for each check on how many claims it found something
+and how many of those were handed in anyway. A claim counts once for a check,
+however often it was tried. A check that most people ignore is usually set
+too strictly. A check that was removed stays in the table while it has counts.
+
+Gold tasks are checked like any other task, with the same messages.
+
 ## Consensus
 
 When a task has as many accepted answers as the project's overlap, they are

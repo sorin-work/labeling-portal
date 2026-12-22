@@ -615,6 +615,51 @@ instead of starting from nothing.
   uses only file predictions therefore has gold tasks without suggestions,
   and the quality page says that they can be told apart.
 
+## Checks before a submission
+
+`Project.checks` is a list of rule checks: an id, a rule, `warning` or `block`,
+and the rule's settings. A rule is one entry of `CHECK_RULES` in
+`app/domain/checks.ts`: a name, the kinds it works for, the zod schema of its
+settings, the fields the settings page shows for them, and a pure function
+from an answer to what is wrong with it. A new rule needs nothing else.
+
+- **Texts and choices.** Rules do not know the answer of a kind. They ask
+  `answerParts` (`app/domain/answer-parts.ts`) for what was chosen and what
+  was written. A new labeling kind gets a case there, and its name in
+  `ALL_KINDS` (and `TEXT_KINDS`, if annotators write something) in
+  `checks.ts`.
+- **Bounded.** Lists of words and numbers, never a manager's regular
+  expression. At most 20 checks, 300 words over all of them, 20 earlier
+  answers, and the first 10,000 characters of a text.
+- **The server decides**, in `submitAssignment` and `resubmitAssignment`,
+  through `checkBeforeStoring` (`app/models/checks.server.ts`). It runs in
+  their transaction once the work clock and the task row are locked and the
+  work is known to be still open, before anything is credited or scored. A
+  refusal writes `CheckFiring` rows for the quality page and nothing else:
+  the claim, its draft and its time stay. Those rows take a key-share lock on
+  the assignment, after the task row, so the lock order holds.
+- **The page asks first.** `SubmissionChecks` runs the same code when the form
+  is submitted and shows what it finds at once. The form is posted all the
+  same, because the server knows the last answers, decides and counts; its
+  answer replaces the page's.
+- **"Hand in anyway"** posts the keys of the warnings on the page. A key names
+  the check, its setting and what was found (which words, which text), not the
+  wording, so a working time that went on is the same warning. If the server
+  finds a warning whose key was not posted it stores nothing and shows the
+  whole list again. A block has no way past it.
+- **Working time.** The rule reads the time the page counted (or the draft
+  saved, if that is more), cut to the time since the claim. It does not read
+  the credited time, which leaves out minutes already credited to other work.
+  For a revision it adds what the assignment was credited before. It never
+  asks for more than half the time limit, so a claim cannot run out first.
+- **The last answers** are read with one query from the index on
+  `(projectId, userId, submittedAt)`, only when a check asks for them, and
+  without the assignment itself. The work clock puts one person's submissions
+  in line, so two at once are compared one after the other.
+- **Gold.** Nothing in the checks is told whether a task is gold.
+- **After a schema edit** a check that names a label the schema lost does not
+  run, and the settings page says so.
+
 ## Background jobs
 
 `Job` rows hold work that runs off the request: a kind, a JSON payload, when

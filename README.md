@@ -41,6 +41,12 @@ or fix the work.
   rule (keyword or phrase lists) that runs after the import, suggests an
   answer. Annotators see it as a suggestion and take it or not; it never
   counts as an answer
+- **Checks before a submission**: simple rules a manager sets without writing
+  JSON (working time, length of a text, words that must not be used, repeated
+  text, the same text as last time, a label that needs something else, the
+  number of entities or boxes). Each blocks the submission or warns; work
+  handed in over a warning shows it to the reviewer, and the quality page
+  counts how often each check fired and was ignored
 - **Drafts**: the answer in progress and its working time are saved to the
   server while an annotator works, so a reload or a closed tab loses nothing.
   For two minutes after "Submit and next" the annotator can take the last
