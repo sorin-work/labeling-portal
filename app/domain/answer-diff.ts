@@ -201,16 +201,19 @@ export function markText(
   text: string,
   entries: readonly DiffEntry[],
 ): Array<{ text: string; start: number; marks: TextMark[] }> {
-  const ranges = entries.flatMap(({ spans }, i) => {
+  type Marked = { start: number; end: number; number: number; side: TextMark['side'] };
+  const ranges = entries.flatMap(({ spans }, i): Marked[] => {
     if (!spans) return [];
     const { before, after } = spans;
     const number = i + 1;
     if (before && after && before.start === after.start && before.end === after.end) {
-      return [{ start: after.start, end: after.end, number, side: 'both' as const }];
+      return [{ start: after.start, end: after.end, number, side: 'both' }];
     }
     return [
-      ...(before ? [{ ...before, number, side: 'before' as const }] : []),
-      ...(after ? [{ ...after, number, side: 'after' as const }] : []),
+      ...(before
+        ? [{ start: before.start, end: before.end, number, side: 'before' as const }]
+        : []),
+      ...(after ? [{ start: after.start, end: after.end, number, side: 'after' as const }] : []),
     ];
   });
   const inside = (at: number) => at > 0 && at < text.length;

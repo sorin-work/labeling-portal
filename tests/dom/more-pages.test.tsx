@@ -1,6 +1,8 @@
 import { act, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { diffAnswers } from '~/domain/answer-diff';
+import type { StripItem } from '~/models/review-view.server';
 import MyWorkRevise, { type loader as reviseLoader } from '~/routes/my-work-revise';
 import Earnings, { type loader as earningsLoader } from '~/routes/earnings';
 import Payouts, { type loader as payoutsLoader } from '~/routes/payouts';
@@ -34,6 +36,26 @@ const answers = {
   },
 } as const;
 
+/** The version of each answer that was sent back. */
+const earlier = {
+  text_classification: { labels: ['negative'] },
+  image_classification: { labels: ['person'] },
+  ner: { spans: [{ start: 0, end: 3, label: 'PLACE' }] },
+  pairwise: { ...answers.pairwise, preference: 'tie', rationale: 'A names a prime.' },
+  bbox: { ...answers.bbox, boxes: [{ x: 15, y: 20, w: 30, h: 40, label: 'person' }] },
+} as const;
+
+const stripItem = (id: string, more: Partial<StripItem>): StripItem => ({
+  id,
+  label: `row-${id}`,
+  annotator: 'Ann Annotator',
+  submittedAt: at,
+  revised: false,
+  heldBy: null,
+  mine: false,
+  ...more,
+});
+
 const at = new Date('2026-11-20T10:00:00Z');
 
 function review(kind: Kind): Data<typeof reviewLoader> {
@@ -47,13 +69,55 @@ function review(kind: Kind): Data<typeof reviewLoader> {
     assignment: {
       id: 'a1',
       annotator: 'Ann Annotator',
+      annotatorId: 'u1',
       submittedAt: at,
       activeSeconds: 95,
       reviewStatus: 'PENDING',
       answer: answers[kind] as never,
       suggestionUse: 'unchanged',
     },
-    task: { id: 't1', externalId: 'row-7', data: KINDS[kind].data },
+    task: { id: 't1', externalId: 'row-7', position: 7, batch: 'Batch 1', data: KINDS[kind].data },
+    instructionsHtml: '<p>Label each example.</p>',
+    filter: {},
+    compare: {
+      options: [
+        { value: 'round:r1', kind: 'round', label: 'Version sent back on 20 Nov' },
+        { value: 'answer:a2', kind: 'answer', label: 'Answer by Bob' },
+      ],
+      open: {
+        value: 'round:r1',
+        kind: 'round',
+        label: 'Version sent back on 20 Nov',
+        note: null,
+        headline: '1 difference',
+        diff: diffAnswers(
+          KINDS[kind].schema,
+          KINDS[kind].data,
+          earlier[kind] as never,
+          answers[kind] as never,
+        ),
+      },
+    },
+    record: { decided: 5, approved: 3, sentBack: 1, fixed: 1, avgScore: 4.2, usualSeconds: 70 },
+    queue: {
+      total: 14,
+      items: [
+        stripItem('a1', { mine: true }),
+        stripItem('a3', { revised: true }),
+        stripItem('a4', { heldBy: 'Rob' }),
+      ],
+      facets: {
+        annotators: [
+          { value: 'u1', label: 'Ann Annotator', count: 9 },
+          { value: 'u2', label: 'Bob', count: 5 },
+        ],
+        batches: [{ value: 'b1', label: 'Batch 1', count: 14 }],
+        samples: [
+          { value: 'FLAGGED', label: 'Annotator flagged for gold accuracy', count: 4 },
+          { value: 'DRAWN', label: 'Picked by the sample', count: 10 },
+        ],
+      },
+    },
     history: [
       {
         id: 'r1',
@@ -64,6 +128,8 @@ function review(kind: Kind): Data<typeof reviewLoader> {
         createdAt: at,
         overturned: false,
         spotCheck: false,
+        compare: 'round:r1',
+        versionLost: false,
       },
     ],
   };
