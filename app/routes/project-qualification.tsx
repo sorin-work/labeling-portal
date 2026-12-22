@@ -192,8 +192,10 @@ export default function Qualification({ loaderData, actionData }: Route.Componen
           </EmptyState>
         ) : (
           <>
-            {keysUnclaimed && (
-              <p className="text-sm text-slate-500">
+            {/* It keeps its room once a question has the keys. That happens while the
+                pointer is still down, and a question that moved up then would lose the click. */}
+            {tasks.length > 1 && (
+              <p className={cx('text-sm text-slate-500', !keysUnclaimed && 'invisible')}>
                 Click a question to use the keyboard shortcuts on it.
               </p>
             )}
