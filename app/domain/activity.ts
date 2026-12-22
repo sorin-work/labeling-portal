@@ -81,6 +81,9 @@ export const ACTIVITY_ACTIONS = {
   'auth.signed_in': 'Signed in',
   'auth.locked': 'Sign-in locked',
   'auth.two_step_locked': 'Second step locked',
+  'dataset.created': 'Version of the dataset made',
+  'dataset.renamed': 'Version of the dataset renamed',
+  'dataset.deleted': 'Version of the dataset deleted',
   'export.labels': 'Labels downloaded',
   'export.quality': 'Quality table downloaded',
   'export.payouts': 'Pay report downloaded',
@@ -489,8 +492,16 @@ export function describeActivity(action: string, detail: unknown): string {
       return 'was locked out of the second sign-in step after too many wrong codes';
     case 'auth.locked':
       return 'was locked out of signing in after too many failed attempts';
+    case 'dataset.created':
+      return `made version ${String(d.number)} of the dataset, “${String(d.name)}”, from ${plural(d.tasks, 'finished task')}${d.filter ? ` (${String(d.filter)})` : ''}`;
+    case 'dataset.renamed':
+      return d.from === d.name
+        ? `changed the note of version ${String(d.number)} of the dataset, “${String(d.name)}”`
+        : `renamed version ${String(d.number)} of the dataset from “${String(d.from)}” to “${String(d.name)}”`;
+    case 'dataset.deleted':
+      return `deleted version ${String(d.number)} of the dataset, “${String(d.name)}”, with ${plural(d.tasks, 'task')}`;
     case 'export.labels':
-      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
+      return `downloaded the labels${project}${typeof d.version === 'number' ? ` of version ${d.version} of the dataset` : ''}${typeof d.part === 'string' ? ` (${d.part})` : ''} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
     case 'export.template':

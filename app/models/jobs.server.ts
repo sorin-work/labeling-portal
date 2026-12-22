@@ -8,6 +8,12 @@ import {
   automationTimeJob,
 } from './automations.server';
 import { AUTOMATION_JOB } from './automation-events.server';
+import {
+  DATASET_JOB,
+  DATASET_SWEEP_JOB,
+  datasetSweepJob,
+  datasetVersionJob,
+} from './dataset-versions.server';
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
@@ -25,6 +31,8 @@ export const JOB_HANDLERS: JobHandlers = {
   [AUTOMATION_TIME_JOB]: automationTimeJob,
   [WEBHOOK_JOB]: webhookJob,
   [WEBHOOK_CLEANUP_JOB]: webhookCleanupJob,
+  [DATASET_JOB]: datasetVersionJob,
+  [DATASET_SWEEP_JOB]: datasetSweepJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */
