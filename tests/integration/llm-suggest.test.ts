@@ -578,7 +578,8 @@ describe('the share without a suggestion', () => {
       ),
     );
     expect(page).toContain('review text 1');
-    for (const word of ['llm', 'eldOut', 'holdout', 'suggestionSource']) {
+    // with its quote: the letters alone also turn up in a random id
+    for (const word of ['"llm', 'eldOut', 'holdout', 'suggestionSource']) {
       expect(page).not.toContain(word);
     }
   });

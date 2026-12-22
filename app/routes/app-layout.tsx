@@ -35,7 +35,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
     { to: '/', label: 'Dashboard', show: role !== 'CLIENT' },
     { to: '/projects', label: 'Projects', show: role !== 'CLIENT' },
     { to: '/my-work', label: 'My work', show: can(role, 'annotate') },
-    { to: '/earnings', label: 'Earnings', show: can(role, 'annotate') },
+    { to: '/earnings', label: 'Earnings', show: can(role, 'viewEarnings') },
     { to: '/payouts', label: 'Payouts', show: can(role, 'viewPayouts') },
     { to: '/people', label: 'People', show: can(role, 'manageUsers') },
     { to: '/teams', label: 'Teams', show: can(role, 'manageTeams') },

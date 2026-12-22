@@ -118,6 +118,27 @@ enum PayMode {
   HOURLY
 }
 
+/// What a line of a closed run pays for.
+enum PayRunLineKind {
+  WORK
+  REVIEW
+}
+
+/// LINE: an amount an admin added or took off. CARRY: what was below zero when a
+/// run was closed, made by the close
+enum PayLineKind {
+  LINE
+  CARRY
+}
+
+/// WAITING: over the organisation's amount, needs a second admin. Only COUNTS is money
+enum PayLineState {
+  WAITING
+  COUNTS
+  DECLINED
+  WITHDRAWN
+}
+
 /// What a failed rule of a language model check does with the work.
 enum LlmFailAction {
   /// reviewers see the verdicts, nothing else happens
@@ -193,6 +214,8 @@ model Organization {
   twoStepRequired Boolean            @default(false)
   /// the hour of the day, UTC, at which the daily mail of notices goes out
   mailHour        Int                @default(6)
+  /// a pay line of more than this many cents, either way, needs a second admin; empty: none does
+  payLineLimitCents Int?             @default(10000)
   createdAt       DateTime           @default(now())
   memberships     Membership[]
   projects        Project[]
@@ -201,6 +224,7 @@ model Organization {
   apiTokens       ApiToken[]
   notifications   Notification[]
   payRuns         PayRun[]
+  payLines        PayLine[]
   templates       ProjectTemplate[]
   teams           Team[]
   mailNotices     MailNotice[]
@@ -268,6 +292,7 @@ model User {
   clientVerdicts        ClientVerdict[]
   clientMarks           ClientReturn[]         @relation("ClientReturnMarkedBy")
   clientReturnsSettled  ClientReturn[]         @relation("ClientReturnResolvedBy")
+  reviewPay             ReviewPay[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -356,6 +381,8 @@ model Project {
   payMode                  PayMode                @default(PER_TASK)
   /// cents per accepted task, or per hour of active time
   rateCents                Int                    @default(0)
+  /// cents a reviewer gets for each decision; empty: reviews are not paid
+  reviewRateCents          Int?
   /// the last day (UTC, included) the work should be done by; empty is no due date
   dueDate                  DateTime?              @db.Date
   /// what the project may cost in all, in cents; empty is no budget
@@ -408,6 +435,7 @@ model Project {
   clientAliases            ClientAlias[]
   clientVerdicts           ClientVerdict[]
   clientReturns            ClientReturn[]
+  reviewPay                ReviewPay[]
 
   @@index([orgId])
 }
@@ -427,6 +455,8 @@ model ProjectTemplate {
   /// their own: a template file is written from `setup` and never holds them
   payMode     PayMode?
   rateCents   Int?
+  /// empty: reviews were not paid
+  reviewRateCents Int?
   createdById String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -824,6 +854,7 @@ model Review {
   stage           String?
   stageName       String?
   dispute         Dispute?
+  pay             ReviewPay?
   assignment      Assignment     @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   reviewer        User           @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
 
@@ -1169,15 +1200,22 @@ model PayRun {
   org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   lines        PayRunLine[]
   assignments  Assignment[]
+  reviewPay    ReviewPay[]
+  payLines     PayLine[]    @relation("PaidLines")
+  carriedOut   PayLine[]    @relation("CarriedFrom")
 
   @@index([orgId, periodStart])
 }
 
 /// One block of a closed run: a person, a project, a pay mode and a rate, as
-/// the report showed it. Names are copied so the file never changes.
+/// the report showed it. Names are copied so the file never changes. Bonuses,
+/// corrections and what was carried over are not copied: a `PayLine` never
+/// changes either, and says which run it is in.
 model PayRunLine {
   id          String  @id @default(cuid())
   payRunId    String
+  /// for REVIEW, `tasks` is the number of decisions and `rateCents` is per decision
+  kind        PayRunLineKind @default(WORK)
   userId      String
   name        String
   email       String
@@ -1190,6 +1228,82 @@ model PayRunLine {
   amountCents Int
   payRun      PayRun  @relation(fields: [payRunId], references: [id], onDelete: Cascade)
 
+  @@index([payRunId])
+}
+
+/// What one review decision pays its reviewer, written with the decision in a
+/// project that pays for reviews. The rate is the project's at that moment. It
+/// stays when a dispute overturns the decision. A table of its own, so that no
+/// page that loads a review can show what the reviewer earned.
+model ReviewPay {
+  id        String   @id @default(cuid())
+  reviewId  String   @unique
+  projectId String
+  /// the reviewer
+  userId    String
+  rateCents Int
+  /// the moment of the decision, which puts it into a pay period
+  payableAt DateTime
+  /// the pay run that paid it; once set, nothing here changes
+  payRunId  String?
+  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payRun    PayRun?  @relation(fields: [payRunId], references: [id], onDelete: NoAction)
+
+  @@index([projectId, payableAt])
+  @@index([userId, payableAt])
+  @@index([payRunId])
+}
+
+/// An amount added to or taken off somebody's pay, apart from their work: a
+/// bonus, a correction of a closed run, or what a run carried over. Made once
+/// and never changed (a trigger refuses it); another line puts it right. The
+/// ids of people and the project are kept without a foreign key, with the names
+/// of that day, so that money never goes away with an account.
+model PayLine {
+  id               String       @id @default(cuid())
+  orgId            String
+  kind             PayLineKind  @default(LINE)
+  /// whose pay it is
+  userId           String
+  userName         String
+  userEmail        String
+  /// below zero takes off
+  amountCents      Int
+  reason           String
+  projectId        String?
+  projectName      String?
+  /// the day it is meant for, which the maker chose
+  day              DateTime     @db.Date
+  /// from the form that made it: the same form posted again finds this line
+  requestKey       String
+  madeById         String
+  madeByName       String
+  createdAt        DateTime     @default(now())
+  /// it was over the organisation's amount when it was made
+  needsSecond      Boolean      @default(false)
+  state            PayLineState
+  /// the second admin who approved or declined it, or the maker who withdrew it
+  decidedById      String?
+  decidedByName    String?
+  decidedAt        DateTime?
+  /// the moment it counts from, which puts it into a pay period; empty unless it counts
+  payableAt        DateTime?
+  /// the pay run it is in
+  payRunId         String?
+  /// for CARRY, the run that came out below zero
+  carriedFromRunId String?
+  org              Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  payRun           PayRun?      @relation("PaidLines", fields: [payRunId], references: [id], onDelete: Cascade)
+  carriedFrom      PayRun?      @relation("CarriedFrom", fields: [carriedFromRunId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, requestKey])
+  @@unique([carriedFromRunId, userId])
+  @@index([orgId, createdAt])
+  @@index([orgId, payableAt])
+  @@index([userId, payableAt])
+  @@index([projectId])
   @@index([payRunId])
 }
 

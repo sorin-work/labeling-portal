@@ -191,6 +191,12 @@ or fix the work.
 - **Pay runs**: an admin closes a period that is over as paid. The report is
   copied into a run whose CSV never changes, the work in it is marked so it
   is never paid twice, and the earnings page shows what was paid
+- **Bonuses and corrections**: an admin adds to somebody's pay or takes off,
+  with a reason the person reads. A line is never changed, only put right by
+  another one; nobody makes one for themselves; over an amount you set it
+  needs a second admin. A total below zero carries over into the next period
+- **Pay for reviews**: a project can pay reviewers for each decision, at the
+  rate of that moment. Off unless you set it
 - **Earnings** page where everyone sees their own money: what is payable for
   a period and what is still waiting for review or was sent back
 - **Export** of finished labels as JSON Lines or CSV (both can be imported

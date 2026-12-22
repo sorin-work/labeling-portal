@@ -57,9 +57,13 @@ const page: Data = {
   pace: { people: 1, shown: [{ userId: 'u1', name: 'Ann', submitted: 57, medianSeconds: 61 }] },
   money: {
     soFarCents: 123_456,
+    workCents: 122_000,
+    reviewCents: 2_456,
+    lineCents: -1_000,
     waitingCents: 300,
     sentBackCents: 200,
     toFinish: { kind: 'range', lowCents: 10_500, highCents: 20_500 },
+    reviewsToFinish: { lowCents: 0, highCents: 0 },
     budgetCents: 140_000,
     budget: 'within',
   },
@@ -90,7 +94,11 @@ describe('the progress page', () => {
     expect(rows[26].textContent).toContain('(not running)');
 
     const cost = screen.getByRole('table', { name: /^Cost so far/ });
-    expect(cost.textContent).toContain('$1,234.56');
+    // the total stands above the table, its three parts in it
+    expect(screen.getByText('$1,234.56')).toBeTruthy();
+    expect(cost.textContent).toContain('$1,220.00');
+    expect(cost.textContent).toContain('pay for reviews$24.56');
+    expect(cost.textContent).toContain('bonuses and corrections for this project-$10.00');
     expect(cost.textContent).toContain('$5.00');
     expect(cost.textContent).toContain('about $100 to $200');
     expect(cost.textContent).toContain('Inside the budget');
@@ -143,9 +151,13 @@ describe('the progress page', () => {
       },
       money: {
         soFarCents: 0,
+        workCents: 0,
+        reviewCents: 0,
+        lineCents: 0,
         waitingCents: 0,
         sentBackCents: 0,
         toFinish: { kind: 'none', reason: 'Too little was handed in.' },
+        reviewsToFinish: null,
         budgetCents: null,
         budget: null,
       },

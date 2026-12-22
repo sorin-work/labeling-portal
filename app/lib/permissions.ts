@@ -12,6 +12,8 @@ export type Capability =
    */
   | 'manageTeams'
   | 'viewPayouts'
+  /** their own pay at /earnings: whoever can be paid, so not somebody who only looks on */
+  | 'viewEarnings'
   | 'viewQuality'
   | 'exportLabels'
   | 'review'
@@ -31,6 +33,7 @@ const CAPABILITIES: Record<Role, readonly Capability[]> = {
     'manageProjects',
     'manageTeams',
     'viewPayouts',
+    'viewEarnings',
     'viewQuality',
     'exportLabels',
     'review',
@@ -40,12 +43,13 @@ const CAPABILITIES: Record<Role, readonly Capability[]> = {
     'manageProjects',
     'manageTeams',
     'viewPayouts',
+    'viewEarnings',
     'viewQuality',
     'exportLabels',
     'review',
   ],
-  REVIEWER: ['viewQuality', 'review'],
-  ANNOTATOR: ['annotate'],
+  REVIEWER: ['viewEarnings', 'viewQuality', 'review'],
+  ANNOTATOR: ['viewEarnings', 'annotate'],
   // Clients started with nothing, and each capability is added here by hand.
   // None of the others belongs here: they open pages that name people, pay or
   // gold tasks. `requireUser` turns clients away by default as well.

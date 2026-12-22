@@ -622,7 +622,8 @@ describe('notices', () => {
       expect(smtp.mails, kind).toHaveLength(1);
       const [mail] = smtp.mails;
       expect(mail.headers.subject).toBe(MAIL_SUBJECTS.notice);
-      expect(mail.text).toContain('“Sentiment”');
+      // pay is not of one project
+      if (!kind.startsWith('pay.')) expect(mail.text).toContain('“Sentiment”');
       expect(mail.text).toContain(`${BASE}/comments/c1`);
       expect(mail.raw + mail.text).not.toMatch(
         /SECRET|987654|gold|score|0\.123|0\.987|12%|99%|2031|overturned/i,

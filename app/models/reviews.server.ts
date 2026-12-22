@@ -20,6 +20,7 @@ import { lockTaskOfAssignment, prisma, retryOnLockConflict, utc } from '~/lib/db
 import { logActivity } from './activity.server';
 import { submissionSentBack } from './automation-events.server';
 import { notify } from './notifications.server';
+import { payForDecision } from './review-pay.server';
 import {
   lockStages,
   stageAccess,
@@ -517,6 +518,7 @@ export async function recordReview(
         createdAt: step.at ? await decidedAt(tx, assignmentId, now) : now,
       },
     });
+    await payForDecision(tx, review, assignment.projectId, now);
     await refreshTaskStatus(assignment.taskId, tx, now);
     await logDecision(tx, assignment, review, now);
     if (step.status === 'SENT_BACK') await submissionSentBack(tx, assignment, review, now);

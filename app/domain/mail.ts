@@ -204,6 +204,32 @@ export const NOTICE_MAIL: Record<NotificationKind, NoticeMail | null> = {
     for: 'decideOnBatches',
     line: (project) => `There is something new in a question about ${project}.`,
   },
+  // about pay, and never how much or why: that is on the pages only
+  'pay.line': {
+    usual: 'daily',
+    for: 'viewEarnings',
+    line: () => 'There is a new line in your pay.',
+  },
+  'pay.carried': {
+    usual: 'daily',
+    for: 'viewEarnings',
+    line: () => 'Part of your pay was carried over into the next period.',
+  },
+  'pay.line_waiting': {
+    usual: 'now',
+    for: 'manageUsers',
+    line: () => 'A pay line needs a second admin.',
+  },
+  'pay.line_decided': {
+    usual: 'daily',
+    for: 'manageUsers',
+    line: () => 'A pay line you made was decided on.',
+  },
+  'pay.limit': {
+    usual: 'daily',
+    for: 'manageUsers',
+    line: () => 'The amount from which pay lines need a second admin was changed.',
+  },
 };
 
 /** Null for a kind that is never mailed, and for one this version does not know. */

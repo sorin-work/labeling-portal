@@ -444,17 +444,40 @@ function CostCard({
 }) {
   const { soFarCents, toFinish, budgetCents, budget } = money;
   const notAccepted = money.waitingCents + money.sentBackCents;
+  const reviews = money.reviewsToFinish ?? { lowCents: 0, highCents: 0 };
   // the estimate holds what is handed in already; the bar and the table show it apart
   const answers =
     toFinish.kind === 'range'
-      ? { low: toFinish.lowCents - notAccepted, high: toFinish.highCents - notAccepted }
+      ? {
+          low: toFinish.lowCents - notAccepted - reviews.lowCents,
+          high: toFinish.highCents - notAccepted - reviews.highCents,
+        }
       : null;
-  const rows: Array<{ label: ReactNode; color?: string; value: ReactNode }> = [
+  // the parts of the cost so far, and of what is still to come, have one color each
+  const rows: Array<{ label: string; color: string; value: ReactNode }> = [
     {
       label: 'Cost so far: accepted work',
       color: COST_COLORS[0],
-      value: formatCents(soFarCents),
+      value: formatCents(money.workCents),
     },
+    ...(money.reviewCents > 0 || money.reviewsToFinish
+      ? [
+          {
+            label: 'Cost so far: pay for reviews',
+            color: COST_COLORS[0],
+            value: formatCents(money.reviewCents),
+          },
+        ]
+      : []),
+    ...(money.lineCents !== 0
+      ? [
+          {
+            label: 'Cost so far: bonuses and corrections for this project',
+            color: COST_COLORS[0],
+            value: formatCents(money.lineCents),
+          },
+        ]
+      : []),
     {
       label: 'Handed in, not accepted yet',
       color: COST_COLORS[1],
@@ -470,6 +493,18 @@ function CostCard({
             ? 'nothing'
             : formatEstimate(answers.low, answers.high),
     },
+    ...(money.reviewsToFinish && answers !== null
+      ? [
+          {
+            label: 'Reviews still needed (estimate)',
+            color: COST_COLORS[2],
+            value:
+              reviews.highCents === 0
+                ? 'nothing'
+                : formatEstimate(reviews.lowCents, reviews.highCents),
+          },
+        ]
+      : []),
   ];
   return (
     <Card>
@@ -491,11 +526,22 @@ function CostCard({
               ? 'Not enough to go on'
               : toFinish.highCents === 0
                 ? formatCents(soFarCents)
-                : formatEstimate(soFarCents + toFinish.lowCents, soFarCents + toFinish.highCents)}
+                : formatEstimate(
+                    Math.max(0, soFarCents + toFinish.lowCents),
+                    Math.max(0, soFarCents + toFinish.highCents),
+                  )}
           </p>
         </div>
       </div>
-      <CostBar parts={[soFarCents, notAccepted, answers?.high ?? 0]} budgetCents={budgetCents} />
+      <CostBar
+        // corrections can take off more than there was, and a bar has no less than nothing
+        parts={[
+          Math.max(0, soFarCents),
+          notAccepted,
+          answers === null ? 0 : answers.high + reviews.highCents,
+        ]}
+        budgetCents={budgetCents}
+      />
       <table className="mt-2 w-full text-sm">
         <caption className="sr-only">Cost so far, what is left and the budget</caption>
         <thead className="sr-only">
@@ -506,7 +552,7 @@ function CostCard({
         </thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((row) => (
-            <tr key={row.color}>
+            <tr key={row.label}>
               <th scope="row" className="py-2 pr-3 text-left font-normal text-slate-700">
                 <span
                   aria-hidden
@@ -536,8 +582,12 @@ function CostCard({
           ? toFinish.reason
           : `The estimate uses the rate the project has now${
               hourly ? ' and the time an answer took in the last two weeks' : ''
-            }. Its low end pays for the answers still needed, its high end also for extra annotators and gold tasks as often as they came up so far. The bar is drawn to the high end.`}{' '}
-        {settings}
+            }. Its low end pays for the answers still needed, its high end also for extra annotators and gold tasks as often as they came up so far.${
+              money.reviewsToFinish
+                ? ' Reviews are estimated as if reviewers made every decision; those of admins and managers are not paid.'
+                : ''
+            } The bar is drawn to the high end.`}{' '}
+        Bonuses and corrections that name no project are in no project&apos;s cost. {settings}
       </p>
     </Card>
   );

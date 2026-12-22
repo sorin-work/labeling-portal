@@ -85,6 +85,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       qualificationPassPercent: project.qualificationPassPercent,
       payMode: project.payMode,
       rate: centsToDecimal(project.rateCents),
+      reviewRate: project.reviewRateCents === null ? '' : centsToDecimal(project.reviewRateCents),
       workLayout: project.workLayout,
       workLayoutLocked: project.workLayoutLocked,
     },

@@ -11,7 +11,11 @@ import type { ProjectFormDefaults } from '../project-form';
 export function formDefaults(template: {
   description: string;
   setup: ProjectSetup;
-  pay: { payMode: 'PER_TASK' | 'HOURLY'; rateCents: number } | null;
+  pay: {
+    payMode: 'PER_TASK' | 'HOURLY';
+    rateCents: number;
+    reviewRateCents?: number | null;
+  } | null;
 }): ProjectFormDefaults {
   const { description, setup, pay } = template;
   return {
@@ -35,6 +39,7 @@ export function formDefaults(template: {
     qualificationPassPercent: setup.qualificationPassPercent,
     payMode: pay?.payMode ?? 'PER_TASK',
     rate: centsToDecimal(pay?.rateCents ?? 0),
+    reviewRate: pay?.reviewRateCents ? centsToDecimal(pay.reviewRateCents) : '',
     workLayout: setup.workLayout,
     workLayoutLocked: setup.workLayoutLocked,
   };

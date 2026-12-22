@@ -39,6 +39,8 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `Batch` / `Task`       | Imported rows. Tasks can be gold (honeypots) or qualification items  |
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
 | `Review`               | A reviewer's decision on a submission, and the stage it was made in  |
+| `ReviewPay`            | What one review decision pays, at the rate it was made at            |
+| `PayLine`              | A bonus or correction, or a minus that a run carried over            |
 | `Dispute`              | An annotator's objection to one review decision, and its outcome     |
 | `CommentThread`        | A question or remark on a task or a submission, open or resolved     |
 | `Comment`              | One message in a thread, plain text                                  |
@@ -1878,12 +1880,18 @@ tenth of a second.
   rows of the pay report for all time, added up per block by the database and
   priced by the same `computePayouts`. An hourly project closed month by month
   can differ from it by a cent per block and month, as each is rounded alone.
+  The pay for its reviews and the pay lines that name the project are added
+  (`projectExtras` in `app/models/pay-report.server.ts`) and shown apart. The
+  budget is compared with all of it.
 - **The cost to finish** (`app/domain/cost-forecast.ts`) is an estimate and
   the page says so. The low end pays for the answers still needed at the
   project's rate of today, plus what is handed in at its frozen rates. The
   high end adds the extra annotators to expect and gold tasks at their share
   of the last four weeks. An hourly project takes the time per answer from
-  the same days as the forecast.
+  the same days as the forecast. Where reviews are paid, the decisions to come
+  are added at today's rate: the low end goes by the shares the settings ask
+  for, the high end by the decisions per accepted answer of the last four
+  weeks when that is more. Pay lines are not forecast.
 - **Who sees what.** Money and the budget need `viewPayouts` and are not even
   loaded for a reviewer, who sees the work, the range and the due date.
 - **Due date and budget** (`Project.dueDate`, `budgetCents`) have a form of
@@ -2184,6 +2192,10 @@ after the settings save has committed and do not hold the project row.
 | An automation that tells someone                | whom it names, never annotators              |
 | A proposal of an automation                     | the admins and managers, not who it is about |
 | An automation that turned itself off            | who made it, or else admins and managers     |
+| A pay line that counts, or a minus carried over | the person whose pay it is                   |
+| A pay line that waits for a second admin        | the admins who may approve it                |
+| A pay line approved or declined                 | the admin who made it                        |
+| A changed amount for the second admin           | the other admins                             |
 | A comment                                       | see "Comments on tasks"                      |
 | A client accepts a batch or sends it back       | the organisation's admins and managers       |
 | A batch is finished, or settled after a return  | the clients of the project                   |
@@ -2191,7 +2203,8 @@ after the settings save has committed and do not hold the project row.
 | A thread opened to clients, or a comment in it  | the clients of the project                   |
 
 A notification holds what its sentence needs (a task number, an outcome,
-two scores, who acted), never an answer, feedback or a reason. A rescore
+two scores, who acted), never an answer, feedback, a reason or an amount of
+pay. A rescore
 says the task was gold, which gold feedback already tells the annotator
 after they hand it in; without feedback no notice is written, or it would
 mark which tasks were gold. A dispute goes to the managers and not to every
@@ -2309,7 +2322,10 @@ turns an entry into the sentence both pages show, and covers every action.
   automations made, changed, switched and removed, what each of them did, and
   what managers decided about their proposals; and clients added and removed,
   what they may download and did download, their decisions, the tasks settled
-  after one, and threads and audits opened to them. An automation has no account:
+  after one, and threads and audits opened to them. Pay lines made and decided on
+  are in it with their amount, and so is a change of the amount from which a
+  second admin is needed; the reason stays with the line, which is kept as long.
+  An automation has no account:
   its entries have no `actorId` and name it in `actorName`.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
@@ -2583,8 +2599,13 @@ was closed, or as not paid yet. A closing is in the audit trail
   the whole organisation. Work a run paid keeps its run, payable date,
   active time, rate, pay mode and status (`Assignment_paid_is_final`); a
   gold rescore or an overturned correction that leaves it accepted is still
-  allowed. A run is never reopened. Mistakes and bonuses would need
-  adjustment lines, which are not built yet.
+  allowed. A run is never reopened. Mistakes and bonuses are pay lines (see
+  "Pay lines"), which are paid with the next run.
+- **It pays reviews and pay lines too.** The close reads and marks the
+  `ReviewPay` and `PayLine` rows of the period in the same way as the work.
+  Reviews become `PayRunLine`s of the kind `REVIEW`; pay lines are in the run
+  as they are, since they never change. `PayRun.totalCents` is what is paid:
+  each person's total, or nothing where it is below zero.
 - **Late credit goes to the next run.** Nothing may become payable inside a
   closed period. When a write gives work a payable date on a day a run
   covers (a resubmission of work taken back keeps the date of its first
@@ -2597,7 +2618,8 @@ was closed, or as not paid yet. A closing is in the audit trail
   transaction advisory lock on `pay-run:<orgId>`) exclusively, then the
   assignment rows of the period in id order with `FOR NO KEY UPDATE` (so the
   foreign-key checks of reviews, disputes, spot checks and rescores on those
-  rows do not wait), and no task row or work clock. Every write that sets a
+  rows do not wait), then the pay for reviews and the pay lines of the period,
+  each in id order, and no task row or work clock. Every write that sets a
   payable date takes the same lock shared, in the trigger above, so a close
   and such a write run one after the other: either the write sees the run
   and moves the date, or the close sees the written date and pays it.
@@ -2611,7 +2633,86 @@ was closed, or as not paid yet. A closing is in the audit trail
   a resubmission, a manager's release); taking work back clears the date,
   which takes no lock; an overturned correction keeps its date. A future
   write that moves the payable date of work that is already payable has to
-  take the pay run lock before its rows.
+  take the pay run lock before its rows. The pay for a review is a new row in
+  the transaction of the decision and takes the lock in the same place.
+
+## Pay lines
+
+A bonus or a correction is a `PayLine`: a person, an amount in whole cents
+with its sign, a reason, a day, and a project if it is about one. Admins make
+them on `/payouts/lines` (`app/models/pay-lines.server.ts`, the rules in
+`app/domain/pay-lines.ts`); project managers read them there. The person sees
+the line with its reason on `/earnings`.
+
+- **Never changed.** A line that is wrong is put right by another one; "Put
+  right" fills in the form with the opposite. Triggers refuse any other
+  `UPDATE`, and every `DELETE` and `TRUNCATE`, except the cascade of deleting
+  the organisation. The one thing written later is the second admin's
+  decision and the run, each once. A line keeps names and ids without foreign
+  keys, so deleting a project or an account takes nothing away from it.
+- **Made once.** The form carries a key that is unique in the organisation.
+  The same form again gets the line it made; the same key with other values is
+  refused with 409.
+- **The sign is a choice.** The amount is typed without one and the form asks
+  whether it adds or takes off, so a forgotten minus is no bonus.
+- **Nobody for themselves.** The maker is never the person the line is for,
+  and the second admin is neither of them. Both are `CHECK`s as well.
+- **A second admin** is needed for a line over
+  `Organization.payLineLimitCents`, either way: $100 to begin with, 0 for
+  every line, empty for none. The line waits and counts for nothing until
+  another admin approves it; its person hears of it only then. Its maker can
+  withdraw it.
+- **An organisation with one admin** makes lines up to the amount alone. Over
+  it nobody could approve, so the line is refused and the page says what to
+  do: make somebody else an admin, or raise the amount. One admin can do
+  either, so this is no lock against an admin who means harm. It makes them
+  leave a trace: both are in the audit trail, and a changed amount is told to
+  the other admins. Several small lines are not added up.
+- **Lines and a close at the same moment.** A line can be dated up to 92 days
+  back. Making and approving one takes the pay run lock shared, and a trigger
+  moves a day inside a closed run to the moment of the write. So the close
+  sees the line and pays it, or the line sees the run and counts from now.
+- **Below zero.** Nobody's total is taken off what others get, and nobody is
+  asked to pay. A close whose total for a person is below zero pays them
+  nothing and makes a line of the kind `CARRY` over the rest, dated the first
+  moment after the run (or now, when that day is closed too). The closed
+  period shows it as carried over and comes to nothing, the next one starts
+  with it, and the earnings page explains it. It goes on until later pay
+  covers it. For somebody who left, an admin can write it off with a line that
+  adds as much.
+- **Gaps.** A line or a carried amount in days that no run covers would be
+  missed when periods are closed with a gap. `/payouts` says so when there is
+  one before the period it shows.
+- **Projects.** A line that names a project is in the cost of it on the
+  Progress page and counts against its budget. One that names none is in no
+  project's cost, and that page says so.
+- **The CSV** has the columns it always had while there is only work, so the
+  file of an older run stays the same. As soon as a row is something else, all
+  rows get `type`, `day` and `reason` behind the others.
+
+### Pay for reviews
+
+`Project.reviewRateCents` pays reviewers for each decision. It is empty, and
+off, unless a manager sets it. `payForDecision` in
+`app/models/review-pay.server.ts` writes a `ReviewPay` row in the transaction
+of the decision, with the rate of that moment, which never changes after.
+
+- **What is paid**: every decision in the review queue (approved, fixed, sent
+  back, returned to the stage before), in every stage. A decision that a
+  dispute overturns stays paid: the reading was done, and pay that hangs on
+  the outcome would make a reviewer argue for their own.
+- **What is not**: spot checks, quality audits, adjudication and settling
+  disputes. A reviewer picks spot checks and disputes themselves, so a rate
+  would pay for picking many; a manager asks for the others and can add a pay
+  line for them.
+- **Who is not paid**: admins and project managers, since they set the rate.
+- **Not by the hour.** Pay by time needs a time that is measured and the rule
+  that no minute is paid twice (`CreditedInterval`). The review page measures
+  no active time, and a hold is renewed while the page is open, so the only
+  time there is would be how long a tab was open. Until the page measures work
+  as the labeling page does, there is a rate per decision only.
+- **A table of its own**, and not columns on `Review`: what loads a review to
+  show it to an annotator cannot carry its pay along by accident.
 
 ## Changing the schema once work exists
 

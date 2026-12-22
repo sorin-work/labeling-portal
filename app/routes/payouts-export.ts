@@ -1,22 +1,22 @@
-import { toCsv } from '~/domain/csv';
-import { centsToDecimal } from '~/domain/payouts';
+import { payCsv, type PayRow } from '~/domain/pay-csv';
 import { requireRole } from '~/lib/auth.server';
 import { readRange } from '~/lib/dates';
 import { prisma } from '~/lib/db.server';
 import { logActivity } from '~/models/activity.server';
-import { payoutReport } from '~/models/payouts.server';
+import { payReport } from '~/models/pay-report.server';
 
 import type { Route } from './+types/payouts-export';
 
 /**
  * CSV with one row per annotator, project and rate, ready for a payroll
  * import. A project whose rate changed within the range has one row per rate.
+ * Pay for reviews, bonuses and corrections are rows of their own.
  */
 export async function loader({ request }: Route.LoaderArgs) {
   const { membership, user } = await requireRole(request, ['ADMIN', 'PROJECT_MANAGER']);
   const range = readRange(new URL(request.url));
   const projectId = new URL(request.url).searchParams.get('project') || null;
-  const { lines } = await payoutReport(membership.orgId, range, projectId);
+  const { statements } = await payReport(membership.orgId, range, projectId);
   // a project of another organisation is not linked: the report showed none of it
   const project = projectId
     ? await prisma.project.findFirst({
@@ -32,21 +32,15 @@ export async function loader({ request }: Route.LoaderArgs) {
     detail: { from: range.from, to: range.to, ...(project ? { projectName: project.name } : {}) },
   });
 
-  const rows = lines.flatMap((line) =>
-    line.projects.map((p) => [
-      line.name,
-      line.email,
-      p.projectName,
-      p.payMode === 'HOURLY' ? 'hourly' : 'per task',
-      centsToDecimal(p.rateCents),
-      p.tasks,
-      (p.seconds / 3600).toFixed(2),
-      centsToDecimal(p.amountCents),
-    ]),
-  );
-  const csv = toCsv(
-    ['name', 'email', 'project', 'pay_mode', 'rate_usd', 'tasks', 'hours', 'amount_usd'],
-    rows,
+  const csv = payCsv(
+    statements.flatMap((line): PayRow[] => {
+      const { name, email } = line;
+      return [
+        ...line.projects.map((block) => ({ name, email, type: 'work' as const, ...block })),
+        ...line.reviews.map((block) => ({ name, email, type: 'review' as const, ...block })),
+        ...line.entries.map((entry) => ({ ...entry, name, email, type: 'entry' as const })),
+      ];
+    }),
   );
   return new Response(csv, {
     headers: {

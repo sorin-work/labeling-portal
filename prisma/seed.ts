@@ -45,6 +45,7 @@ import {
   streetRows,
 } from './seed-data';
 import { seedModelResults } from './seed-model-results';
+import { seedPay } from './seed-pay';
 import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
 import { seedTeams } from './seed-teams';
@@ -336,6 +337,12 @@ async function main() {
   await seedClients(prisma, org.id, {
     client: users[PEOPLE.findIndex((p) => p.role === 'CLIENT')].id,
     manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  // after the stages: it pays the reviews of that project
+  await seedPay(prisma, org.id, {
+    admin: users[PEOPLE.findIndex((p) => p.role === 'ADMIN')].id,
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
