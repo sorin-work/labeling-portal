@@ -184,9 +184,40 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
         label: 'Go to the feedback box, to send the work back',
         when: 'viewing',
       },
+      {
+        action: 'categories',
+        keys: ['w'],
+        label: 'Go to what was wrong, to pick from the list',
+        when: 'viewing',
+      },
+      {
+        action: 'pickCategory',
+        keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+        label: 'In what was wrong: pick the one with that number, or take it off',
+        when: 'picking',
+      },
+      {
+        action: 'feedback',
+        keys: ['s'],
+        label: 'In what was wrong: go on to the feedback box',
+        when: 'picking',
+      },
+      {
+        action: 'leaveCategories',
+        keys: ['Escape'],
+        label: 'In what was wrong: leave it',
+        when: 'picking',
+      },
       { action: 'fix', keys: ['e'], label: 'Fix it myself', when: 'viewing' },
       { action: 'compare', keys: ['c'], label: 'Go to the comparison', when: 'viewing' },
       { action: 'cancelFix', keys: ['Escape'], label: 'Cancel the fix', when: 'fixing' },
+      // not "w", which a project with many labels has as a label key
+      {
+        action: 'categories',
+        keys: ['s'],
+        label: 'Go to what was wrong, to pick from the list',
+        when: 'fixing',
+      },
       {
         action: 'postComment',
         keys: ['Mod+Enter'],
@@ -705,9 +736,12 @@ export function showKeys(keys: readonly string[]): string {
   return keys.map((key) => KEY_WORDS[key] ?? key).join(' / ');
 }
 
-/** The keys of a page action, for the hint next to its button. */
-export function pageShortcut(page: Page, action: string): string {
-  return showKeys(PAGES[page].keys.find((b) => b.action === action)?.keys ?? []);
+/** The keys of a page action, for the hint next to its button; `mode` when they differ by mode. */
+export function pageShortcut(page: Page, action: string, mode?: string): string {
+  const row = PAGES[page].keys.find(
+    (b) => b.action === action && (mode === undefined || b.when === mode),
+  );
+  return showKeys(row?.keys ?? []);
 }
 
 /** The keys of some interface actions of a project, for the hint next to the controls. */

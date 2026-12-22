@@ -1,4 +1,5 @@
 import { diffAnswers } from '~/domain/answer-diff';
+import { categoriesFor } from '~/domain/error-categories';
 import type { StripItem } from '~/models/review-view.server';
 import type { loader as reviewLoader } from '~/routes/review';
 
@@ -66,6 +67,8 @@ export function review(kind: Kind): Data<typeof reviewLoader> {
     project: { id: 'p1', name: 'Reviews' },
     schema: KINDS[kind].schema,
     ownWork: false,
+    categories: categoriesFor(KINDS[kind].schema.kind).map(({ key, label }) => ({ key, label })),
+    categoryRequired: false,
     spotCheck: false,
     hold: { reviewer: 'Rita Reviewer', mine: true, until: new Date(at.getTime() + 15 * 60_000) },
     sampleNote: null,
@@ -130,6 +133,7 @@ export function review(kind: Kind): Data<typeof reviewLoader> {
         decision: 'SEND_BACK',
         qaScore: 2,
         feedback: 'Missed one.',
+        categories: ['Something was missed'],
         createdAt: at,
         overturned: false,
         spotCheck: false,

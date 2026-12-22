@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma, ReviewDecision } from '@prisma/client';
 import { useEffect, useRef, useState } from 'react';
 import { data, Link, redirect, useLocation, useNavigation } from 'react-router';
 
@@ -29,6 +29,7 @@ import { Alert, Card } from '~/components/ui';
 import { useRestoreFocus } from '~/components/use-dialog-focus';
 import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
 import { readIgnoredWarnings } from '~/domain/checks';
+import { activeCategories, parsePicked, pickedLabels } from '~/domain/error-categories';
 import { decisionsOpen, pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
 import { parseReviewForm } from '~/domain/review-form';
@@ -40,6 +41,7 @@ import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
+import { projectCategories } from '~/models/error-categories.server';
 import { checksOf } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
@@ -109,6 +111,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const checks = await checksOf(project.id, assignment.task, [assignment], current.user.id);
 
   const schema = projectSchema(project);
+  const errorCategories = projectCategories(project);
   const taskData = assignment.task.data as Record<string, unknown>;
   const search = new URL(request.url).searchParams;
   const filter = readReviewFilter(search);
@@ -138,6 +141,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     record,
     queue: { ...strip, facets },
     ownWork: assignment.userId === current.user.id,
+    categories: activeCategories(errorCategories).map(({ key, label }) => ({ key, label })),
+    categoryRequired: project.errorCategoryRequired,
     spotCheck,
     hold: hold && { reviewer: hold.reviewer, mine: hold.mine, until: hold.until },
     llmCheck: checks.get(assignment.id) ?? null,
@@ -174,6 +179,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       decision: r.decision,
       qaScore: r.qaScore,
       feedback: r.feedback,
+      categories: pickedLabels(r.categories, errorCategories),
       createdAt: r.createdAt,
       overturned: r.overturnedAt !== null,
       spotCheck: r.spotCheck,
@@ -196,12 +202,25 @@ export async function action({ request, params }: Route.ActionArgs) {
   // the filters of the queue stay on from one submission to the next
   const filter = readReviewFilter(new URL(request.url).searchParams);
   const here = withFilter(`/review/${assignment.id}`, filter);
+  // what was picked as wrong, checked against the project's list
+  const pickedFor = (decision: ReviewDecision, feedback: string) =>
+    parsePicked(form, {
+      decision,
+      feedback,
+      list: projectCategories(project),
+      required: project.errorCategoryRequired,
+    });
 
   // a spot check records a verdict on accepted work and changes nothing else
   if (intent === 'spot_fine' || intent === 'spot_send_back') {
     const parsed = parseSpotCheckForm(form);
     if (!parsed.ok) return data({ error: parsed.error }, { status: 400 });
-    const checked = await recordSpotCheck(assignment.id, current.user.id, parsed.value);
+    const picked = pickedFor(parsed.value.verdict, parsed.value.feedback);
+    if (!picked.ok) return data({ error: picked.error }, { status: 400 });
+    const checked = await recordSpotCheck(assignment.id, current.user.id, {
+      ...parsed.value,
+      categories: picked.picked,
+    });
     if (!checked.ok) return data({ error: SPOT_REFUSED[checked.error] }, { status: 409 });
     return redirect(here);
   }
@@ -235,6 +254,8 @@ export async function action({ request, params }: Route.ActionArgs) {
   await renewReviewHold(assignment.id, current.user.id);
   const parsed = parseReviewForm(form);
   if (!parsed.ok) return data({ error: parsed.error }, { status: 400 });
+  const picked = pickedFor(parsed.value.decision, parsed.value.feedback);
+  if (!picked.ok) return data({ error: picked.error }, { status: 400 });
 
   let correctedAnswer: Prisma.InputJsonValue | undefined;
   if (parsed.value.decision === 'FIX') {
@@ -251,6 +272,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   const recorded = await recordReview(assignment.id, current.user.id, {
     ...parsed.value,
+    categories: picked.picked,
     correctedAnswer,
   });
   if (!recorded.ok) return data({ error: REFUSED[recorded.error] }, { status: 409 });
@@ -284,6 +306,17 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
   const [fixing, setFixing] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [corrected, setCorrected] = useState<Answer>(assignment.answer);
+  const [picked, setPicked] = useState<string[]>([]);
+  // while the focus is in the categories the number keys pick there
+  const [picking, setPicking] = useState(false);
+  const categoriesRef = useRef<HTMLFieldSetElement>(null);
+  const categories = {
+    categories: loaderData.categories,
+    required: loaderData.categoryRequired,
+    picked,
+    onPick: (key: string) =>
+      setPicked((all) => (all.includes(key) ? all.filter((k) => k !== key) : [...all, key])),
+  };
   const navigation = useNavigation();
   const busy = navigation.state !== 'idle';
   const approveRef = useRef<HTMLButtonElement>(null);
@@ -340,7 +373,10 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
   // The keys of this page are rows of the key map (domain/hotkeys.ts). While
   // looking, "a" approves and the digits score; while fixing they belong to
   // the labeling interface.
-  useHotkeyPage(deciding ? 'review' : null, fixing ? 'fixing' : armed ? 'approving' : 'viewing');
+  useHotkeyPage(
+    deciding ? 'review' : null,
+    picking ? 'picking' : fixing ? 'fixing' : armed ? 'approving' : 'viewing',
+  );
   usePageHotkeys((action, key) => {
     if (!deciding) return false;
     // keys that decide wait until this submission has been on screen a moment
@@ -357,7 +393,17 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
       // any other key only calls the approval off and still does what it does
       return key === 'Escape';
     } else if (action === 'feedback') feedbackRef.current?.focus();
-    else if (action === 'fix') startFix();
+    else if (action === 'categories') {
+      const first = categoriesRef.current?.querySelector('input');
+      if (!first) return false;
+      first.focus();
+    } else if (action === 'pickCategory') {
+      const category = loaderData.categories[Number(key) - 1];
+      if (!category) return false;
+      categories.onPick(category.key);
+    } else if (action === 'leaveCategories') {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    } else if (action === 'fix') startFix();
     else if (action === 'cancelFix') setFixing(false);
     else if (action === 'compare') {
       if (!compareHeading.current) return false;
@@ -380,7 +426,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
                 This is your own submission, so someone else has to review it.
               </NothingToDecide>
             ) : spotCheck ? (
-              <SpotCheckForm busy={busy} />
+              <SpotCheckForm busy={busy} categories={categories} />
             ) : !pending ? (
               <NothingToDecide>Already reviewed.</NothingToDecide>
             ) : hold && !hold.mine ? (
@@ -397,6 +443,12 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
                 onScore={setScore}
                 feedback={feedback}
                 onFeedback={setFeedback}
+                categories={{
+                  ...categories,
+                  shortcut: pageShortcut('review', 'categories', fixing ? 'fixing' : 'viewing'),
+                  onFocusChange: setPicking,
+                  fieldRef: categoriesRef,
+                }}
                 corrected={fixing ? JSON.stringify(corrected) : ''}
                 fixing={fixing}
                 onFix={startFix}
@@ -435,7 +487,7 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
           filter={filter}
           keep={requested === null ? {} : { compare: requested }}
           busy={busy}
-          unsaved={deciding && (fixing || feedback.trim() !== '')}
+          unsaved={deciding && (fixing || feedback.trim() !== '' || picked.length > 0)}
         />
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="min-w-0 space-y-4">

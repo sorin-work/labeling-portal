@@ -7,6 +7,7 @@ import {
   type ReviewStatus,
 } from '@prisma/client';
 
+import type { PickedCategory } from '~/domain/error-categories';
 import { payableSince } from '~/domain/payouts';
 import { holdCutoff } from '~/domain/review-hold';
 import { isFiltered, type ReviewFilter } from '~/domain/review-queue';
@@ -27,6 +28,8 @@ export type ReviewInput = {
   decision: ReviewDecision;
   qaScore: number | null;
   feedback: string;
+  /** what was wrong; an approval has none */
+  categories?: PickedCategory[];
   correctedAnswer?: Prisma.InputJsonValue;
 };
 
@@ -332,6 +335,7 @@ export async function recordReview(
         decision: input.decision,
         qaScore: input.qaScore,
         feedback: input.feedback,
+        categories: input.decision === 'APPROVE' ? [] : input.categories,
         correctedAnswer: input.decision === 'FIX' ? input.correctedAnswer : undefined,
         // what was decided on: a resubmission replaces the answer on the submission
         answer: assignment.answer ?? undefined,
@@ -392,7 +396,7 @@ export type SpotCheckResult =
 export async function recordSpotCheck(
   assignmentId: string,
   reviewerId: string,
-  input: SpotCheckForm,
+  input: SpotCheckForm & { categories?: PickedCategory[] },
   now = new Date(),
 ): Promise<SpotCheckResult> {
   return prisma.$transaction(async (tx) => {
@@ -421,6 +425,7 @@ export async function recordSpotCheck(
         decision: input.verdict,
         qaScore: input.qaScore,
         feedback: input.feedback,
+        categories: input.verdict === 'APPROVE' ? [] : input.categories,
         spotCheck: true,
         answer: assignment.answer ?? undefined,
         createdAt: now,

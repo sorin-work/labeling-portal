@@ -10,6 +10,7 @@ import { Alert, Badge, Button, Card, EmptyState, PageHeader } from '~/components
 import { formatDuration } from '~/components/use-active-time';
 import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
 import { parseAnswerJson, type Answer } from '~/domain/answers';
+import { pickedLabels } from '~/domain/error-categories';
 import { formatGoldScore, parseGoldReason } from '~/domain/gold';
 import { finalAnswer, isAccepted } from '~/domain/outcome';
 import { assignmentRef } from '~/domain/reference';
@@ -30,6 +31,7 @@ import {
   type AdjudicationChoice,
   type AdjudicationRefusal,
 } from '~/models/adjudication.server';
+import { projectCategories } from '~/models/error-categories.server';
 import {
   applyRescore,
   editGoldAnswer,
@@ -98,6 +100,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         }
       : null;
   const checks = await checksOf(project.id, task, task.assignments, current.user.id);
+  const errorCategories = projectCategories(project);
 
   return {
     projectId: project.id,
@@ -186,6 +189,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         decision: r.decision,
         qaScore: r.qaScore,
         feedback: r.feedback,
+        categories: pickedLabels(r.categories, errorCategories),
         overturned: r.overturnedAt !== null,
         spotCheck: r.spotCheck,
       })),
@@ -596,6 +600,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                         ? `spot check, ${(SPOT_CHECK_VERDICTS[r.decision as keyof typeof SPOT_CHECK_VERDICTS] ?? r.decision).toLowerCase()}`
                         : r.decision.replace('_', ' ').toLowerCase()}
                       {r.qaScore !== null && ` (score ${r.qaScore})`}
+                      {r.categories.length > 0 && `, ${r.categories.join(', ')}`}
                       {r.feedback && ` - ${r.feedback}`}
                       {r.overturned && ' (overturned after a dispute)'}
                     </li>
