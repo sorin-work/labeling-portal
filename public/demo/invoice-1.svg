@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="800" viewBox="0 0 640 800" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#1f2937">
+<rect width="640" height="800" fill="#ffffff"/>
+<rect x="0" y="0" width="640" height="10" fill="#0f766e"/>
+<text x="40" y="66" font-size="22" font-weight="700">Northwind Paper Ltd</text>
+<text x="40" y="88" fill="#4b5563">12 Quay Street, Harbour City</text>
+<text x="600" y="66" font-size="26" text-anchor="end" fill="#0f766e">INVOICE</text>
+<g>
+<text x="40" y="150" fill="#4b5563">Bill to</text>
+<text x="40" y="172" font-weight="700">Corner Crumb Bakery</text>
+<text x="40" y="192">3 Mill Lane</text>
+<text x="40" y="212">Harbour City</text>
+</g>
+<g>
+<text x="380" y="150" fill="#4b5563">Invoice no.</text><text x="600" y="150" text-anchor="end" font-weight="700">NP-2027-0418</text>
+<text x="380" y="174" fill="#4b5563">Customer no.</text><text x="600" y="174" text-anchor="end">20931</text>
+<text x="380" y="198" fill="#4b5563">Date</text><text x="600" y="198" text-anchor="end">9 March 2027</text>
+<text x="380" y="222" fill="#4b5563">Due</text><text x="600" y="222" text-anchor="end">8 April 2027</text>
+</g>
+<rect x="40" y="270" width="560" height="32" fill="#f0fdfa"/>
+<g font-weight="700"><text x="52" y="291">Item</text><text x="390" y="291" text-anchor="end">Quantity</text><text x="480" y="291" text-anchor="end">Price</text><text x="588" y="291" text-anchor="end">Amount</text></g>
+<g><text x="52" y="330">Paper bags, brown, medium</text><text x="390" y="330" text-anchor="end">2,000</text><text x="480" y="330" text-anchor="end">0.06</text><text x="588" y="330" text-anchor="end">120.00</text></g>
+<g><text x="52" y="362">Cake boxes, 25 cm</text><text x="390" y="362" text-anchor="end">300</text><text x="480" y="362" text-anchor="end">0.45</text><text x="588" y="362" text-anchor="end">135.00</text></g>
+<g><text x="52" y="394">Baking paper, roll</text><text x="390" y="394" text-anchor="end">12</text><text x="480" y="394" text-anchor="end">7.50</text><text x="588" y="394" text-anchor="end">90.00</text></g>
+<path d="M40 420H600" stroke="#d1d5db"/>
+<g><text x="480" y="452" text-anchor="end" fill="#4b5563">Net</text><text x="588" y="452" text-anchor="end">345.00</text></g>
+<g><text x="480" y="478" text-anchor="end" fill="#4b5563">Tax 20%</text><text x="588" y="478" text-anchor="end">69.00</text></g>
+<g font-size="17" font-weight="700"><text x="480" y="512" text-anchor="end">Total EUR</text><text x="588" y="512" text-anchor="end">414.00</text></g>
+<text x="40" y="720" fill="#4b5563">Please give the invoice number with your payment. Thank you.</text>
+<text x="40" y="744" fill="#4b5563">This invoice is made up, for the demo.</text>
+</svg>
