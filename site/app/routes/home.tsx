@@ -31,8 +31,11 @@ const STEPS = [
   ['Label', 'People take the next task from a queue, with a key for every action.'],
   ['Review', 'Everything or a sample, in up to three stages.'],
   ['Settle', 'Where answers differ, more people are asked, then someone decides.'],
-  ['Pay', 'By the task or by the hour. A closed period is never paid twice.'],
-  ['Export', 'JSON Lines, CSV, COCO, YOLO, Pascal VOC or CoNLL.'],
+  ['Pay', 'By the task or by the hour, with bonuses. A closed period is never paid twice.'],
+  [
+    'Export',
+    'JSON Lines, CSV, COCO, YOLO, Pascal VOC or CoNLL, also as a version that never changes.',
+  ],
 ];
 
 const FEATURES = [
@@ -70,6 +73,7 @@ const FEATURES = [
       'Gold tasks are scored by themselves, and a test can come before the first task',
       'Agreement as Cohen’s and Fleiss’ kappa',
       'Audits give an error rate with its likely range',
+      'Signs of careless work, for a manager to look into',
     ],
   },
   {
@@ -82,6 +86,7 @@ const FEATURES = [
       'A note to the managers when a due date or budget is at risk',
       'Batches for certain teams, languages or people',
       'Automations such as “When a batch is done, tell the managers”',
+      'Pages for your client, who accepts a batch or sends it back',
     ],
   },
 ];
@@ -115,17 +120,20 @@ const QUESTIONS: Array<[string, ReactNode]> = [
   [
     'What can it not do yet?',
     <>
-      Video, audio, PDFs and polygons, and single sign-on. Pictures have to be on a web address the
-      app can reach. Starting without the demo team still takes a step by hand. All of it is on the{' '}
-      <A href={doc('ROADMAP.md')}>roadmap</A>.
+      Video, audio, PDFs and polygons, and single sign-on. Starting without the demo team still
+      takes a step by hand. All of it is on the <A href={doc('ROADMAP.md')}>roadmap</A>.
     </>,
   ],
   [
     'Can it talk to my other systems?',
     <>
-      Yes. There is a <A href={doc('docs/api.md')}>JSON API</A> for importing and exporting, and
-      signed webhooks for finished tasks and batches.
+      Yes. A <A href={doc('docs/api.md')}>JSON API</A> sets up projects, imports and exports, and
+      signed webhooks tell about finished tasks and batches.
     </>,
+  ],
+  [
+    'Where do the pictures go?',
+    'They can stay on a web address of yours, or you import them in a zip and the app keeps them in a folder or an S3-compatible bucket.',
   ],
   [
     'Can people work without a mouse?',
