@@ -64,6 +64,7 @@ export const ACTIVITY_ACTIONS = {
   'dispute.resolved': 'Dispute settled',
   'comment.removed': 'Comment removed',
   'person.added': 'Person added',
+  'person.invited': 'Invitation sent again',
   'person.role': 'Role changed',
   'person.password': 'Password set by an admin',
   'person.removed': 'Person removed',
@@ -73,9 +74,11 @@ export const ACTIVITY_ACTIONS = {
   'team.members': 'People put in or taken out of a team',
   'team.deleted': 'Team deleted',
   'account.password': 'Own password changed',
+  'account.password_link': 'Password set with a link from a mail',
   'account.two_step': 'Two-step sign-in turned on or off',
   'person.two_step_reset': 'Two-step sign-in reset by an admin',
   'org.two_step_rule': 'Two-step rule changed',
+  'org.mail_hour': 'Hour of the daily mail changed',
   'token.created': 'API token made',
   'token.revoked': 'API token revoked',
   'auth.signed_in': 'Signed in',
@@ -432,7 +435,9 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'comment.removed':
       return `removed a comment by ${who} on task #${String(d.position)}`;
     case 'person.added':
-      return `added ${who} as ${String(d.role).toLowerCase().replace('_', ' ')}`;
+      return `added ${who} as ${String(d.role).toLowerCase().replace('_', ' ')}${d.invited === true ? ' and sent an invitation' : ''}`;
+    case 'person.invited':
+      return `sent the invitation of ${who} again`;
     case 'person.role':
       return `changed the role of ${who} from ${String(d.from).toLowerCase().replace('_', ' ')} to ${String(d.to).toLowerCase().replace('_', ' ')}`;
     case 'person.password':
@@ -467,6 +472,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return d.own === true ? 'signed out everywhere' : `ended every session of ${who}`;
     case 'account.password':
       return 'changed their own password';
+    case 'account.password_link':
+      return d.purpose === 'INVITE'
+        ? 'took up the invitation and set a password'
+        : 'set a new password with a link from a mail';
     case 'account.two_step':
       return d.on === false ? 'turned off two-step sign-in' : 'turned on two-step sign-in';
     case 'person.two_step_reset':
@@ -475,6 +484,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return d.required === false
         ? 'stopped requiring two-step sign-in for admins and project managers'
         : 'required two-step sign-in for admins and project managers';
+    case 'org.mail_hour':
+      return `set the daily mail to ${String(d.hour)}`;
     case 'token.created':
       return `made the ${d.readOnly === false ? 'read and write' : 'read-only'} API token “${String(d.name)}” (${String(d.prefix)}…)`;
     case 'token.revoked':

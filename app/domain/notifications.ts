@@ -1,6 +1,7 @@
 /**
- * Notifications inside the app: what each kind says. The app sends no mail;
- * a person sees these on `/notifications` and as a count in the header.
+ * Notifications inside the app: what each kind says. A person sees these on
+ * `/notifications` and as a count in the header. What a mail says about one is
+ * less, and is decided for every kind in `NOTICE_MAIL` (domain/mail.ts).
  *
  * A notification never holds an answer or a reason someone wrote, only what
  * the sentence needs: a task number, an outcome, two scores. A gold rescore

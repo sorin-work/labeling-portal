@@ -48,10 +48,15 @@ services:
       # and the suggestions for a batch. Empty: neither can be switched on and
       # nothing is sent.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # For webhooks: the address of this app in their links, and hosts inside
-      # the network they may reach (none by default).
+      # For webhooks and mails: the address of this app in their links. Then
+      # hosts inside the network that webhooks may reach (none by default).
       PUBLIC_URL: ${PUBLIC_URL:-}
       WEBHOOK_INTERNAL_HOSTS: ${WEBHOOK_INTERNAL_HOSTS:-}
+      # Your mail server, for invitations, forgotten passwords and notices.
+      # Empty: no mail, and nothing in the app mentions it. See the README.
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SMTP_ALLOW_PLAIN: ${SMTP_ALLOW_PLAIN:-false}
     volumes:
       - app-data:/app/data
     depends_on:
@@ -84,6 +89,10 @@ services:
       TOTP_KEY: ${TOTP_KEY:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       WEBHOOK_INTERNAL_HOSTS: ${WEBHOOK_INTERNAL_HOSTS:-}
+      # and the mails
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SMTP_ALLOW_PLAIN: ${SMTP_ALLOW_PLAIN:-false}
     # the same generated session secret as the app
     volumes:
       - app-data:/app/data

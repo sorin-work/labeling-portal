@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import type { Role } from '@prisma/client';
 import { z } from 'zod';
 
@@ -6,6 +8,7 @@ import { hashPassword, MIN_PASSWORD_LENGTH } from '~/lib/password.server';
 import { ROLES } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { mayInvite, queueInvite, TOO_MANY_INVITES } from './mail.server';
 
 export const newPersonSchema = z.object({
   name: z.string().trim().min(2, 'Enter a name').max(100),
@@ -16,12 +19,25 @@ export const newPersonSchema = z.object({
     .min(MIN_PASSWORD_LENGTH, `Passwords need at least ${MIN_PASSWORD_LENGTH} characters`),
 });
 
+/** The form for someone who is invited by mail and chooses the password. */
+export const invitedPersonSchema = newPersonSchema.omit({ password: true });
+
 export function listPeople(orgId: string) {
   return prisma.membership.findMany({
     where: { orgId },
     orderBy: [{ role: 'asc' }, { user: { name: 'asc' } }],
     include: {
-      user: { select: { id: true, name: true, email: true, createdAt: true, totpEnabledAt: true } },
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          createdAt: true,
+          totpEnabledAt: true,
+          sessionVersion: true,
+          invitePending: true,
+        },
+      },
     },
   });
 }
@@ -29,12 +45,14 @@ export function listPeople(orgId: string) {
 /**
  * Adds someone to the organisation, creating their account when it does not
  * exist yet. The entry in the audit trail names the person and the role,
- * nothing about the password.
+ * nothing about the password. Without a password they are invited by mail,
+ * queued in the same transaction: a new account then has one that nobody
+ * knows until its owner sets their own with the link.
  */
 export async function addPerson(
   orgId: string,
   actorId: string,
-  input: z.infer<typeof newPersonSchema>,
+  input: z.infer<typeof invitedPersonSchema> & { password?: string },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
@@ -43,21 +61,37 @@ export async function addPerson(
   if (existing?.memberships.length) {
     return { ok: false, error: 'That person is already in this organisation.' };
   }
+  const invited = input.password === undefined;
+  if (invited && !(await mayInvite(input.email))) return { ok: false, error: TOO_MANY_INVITES };
   // hashed before the transaction, which should not wait for it
-  const passwordHash = existing ? null : await hashPassword(input.password);
+  const passwordHash = existing
+    ? null
+    : await hashPassword(input.password ?? randomBytes(32).toString('base64url'));
   await prisma.$transaction(async (tx) => {
     const user = existing
       ? existing
       : await tx.user.create({
-          data: { email: input.email, name: input.name, passwordHash: passwordHash! },
+          data: {
+            email: input.email,
+            name: input.name,
+            passwordHash: passwordHash!,
+            invitePending: invited,
+          },
         });
     await tx.membership.create({ data: { orgId, userId: user.id, role: input.role } });
     await logActivity(tx, {
       orgId,
       actorId,
       action: 'person.added',
-      detail: { userId: user.id, userName: user.name, role: input.role, newAccount: !existing },
+      detail: {
+        userId: user.id,
+        userName: user.name,
+        role: input.role,
+        newAccount: !existing,
+        ...(invited ? { invited } : {}),
+      },
     });
+    if (invited) await queueInvite(tx, orgId, user.id);
   });
   return { ok: true };
 }
@@ -110,7 +144,7 @@ export async function setPassword(
   await prisma.$transaction(async (tx) => {
     await tx.user.update({
       where: { id: userId },
-      data: { passwordHash, sessionVersion: { increment: 1 } },
+      data: { passwordHash, invitePending: false, sessionVersion: { increment: 1 } },
     });
     await logActivity(tx, {
       orgId,

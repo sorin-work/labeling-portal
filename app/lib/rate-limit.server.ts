@@ -150,3 +150,23 @@ export const twoStepLimiter = new RateLimiter('two-step', 5, 15 * 60_000);
  * this step, since only someone who knows the password reaches it.
  */
 export const twoStepAccountLimiter = new RateLimiter('two-step-account', 20, 60 * 60_000);
+
+/**
+ * Five requests for a new password per email and client address per fifteen
+ * minutes, counted for every email alike, whether it has an account or not.
+ */
+export const forgotLimiter = new RateLimiter('forgot', 5, 15 * 60_000);
+
+/** Thirty of them per client address per fifteen minutes, whatever the emails. */
+export const forgotAddressLimiter = new RateLimiter('forgot-address', 30, 15 * 60_000);
+
+/**
+ * Three mails for a forgotten password per email per hour, wherever they are
+ * asked for, so nobody can fill a mailbox. Past it the answer stays the same
+ * and no mail is sent. The links of the first three work for that hour, so
+ * someone who uses this up does not keep the owner from getting in.
+ */
+export const forgotEmailLimiter = new RateLimiter('forgot-email', 3, 60 * 60_000);
+
+/** Five invitations per email per hour, from every organisation together. */
+export const inviteLimiter = new RateLimiter('invite', 5, 60 * 60_000);

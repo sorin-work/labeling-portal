@@ -27,6 +27,10 @@ app.use(
 );
 app.use(build.publicPath, express.static(build.assetsBuildDirectory));
 app.use(express.static('public', { maxAge: '1h' }));
+// the link in a mail holds a token that sets a password: it stays out of the log
+morgan.token('url', (req) =>
+  (req.originalUrl || req.url).replace(/([?&]token=)[^&]*/g, '$1[hidden]'),
+);
 app.use(morgan('tiny'));
 app.all(
   '*',
