@@ -15,6 +15,7 @@ import {
   seedSentimentActivity,
 } from './seed-activity';
 import { seedReviewRounds } from './seed-review';
+import { seedAutomations } from './seed-automations';
 import { seedChecks } from './seed-checks';
 import { seedLlmCheck } from './seed-llm-check';
 import { seedProgressProject } from './seed-progress';
@@ -262,6 +263,7 @@ async function main() {
       const [admin, manager, reviewer] = users;
       await seedQualityAudits(prisma, project.id, { admin, manager, reviewer });
       await seedTaskViews(prisma, project.id, manager.id);
+      await seedAutomations(prisma, project.id, manager);
     }
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'PAIRWISE') await seedChecks(prisma, project.id);

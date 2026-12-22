@@ -20,7 +20,7 @@ export const TRIGGERS = {
   'submission.sent_back': { title: 'a submission is sent back', batch: true, person: true },
   'gold.accuracy': { title: 'someone’s gold accuracy drops', batch: false, person: true },
   'queue.low': { title: 'the queue is nearly empty', batch: false, person: false },
-  time: { title: 'it is a time of day', batch: false, person: false },
+  time: { title: 'the time is', batch: false, person: false },
 } as const;
 
 export type TriggerKind = keyof typeof TRIGGERS;
@@ -483,6 +483,27 @@ export function parseRule(
     errors.list || Object.keys(errors.conditions).length || Object.keys(errors.actions).length;
   if (wrong) return { ok: false, errors };
   return { ok: true, rule: { trigger: trigger.value, conditions, actions } };
+}
+
+/** Reads what the form posted: a name and the rule as JSON. */
+export function parseAutomationForm(
+  form: FormData,
+  known: Known,
+):
+  | { ok: true; value: { name: string; rule: Rule; enabled: boolean } }
+  | { ok: false; errors: RuleErrors } {
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(String(form.get('rule') ?? ''));
+  } catch {
+    // not JSON: parseRule says that it cannot be read
+  }
+  const name = String(form.get('name') ?? '').trim();
+  const parsed = parseRule(raw, known);
+  const long = name.length > MAX_NAME ? `Keep the name under ${MAX_NAME} characters` : undefined;
+  if (!parsed.ok) return { ok: false, errors: { ...parsed.errors, name: long } };
+  if (long) return { ok: false, errors: { conditions: {}, actions: {}, name: long } };
+  return { ok: true, value: { name, rule: parsed.rule, enabled: form.get('enabled') === 'on' } };
 }
 
 /** The columns of a stored automation as a rule; null when they no longer make one. */

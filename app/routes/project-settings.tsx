@@ -2,6 +2,7 @@ import type { ProjectStatus } from '@prisma/client';
 import { data, Form, useNavigation } from 'react-router';
 
 import { CheckEditor } from '~/components/check-editor';
+import { AutomationsLink } from '~/components/automation-form';
 import { LlmCheckLink } from '~/components/llm-check-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
@@ -330,6 +331,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           )}
         </Form>
         <LlmCheckLink projectId={project.id} />
+        <AutomationsLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">
             Start a new project with the same schema, instructions, rates and members.

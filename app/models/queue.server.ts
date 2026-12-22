@@ -725,22 +725,21 @@ export async function submitAssignment(
   });
 
   // The sample is drawn here, once, and the outcome is stored. Nothing that
-  // reads the submission later draws again.
-  // Work of someone a manager wants reviewed goes to review in every project,
-  // also in one that reviews nothing.
+  // reads the submission later draws again. Work of a person a manager wants
+  // reviewed goes to review also in a project that reviews nothing.
   const reviewAll = !task.isGold && (await reviewsAllOf(found.assignment.projectId, userId));
-  const sampling: SamplingDecision =
-    reviewAll && !input.reviewRequired
-      ? { review: true, sample: 'PERSON' }
-      : input.reviewRequired && !task.isGold
-        ? await sampleForReview(
-            found.assignment.projectId,
-            userId,
-            input.reviewSamplePercent ?? 100,
-            reviewAll,
-            random,
-          )
-        : { review: false, sample: null };
+  let sampling: SamplingDecision = { review: false, sample: null };
+  if (input.reviewRequired && !task.isGold) {
+    sampling = await sampleForReview(
+      found.assignment.projectId,
+      userId,
+      input.reviewSamplePercent ?? 100,
+      reviewAll,
+      random,
+    );
+  } else if (reviewAll) {
+    sampling = { review: true, sample: 'PERSON' };
+  }
 
   const reviewStatus = sampling.review ? 'PENDING' : 'NOT_REQUIRED';
   const outcome = await retryOnLockConflict(() =>

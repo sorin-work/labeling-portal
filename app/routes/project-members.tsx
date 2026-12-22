@@ -1,4 +1,4 @@
-import { Form } from 'react-router';
+import { Form, Link } from 'react-router';
 
 import { Badge, Button, Card, EmptyState } from '~/components/ui';
 import { requireUser } from '~/lib/auth.server';
@@ -8,6 +8,7 @@ import { formatRelative } from '~/lib/format';
 import { badRequest } from '~/lib/http';
 import { ROLE_LABELS } from '~/lib/permissions';
 import { logActivity } from '~/models/activity.server';
+import { listHolds } from '~/models/annotator-holds.server';
 import { requireProject } from '~/models/projects.server';
 
 import type { Route } from './+types/project-members';
@@ -52,7 +53,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     _count: { _all: true },
     _max: { scorePercent: true },
   });
+  const holds = await listHolds(project.id);
   return {
+    projectId: project.id,
     qualificationRequired: project.qualificationRequired,
     members: members.map((m) => ({
       id: m.id,
@@ -64,6 +67,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       qualifiedAt: m.qualifiedAt,
       lastSubmittedAt: lastWork.find((w) => w.userId === m.userId)?._max.submittedAt ?? null,
       attempts: attempts.find((a) => a.userId === m.userId)?._count._all ?? 0,
+      held: holds.some((h) => h.userId === m.userId),
       bestScore: attempts.find((a) => a.userId === m.userId)?._max.scorePercent ?? null,
     })),
     candidates: orgMembers
@@ -146,7 +150,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectMembers({ loaderData }: Route.ComponentProps) {
-  const { members, candidates, qualificationRequired } = loaderData;
+  const { projectId, members, candidates, qualificationRequired } = loaderData;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="lg:col-span-2">
@@ -191,6 +195,14 @@ export default function ProjectMembers({ loaderData }: Route.ComponentProps) {
                       Reset test
                     </Button>
                   </Form>
+                )}
+                {member.held && (
+                  <Link
+                    to={`/projects/${projectId}/automations#measures`}
+                    className="text-xs text-indigo-700 hover:underline"
+                  >
+                    Measures in force
+                  </Link>
                 )}
                 <Badge tone={member.role === 'REVIEWER' ? 'sky' : 'slate'}>
                   {ROLE_LABELS[member.role]}

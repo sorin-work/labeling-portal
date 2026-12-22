@@ -143,6 +143,19 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
             <ul className="space-y-1.5 text-sm">
               {attention.map((item) => {
                 switch (item.kind) {
+                  case 'proposals':
+                    return (
+                      <li key={`p-${item.projectId}`}>
+                        <Link
+                          to={`/projects/${item.projectId}/automations`}
+                          className="text-indigo-700 hover:underline"
+                        >
+                          {item.projectName}
+                        </Link>
+                        : {item.count} proposal{item.count === 1 ? '' : 's'} of an automation
+                        waiting for your decision
+                      </li>
+                    );
                   case 'stale-reviews':
                     return (
                       <li key={`s-${item.projectId}`}>

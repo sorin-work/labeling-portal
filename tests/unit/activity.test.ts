@@ -219,3 +219,21 @@ describe('the task table in the trail', () => {
     );
   });
 });
+
+describe('automations in the trail', () => {
+  it('says what one did after its own name, and what a manager decided', () => {
+    const about = { kind: 'review_all', userName: 'Ann', name: 'Gold' };
+    expect(describeActivity('automation.proposed', about)).toBe(
+      'proposed to review all of the work of Ann from now on',
+    );
+    expect(describeActivity('automation.accepted', about)).toBe(
+      'accepted a proposal of the automation “Gold”: review all of the work of Ann from now on',
+    );
+    expect(describeActivity('hold.ended', { ...about, kind: 'take_off_queue' })).toBe(
+      'put Ann back on the queue',
+    );
+    expect(describeActivity('automation.turned_off', { failures: 3, why: 'It is gone' })).toBe(
+      'turned itself off after 3 failed runs in a row: It is gone',
+    );
+  });
+});

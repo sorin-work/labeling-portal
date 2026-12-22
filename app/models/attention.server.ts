@@ -14,6 +14,7 @@ export type AttentionItem =
       accuracy: number;
       attempts: number;
     }
+  | { kind: 'proposals'; projectId: string; projectName: string; count: number }
   | BackupAttention;
 
 /** The newest dump that worked, for the line under the admin's list. */
@@ -49,8 +50,9 @@ export async function backupStatus(
 
 /**
  * Things a manager should look at across the organisation's active projects:
- * submissions waiting for review for more than a day, and annotators whose
- * gold accuracy is below the pass score. Backups are in `backupStatus`, for
+ * proposals of automations that wait for a decision, submissions waiting for
+ * review for more than a day, and annotators whose gold accuracy is below the
+ * pass score. Backups are in `backupStatus`, for
  * admins only.
  */
 export async function needsAttention(orgId: string, now = new Date()): Promise<AttentionItem[]> {
@@ -62,7 +64,12 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const ids = projects.map((p) => p.id);
 
-  const [stale, gold] = await Promise.all([
+  const [proposals, stale, gold] = await Promise.all([
+    prisma.automationProposal.groupBy({
+      by: ['projectId'],
+      where: { projectId: { in: ids }, state: 'OPEN' },
+      _count: { _all: true },
+    }),
     prisma.assignment.groupBy({
       by: ['projectId'],
       where: {
@@ -94,6 +101,12 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
   const userNames = new Map(users.map((u) => [u.id, u.name]));
 
   return [
+    ...proposals.map((p) => ({
+      kind: 'proposals' as const,
+      projectId: p.projectId,
+      projectName: names.get(p.projectId) ?? '',
+      count: p._count._all,
+    })),
     ...stale.map((s) => ({
       kind: 'stale-reviews' as const,
       projectId: s.projectId,

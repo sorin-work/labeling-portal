@@ -139,6 +139,17 @@ function columns(rule: Rule) {
 /** Who and what is under the value already, so nothing fires for them until they are back over it. */
 export type Present = { people: string[]; queue: boolean };
 
+/** The sentence about them for the message after saving; empty when there is nobody. */
+export function presentText({ people, queue }: Present): string {
+  if (queue) {
+    return ' The queue is that short already, so it runs the next time that happens and not now.';
+  }
+  if (people.length === 0) return '';
+  const shown = people.slice(0, 5).join(', ');
+  const more = people.length > 5 ? ` and ${people.length - 5} more` : '';
+  return ` Under the value already: ${shown}${more}. It runs for them only after they were back over it.`;
+}
+
 /** What a rule needs once it is on: marks for what is under its value, and today's job for a time still to come. */
 async function start(tx: Tx, automation: Automation, now: Date): Promise<Present> {
   const present = await markPresent(tx, automation, now);
@@ -794,24 +805,4 @@ export async function listRuns(automationId: string, page: { skip: number; take:
     select: RUN_VIEW,
   });
   return runs.map(runView);
-}
-
-/** Projects of the organisation where a proposal waits for a decision, for the dashboard. */
-export async function openProposals(orgId: string) {
-  const groups = await prisma.automationProposal.groupBy({
-    by: ['projectId'],
-    where: { state: 'OPEN', project: { orgId } },
-    _count: { _all: true },
-  });
-  const projects = await prisma.project.findMany({
-    where: { id: { in: groups.map((g) => g.projectId) } },
-    select: { id: true, name: true },
-    orderBy: { name: 'asc' },
-  });
-  return projects.map((project) => ({
-    kind: 'proposals' as const,
-    projectId: project.id,
-    projectName: project.name,
-    count: groups.find((g) => g.projectId === project.id)?._count._all ?? 0,
-  }));
 }
