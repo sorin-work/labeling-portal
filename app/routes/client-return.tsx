@@ -1,3 +1,4 @@
+import { pageTaskData } from '~/models/files.server';
 import { withoutModels } from '~/domain/model-columns';
 import { useState } from 'react';
 import { data, Form, Link, useNavigation } from 'react-router';
@@ -47,7 +48,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       id: task.id,
       position: task.position,
       externalId: task.externalId,
-      data: withoutModels(project, task.data),
+      data: withoutModels(project, await pageTaskData(current.user.id, project, task)),
       result: task.consensus as Answer | null,
       complete: task.status === 'COMPLETE',
     },

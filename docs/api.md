@@ -270,6 +270,8 @@ curl -X PATCH -H "Authorization: Bearer $LP_TOKEN" -d '{ "paused": false }' "$AP
 Imports a file as a new batch, for project managers and admins. The body is the file itself, in any format the import
 page takes ([import-export](import-export.md)), with the same limits (5 MB,
 5,000 rows) and the same rule: the whole file or nothing.
+Where the installation [keeps pictures](files.md), rows can name files the project
+has already. New ones can only be sent on the import page.
 
 - `?name=` names the batch. `?filename=` helps tell the format, like the name
   of an uploaded file; otherwise `Content-Type` does (`text/csv`,

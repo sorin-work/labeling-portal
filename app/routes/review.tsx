@@ -47,6 +47,7 @@ import { prisma } from '~/lib/db.server';
 import { formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
 import { projectCategories } from '~/models/error-categories.server';
+import { pageTaskData } from '~/models/files.server';
 import { olderInstructions } from '~/models/instructions.server';
 import { checksOf } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
@@ -200,7 +201,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       externalId: assignment.task.externalId,
       position: assignment.task.position,
       batch: assignment.task.batch.name,
-      data: taskData,
+      data: withoutModels(project, await pageTaskData(current.user.id, project, assignment.task)),
     },
     history: assignment.reviews.map((r) => ({
       id: r.id,

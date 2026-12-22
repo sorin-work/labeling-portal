@@ -114,7 +114,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       ? { saved: savedColumns(project), fields: await otherFields(project) }
       : null,
     // rows for the preview of the task builder
-    previewTasks: await previewTasks(project.id),
+    previewTasks: await previewTasks(current.user.id, project),
     prelabel: {
       text: project.prelabel === null ? '' : JSON.stringify(project.prelabel, null, 2),
       rules: rulesFor(projectSchema(project).kind).map((r) => ({

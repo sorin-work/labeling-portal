@@ -4,6 +4,7 @@ import { data, Form, Link, useNavigation } from 'react-router';
 import { AudienceFields } from '~/components/audience-fields';
 import { DuplicateQuestion, PartlyCompared } from '~/components/duplicate-question';
 import { noImplicitSubmit } from '~/components/no-implicit-submit';
+import { PictureUploads } from '~/components/picture-uploads';
 import { Alert, Button, Card, Field, Input } from '~/components/ui';
 import { readAudience } from '~/domain/audience';
 import { duplicateNote, parseDuplicateChoice, type DuplicateReport } from '~/domain/duplicates';
@@ -16,6 +17,7 @@ import { redirectWithFlash } from '~/lib/flash.server';
 import { readBoundedForm } from '~/lib/upload.server';
 import { audienceOptions } from '~/models/audience.server';
 import { followTaskHashes } from '~/models/duplicates.server';
+import { takesFiles } from '~/models/files.server';
 import { importFile } from '~/models/import.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -45,6 +47,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     fields: requiredFields(schema),
     about: fileNote(schema),
     models: savedColumns(project),
+    takesFiles: takesFiles(schema),
     audience: await audienceOptions(project),
     // null once every task can be compared with the rows of a file
     compared: await followTaskHashes(project),
@@ -82,6 +85,9 @@ export async function action({ request, params }: Route.ActionArgs) {
     qualification: form.get('qualification') === 'on',
     audience: audience.choice,
     duplicates: parseDuplicateChoice(form.get('duplicates')) ?? 'stop',
+    uploads: String(form.get('uploads') ?? '')
+      .split(' ')
+      .filter(Boolean),
   });
   if (!result.ok) {
     const { status, ...body } = result;
@@ -96,13 +102,18 @@ export async function action({ request, params }: Route.ActionArgs) {
   return redirectWithFlash(
     request,
     `/projects/${params.projectId}/batches/${result.batch.id}`,
-    `Imported ${result.tasks} tasks.${duplicateNote(result.duplicates)}${about}`,
+    `Imported ${result.tasks} tasks.${duplicateNote(result.duplicates)}${
+      result.unusedFiles
+        ? ` Left out, because no row names them: ${result.unusedFiles} file${result.unusedFiles === 1 ? '' : 's'} of the upload.`
+        : ''
+    }${about}`,
   );
 }
 
 export default function NewBatch({ loaderData, actionData }: Route.ComponentProps) {
   const { projectId, fields, about, compared, models } = loaderData;
   const navigation = useNavigation();
+  const [sending, setSending] = useState(false);
   const result = actionData as ActionResult | undefined;
   // the question is about one file: with another one it is asked again
   const [settled, setSettled] = useState<ActionResult | undefined>();
@@ -161,6 +172,13 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
             onChange={outdated}
           />
         </Field>
+        {loaderData.takesFiles && (
+          <PictureUploads
+            projectId={projectId}
+            used={result?.error !== undefined}
+            onBusy={setSending}
+          />
+        )}
         <Field label="Batch name" htmlFor="name" hint="Defaults to the file name.">
           <Input id="name" name="name" />
         </Field>
@@ -173,13 +191,13 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           <DuplicateQuestion
             report={question}
             projectId={projectId}
-            busy={busy}
+            busy={busy || sending}
             onStop={outdated}
           />
         ) : (
           <div className="flex gap-2">
-            <Button type="submit" disabled={busy}>
-              {busy ? 'Importing…' : 'Import'}
+            <Button type="submit" disabled={busy || sending}>
+              {busy ? 'Importing…' : sending ? 'Waiting for the pictures…' : 'Import'}
             </Button>
             <Link to={`/projects/${projectId}/batches`}>
               <Button type="button" variant="secondary">
@@ -200,6 +218,12 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           ))}
         </ul>
         {about && <p className="mb-2">{about}</p>}
+        {loaderData.takesFiles && (
+          <p className="mb-2">
+            A picture is an address, or the name of a file: one you send along, or one this project
+            has already. When you zip a folder, the name without the folder will do.
+          </p>
+        )}
         <p>
           An optional <code className="font-mono">id</code> column is kept as the task&apos;s
           external id and included in exports. Other columns are stored with the task.

@@ -19,6 +19,8 @@ const OPEN: Record<string, string> = {
   'routes/login-two-step.tsx': 'signing in, before anybody has a role',
   'routes/logout.tsx': 'signing out',
   'routes/forgot-password.tsx': 'asks for a new password, before anybody is known',
+  'routes/file.ts': 'pictures of finished tasks, asked again at every request',
+  'routes/file-again.ts': 'a new address for one of those',
   'routes/api-openapi.ts': 'the description of the API, the same for everybody',
   'routes/set-password.tsx': 'the link from a mail, before anybody is known',
   'routes/healthz.ts': 'says that the server runs, to anyone',

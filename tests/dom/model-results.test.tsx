@@ -150,6 +150,7 @@ describe('the import page', () => {
     models: { a: 'model_a', b: 'model_b' },
     audience: { teams: [], tags: [], people: [] },
     compared: null,
+    takesFiles: false,
   };
   const page = (models: typeof data.models) =>
     renderPage({

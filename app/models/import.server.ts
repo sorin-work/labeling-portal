@@ -16,11 +16,15 @@ import { internalImageHosts } from '~/lib/env.server';
 
 import { createBatch, earlierBatch, type CreateBatchResult } from './batches.server';
 import { followTaskHashes } from './duplicates.server';
+import { importFiles } from './files.server';
 import { wakeJobs } from '~/lib/jobs.server';
 import { projectSchema, requireProject } from './projects.server';
 
 export const SCHEMA_CHANGED =
   'The project’s schema was changed while the file was being read. Nothing was imported. Upload the file again.';
+
+const FILES_CHANGED =
+  'Another import or a deleted batch changed the pictures of this project at the same moment. Nothing was imported. Try again.';
 
 export type ImportFileResult =
   | {
@@ -31,6 +35,8 @@ export type ImportFileResult =
       /** the columns that name the models, and the rows that name none on one side or both */
       models?: { columns: ModelColumns; unnamed: number };
       duplicates: DuplicateReport | null;
+      /** pictures of the upload that no row names, where files were sent */
+      unusedFiles?: number;
     }
   | {
       ok: false;
@@ -67,6 +73,8 @@ export async function importFile(
     audience?: AudienceChoice;
     /** what to do with rows that are there already; they are taken in when it is left out */
     duplicates?: DuplicateChoice;
+    /** files the person sent before, by id (`startUpload`); rows can name what is in them */
+    uploads?: string[];
   },
 ): Promise<ImportFileResult> {
   const project = await requireProject(current, projectId, 'manageProjects');
@@ -82,10 +90,26 @@ export async function importFile(
   }
   const schema = projectSchema(project);
   const qualification = input.qualification ?? false;
-  const outcome = readImportFile(input.bytes, input.filename, schema, {
-    qualification,
-    internalImageHosts: internalImageHosts(),
-  });
+  const pictures = await importFiles(current.user.id, project, schema, input.uploads ?? []);
+  if (!pictures.ok) return { ok: false, status: 400, error: pictures.error };
+  const { files } = pictures;
+  const read = (problemOf?: (name: string) => string | null) =>
+    readImportFile(input.bytes, input.filename, schema, {
+      qualification,
+      internalImageHosts: internalImageHosts(),
+      fileProblem: problemOf,
+    });
+  // where rows can name files, a first reading only collects the names
+  let fileProblem: ((name: string) => string | null) | undefined;
+  if (files) {
+    const named = new Set<string>();
+    read((name) => {
+      named.add(name);
+      return null;
+    });
+    fileProblem = await files.check([...named]);
+  }
+  const outcome = read(fileProblem);
   if (!outcome.ok) {
     return {
       ok: false,
@@ -95,6 +119,17 @@ export async function importFile(
       more: outcome.more,
       unit: outcome.unit,
       validRows: outcome.validRows,
+    };
+  }
+  const kept = await files?.keep(outcome.rows);
+  if (kept && !kept.ok) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Nothing was imported: some of the pictures cannot be used.',
+      errors: kept.errors,
+      more: kept.more,
+      unit: outcome.format === 'JSON' ? 'item' : 'line',
     };
   }
   const name = input.name?.trim() || input.filename.replace(/\.[^.]+$/, '') || 'Import';
@@ -111,18 +146,35 @@ export async function importFile(
     token: current.token,
     audience: input.audience ?? null,
     duplicates: input.duplicates,
+    files: kept?.files,
+  }).catch(async (error: unknown) => {
+    await undoFiles(kept?.undo);
+    throw error;
   });
+  if (!created.ok || created.repeated) await undoFiles(kept?.undo);
   // not every task from before can be compared yet: a job goes through them
   const report = 'duplicates' in created ? created.duplicates : null;
   if (report && !report.complete) await followTaskHashes(project);
   // the project's rule runs after this request has been answered, as a job
   // that createBatch added with the batch
   if (created.ok && !created.repeated && created.batch.prelabelState === 'PENDING') wakeJobs();
+  // the uploads have been read; one that cannot be removed now goes within a day
+  if (created.ok) await undoFiles(files?.done);
   const columns = savedColumns(project);
   const result = settled(created);
-  return result.ok && columns && !qualification
-    ? { ...result, models: { columns, unnamed: countUnnamed(columns, outcome.rows) } }
-    : result;
+  if (!result.ok) return result;
+  return {
+    ...result,
+    ...(kept && input.uploads?.length ? { unusedFiles: kept.unused } : {}),
+    ...(columns && !qualification
+      ? { models: { columns, unnamed: countUnnamed(columns, outcome.rows) } }
+      : {}),
+  };
+}
+
+/** Removes files that are not needed. What fails is found again by the daily clean-up. */
+async function undoFiles(remove: (() => Promise<void>) | undefined): Promise<void> {
+  await remove?.().catch((error: unknown) => console.error('could not remove files', error));
 }
 
 function settled(result: CreateBatchResult): ImportFileResult {
@@ -146,6 +198,7 @@ function settled(result: CreateBatchResult): ImportFileResult {
       nothingLeft,
     };
   }
+  if (result.error === 'files_changed') return { ok: false, status: 409, error: FILES_CHANGED };
   if (result.error === 'audience') return { ok: false, status: 400, error: result.message };
   return { ok: false, status: 409, error: SCHEMA_CHANGED };
 }

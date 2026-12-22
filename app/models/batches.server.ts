@@ -28,6 +28,7 @@ import {
 } from './audience.server';
 import { queueMoved } from './automation-events.server';
 import { hashesMissing, lockImports, tasksWithHashes } from './duplicates.server';
+import { claimFiles, dropUnusedFiles, FilesChanged, type BatchFile } from './files.server';
 import { startPrelabel } from './prelabel.server';
 
 export type CreateBatchResult =
@@ -41,7 +42,8 @@ export type CreateBatchResult =
       /** rows that were there already; null for a qualification test, which is not compared */
       duplicates: DuplicateReport | null;
     }
-  | { ok: false; error: 'schema_changed' | 'key_reused' }
+  /** `files_changed`: a file its rows name was removed, or brought by another import */
+  | { ok: false; error: 'schema_changed' | 'key_reused' | 'files_changed' }
   /**
    * Nothing was written: the file has rows that are there already and the
    * choice was to stop then (`duplicates`), or to leave them out and that
@@ -129,6 +131,8 @@ export async function createBatch(
     audience?: AudienceChoice;
     /** what to do with rows that are there already; they are taken in when it is left out */
     duplicates?: DuplicateChoice;
+    /** the files of this installation that the rows name; they get their names here */
+    files?: BatchFile[];
   },
 ): Promise<CreateBatchResult> {
   const key = input.idempotencyKey ?? null;
@@ -141,6 +145,7 @@ export async function createBatch(
       const earlier = await earlierBatch(prisma, projectId, key, input.idempotencyHash ?? null);
       if (earlier) return earlier;
     }
+    if (error instanceof FilesChanged) return { ok: false, error: 'files_changed' };
     throw error;
   }
 }
@@ -239,6 +244,7 @@ async function writeBatch(
       })),
     });
     if (choice) await writeAudience(tx, batch.id, choice);
+    if (input.files?.length) await claimFiles(tx, projectId, input.files);
     // the job commits with the batch, so a crash cannot leave one without the other
     if (batch.prelabelState === 'PENDING') await startPrelabel(tx, batch.id);
     await logActivity(tx, {
@@ -478,6 +484,7 @@ export async function deleteBatch(
     }
     const tasks = await tx.task.count({ where: { batchId } });
     await tx.batch.delete({ where: { id: batchId } });
+    await dropUnusedFiles(tx, projectId);
     await logActivity(tx, {
       projectId,
       actorId,

@@ -17,6 +17,12 @@ import {
 import { TASK_HASH_JOB, taskHashJob } from './duplicates.server';
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { LLM_SUGGEST_JOB, llmSuggestJob } from './llm-suggest.server';
+import {
+  FILES_CLEANUP_JOB,
+  FILES_UNUSED_JOB,
+  filesCleanupJob,
+  filesUnusedJob,
+} from './files.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
 import {
   MAIL_DAY_JOB,
@@ -57,6 +63,8 @@ export const JOB_HANDLERS: JobHandlers = {
   [TASK_HASH_JOB]: taskHashJob,
   [WORK_SIGNS_DAY_JOB]: workSignsDayJob,
   [WORK_SIGNS_JOB]: workSignsJob,
+  [FILES_UNUSED_JOB]: filesUnusedJob,
+  [FILES_CLEANUP_JOB]: filesCleanupJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

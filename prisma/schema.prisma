@@ -315,6 +315,7 @@ model User {
   clientMarks           ClientReturn[]         @relation("ClientReturnMarkedBy")
   clientReturnsSettled  ClientReturn[]         @relation("ClientReturnResolvedBy")
   reviewPay             ReviewPay[]
+  fileUploads           FileUpload[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -461,6 +462,8 @@ model Project {
   reviewPay                ReviewPay[]
   datasetVersions          DatasetVersion[]
   datasetAnswers           DatasetAnswer[]
+  storedFiles              StoredFile[]
+  fileUploads              FileUpload[]
 
   @@index([orgId])
 }
@@ -2044,4 +2047,46 @@ model WorkSign {
   @@index([userId])
   @@index([otherId])
   @@index([decidedById])
+}
+
+/// A picture kept for the tasks of a project, in the folder or bucket the
+/// installation is set up with (lib/file-storage.server.ts). A task names it in
+/// its row (`cat-01.jpg`); the object is called after the project and this id,
+/// never after the name. Rows are written before their object and removed after
+/// it, so no object is ever without one.
+model StoredFile {
+  id        String    @id @default(cuid())
+  projectId String
+  /// what rows call it. Empty: no task uses it, either because the import that
+  /// brings it has not finished or because its last task is gone
+  name      String?
+  /// read from its first bytes, never from its name or what the browser said
+  type      String
+  bytes     Int
+  sha256    String
+  /// set when its last task went; the object is to be deleted
+  droppedAt DateTime?
+  createdAt DateTime  @default(now())
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+  @@index([droppedAt])
+}
+
+/// A zip or a picture somebody is sending for an import. Nothing in it has been
+/// looked at, so it is never shown to anyone: the import reads it, keeps what its
+/// rows name as `StoredFile` and removes it. One nobody used goes after a day.
+model FileUpload {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  name      String
+  /// the size the browser announced, which the storage holds it to
+  bytes     Int
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([userId, createdAt])
 }

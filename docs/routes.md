@@ -69,6 +69,7 @@ that name clients.
 | `/audit`                            | The organisation's audit trail           | admin                                        |
 | `/account`                          | Password, sessions, tokens, teams, mail  | signed in, clients too (without tokens)      |
 | `/notifications`                    | Your notifications; POST marks them read | signed in, clients too                       |
+| `/files/:sealed`                    | A picture the portal keeps               | the person it was made for, with the task    |
 | `/client`                           | The projects of a client                 | clients                                      |
 | `/client/projects/:id`              | Progress by batch, download              | clients added to the project                 |
 | `.../batches/:batchId`              | Finished tasks; accept or send back      | the same                                     |
@@ -176,6 +177,17 @@ The settings page takes `intent=model-columns` with `modelA` and `modelB`, the
 columns that say which model wrote each side; both empty takes them away. The
 results page and its CSV read one condition from `field`, `op` and `value`, as
 the task table does.
+
+`/projects/:id/uploads` takes the files of an import, for managers and from a
+page of this site: POST `{ name, bytes }` as JSON answers `{ ok, id, address }`,
+the browser PUTs the file to `address`, and the import form posts the ids in
+`uploads`, separated by spaces. DELETE `{ id }` removes one. With a folder as
+storage the address is `/uploads/:id` with a date and a signature, which takes
+exactly the announced number of bytes; with a bucket it is the bucket's.
+`/files/:sealed` needs `until` and `sig` from the page that showed the task, and
+answers 410 once it has run out and 404 for everything else that is wrong.
+`/files/:sealed/again` answers `{ address }`, a new one, while the person may
+still see the task. See [files](files.md).
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.

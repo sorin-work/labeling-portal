@@ -14,6 +14,7 @@ import { forbidden, notFound } from '~/lib/http';
 import { projectTitle } from '~/lib/meta';
 import { findDispute, resolveDispute, whyNotSettle } from '~/models/disputes.server';
 import { projectCategories } from '~/models/error-categories.server';
+import { pageTaskData } from '~/models/files.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
 import type { Route } from './+types/project-dispute';
@@ -58,7 +59,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     task: {
       id: assignment.task.id,
       externalId: assignment.task.externalId,
-      data: withoutModels(project, assignment.task.data),
+      data: withoutModels(project, await pageTaskData(current.user.id, project, assignment.task)),
     },
   };
 }

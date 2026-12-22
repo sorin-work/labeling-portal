@@ -194,7 +194,11 @@ describe('the account page', () => {
     const choice = await screen.findByLabelText('Work sent back');
     expect((choice as HTMLSelectElement).value).toBe('daily');
     expect(within(choice).getAllByRole('option')).toHaveLength(3);
-    expect(screen.queryByText(/gold/i)).toBeNull();
+    // the scopes of a token do mention it, for managers
+    const labels = screen
+      .getAllByRole('combobox')
+      .map((field) => (field as HTMLSelectElement).labels[0]?.textContent);
+    expect(labels.join()).not.toMatch(/gold/i);
     await expectAccessible();
   });
 });

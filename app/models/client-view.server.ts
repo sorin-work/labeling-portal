@@ -1,3 +1,4 @@
+import { pageTaskData } from './files.server';
 import { withoutModels } from '~/domain/model-columns';
 import type { Prisma, Project } from '@prisma/client';
 
@@ -191,7 +192,7 @@ export async function clientVerdicts(batchId: string) {
  * there are several, and what came of it when it was sent back. Null for every
  * other task, so a gold task answers the same as one that does not exist.
  */
-export async function clientTask(project: Project, taskId: string) {
+export async function clientTask(current: CurrentUser, project: Project, taskId: string) {
   const task = await prisma.task.findFirst({
     where: { id: taskId, projectId: project.id, ...FINISHED_TASKS },
     select: {
@@ -263,7 +264,9 @@ export async function clientTask(project: Project, taskId: string) {
     externalId: task.externalId,
     // the row as whoever labeled it had it: without the id column of the import, and
     // without which model wrote an answer, since a client judges the result here
-    data: withoutImportId(withoutModels(project, task.data)),
+    data: withoutImportId(
+      withoutModels(project, await pageTaskData(current.user.id, project, task)),
+    ),
     result: task.consensus as Answer | null,
     batch: { id: batch.id, name: batch.name },
     // one answer is the result already

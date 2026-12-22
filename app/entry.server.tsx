@@ -7,12 +7,16 @@ import { renderToPipeableStream } from 'react-dom/server';
 import type { EntryContext } from 'react-router';
 import { ServerRouter } from 'react-router';
 
+import { fileStorage } from '~/lib/file-storage.server';
 import { jobsInWeb, runJobWorker, startJobs } from '~/models/jobs.server';
 
 // The server entry of React Router, as it ships, plus the background jobs:
 // the web process runs the job loop unless JOBS_IN_WEB=false. The worker
 // service loads this build too and calls `runJobWorker` (docker/worker.mjs).
 export { runJobWorker };
+
+// half a setup of the file storage stops the server here, with what is missing
+fileStorage();
 
 declare global {
   var __jobSignals: (() => void) | undefined;

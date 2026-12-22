@@ -24,7 +24,7 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request, { clients: true });
   const project = await requireClientProject(current, params.projectId);
-  const task = await clientTask(project, params.taskId);
+  const task = await clientTask(current, project, params.taskId);
   if (!task) throw notFound('Task not found');
   return { projectId: project.id, schema: projectSchema(project), task };
 }

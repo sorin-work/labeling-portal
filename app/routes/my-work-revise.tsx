@@ -41,6 +41,7 @@ import { notFound } from '~/lib/http';
 import { checksForPage } from '~/models/checks.server';
 import { disputeTerms, openDispute, withdrawDispute } from '~/models/disputes.server';
 import { projectCategories } from '~/models/error-categories.server';
+import { pageTaskData } from '~/models/files.server';
 import { instructionsNews } from '~/models/instructions.server';
 import { mayOpenProject, projectSchema } from '~/models/projects.server';
 import { resubmitAssignment } from '~/models/queue.server';
@@ -124,7 +125,12 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       : {}),
     schema,
     checks: checksForPage(assignment),
-    data: withoutImportId(withoutModels(assignment.project, assignment.task.data)),
+    data: withoutImportId(
+      withoutModels(
+        assignment.project,
+        await pageTaskData(user.id, assignment.project, assignment.task),
+      ),
+    ),
     answer: assignment.answer as Answer,
     draft: draft.answer,
     draftNote: droppedNote(schema, draft.dropped),

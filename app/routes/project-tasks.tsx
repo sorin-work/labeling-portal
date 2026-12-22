@@ -119,7 +119,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const [rows, cards, shownPictures] = await Promise.all([
     taskRows(project, page.ids, shown, now),
     taskRows(project, onBoard, [], now),
-    show === 'gallery' ? taskPictures(project, page.ids) : null,
+    show === 'gallery' ? taskPictures(current.user.id, project, page.ids) : null,
   ]);
   const cardOf = new Map(cards.map((row) => [row.id, row]));
   const board: BoardData | null = stages && {

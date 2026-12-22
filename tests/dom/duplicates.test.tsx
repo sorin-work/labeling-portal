@@ -18,6 +18,7 @@ const loaderData: Awaited<ReturnType<typeof importLoader>> = {
   models: null,
   audience: { teams: [], tags: [], people: [] },
   compared: null,
+  takesFiles: false,
 };
 
 const report: DuplicateReport = {

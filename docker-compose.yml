@@ -57,8 +57,19 @@ services:
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       SMTP_ALLOW_PLAIN: ${SMTP_ALLOW_PLAIN:-false}
+      # Pictures the app keeps itself, for imports whose rows name files instead
+      # of addresses (docs/files.md). Empty: off. /app/files is the app-files
+      # volume; or leave it empty and name a bucket of an S3-compatible service.
+      FILES_DIR: ${FILES_DIR:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_BUCKET_IN_HOST: ${S3_BUCKET_IN_HOST:-}
     volumes:
       - app-data:/app/data
+      - app-files:/app/files
     depends_on:
       db:
         condition: service_healthy
@@ -93,9 +104,18 @@ services:
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       SMTP_ALLOW_PLAIN: ${SMTP_ALLOW_PLAIN:-false}
+      # it deletes the pictures of deleted batches
+      FILES_DIR: ${FILES_DIR:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_BUCKET_IN_HOST: ${S3_BUCKET_IN_HOST:-}
     # the same generated session secret as the app
     volumes:
       - app-data:/app/data
+      - app-files:/app/files
     depends_on:
       db:
         condition: service_healthy
@@ -123,8 +143,12 @@ services:
     volumes:
       - ./docker/backup.sh:/backup.sh:ro
       - ${BACKUP_DIR:-./backups}:/backups
+      # the pictures: copied after each dump, and put back by a restore
+      - app-files:/files
 
 volumes:
   db-data:
   # the session secret made on first start, when SESSION_SECRET is unset
   app-data:
+  # pictures, with FILES_DIR=/app/files
+  app-files:

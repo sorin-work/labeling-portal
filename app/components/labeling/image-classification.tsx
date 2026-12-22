@@ -35,7 +35,6 @@ export function ImageClassification({
     <TaskPanes {...inUse}>
       <TaskSource label="Picture">
         <TaskImage
-          src={src}
           image={image}
           alt="The image to classify"
           readOnly={readOnly}
