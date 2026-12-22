@@ -98,7 +98,8 @@ many beyond those), `unit` (`line`, or `item` for a JSON array) and
 
 The same file as the download on the export page, with the same parameters:
 `format` (`jsonl`, `csv`, `coco`, `conll`, `yolo`, `voc`), `scope`
-(`complete` or `all`), `batch` and `annotators=email`. Managers and admins.
+(`complete` or `all`), `batch`, `annotators=email` and `versions=yes`. Managers
+and admins.
 Every download is recorded in the audit trail; a `HEAD` request gets the
 headers only and is not recorded.
 
