@@ -2,25 +2,42 @@ import type { Prisma } from '@prisma/client';
 import { useState } from 'react';
 import { data, Form, Link, redirect, useNavigation } from 'react-router';
 
+import { CommentPanel } from '~/components/comment-panel';
 import { DisputePanel } from '~/components/dispute-panel';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { LabelingInterface } from '~/components/labeling';
+import { HAND_IN_ANYWAY, SubmissionChecks } from '~/components/submission-checks';
+import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
 import { Alert, Button, Card } from '~/components/ui';
 import { useActiveTime } from '~/components/use-active-time';
 import { useDraftSave } from '~/components/use-draft-save';
+import {
+  InstructionsButton,
+  InstructionsPanel,
+  ReadInstructions,
+  useInstructions,
+  useWorkView,
+  ViewOptions,
+  WorkFrame,
+  type WorkView,
+} from '~/components/work-view';
 import { parseAnswerJson, validateAnswer, type Answer } from '~/domain/answers';
+import { parseConfirmed } from '~/domain/checks';
 import { annotatorDisputeState, DISPUTE_REFUSALS, parseDisputeReason } from '~/domain/disputes';
 import { droppedNote, fitDraft } from '~/domain/drafts';
 import { describeGoldAnswer, formatGoldScore, goldFeedback } from '~/domain/gold';
 import { withoutImportId } from '~/domain/import';
+import { renderMarkdown } from '~/domain/markdown';
 import { requireUser } from '~/lib/auth.server';
 import { userTag } from '~/lib/user-tag.server';
 import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
+import { checksForPage } from '~/models/checks.server';
 import { countResolvers, openDispute, withdrawDispute } from '~/models/disputes.server';
 import { projectSchema } from '~/models/projects.server';
 import { resubmitAssignment } from '~/models/queue.server';
+import { workView } from '~/models/work-layout.server';
 
 import type { Route } from './+types/my-work-revise';
 
@@ -88,7 +105,16 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     },
     id: assignment.id,
     projectName: assignment.project.name,
+    view: await workView(assignment.project, user.id),
+    instructionsHtml: renderMarkdown(assignment.project.instructions),
+    // since they handed it in: the revision has to follow the new ones
+    instructionsChanged: Boolean(
+      assignment.project.instructionsUpdatedAt &&
+      assignment.submittedAt &&
+      assignment.project.instructionsUpdatedAt > assignment.submittedAt,
+    ),
     schema,
+    checks: checksForPage(assignment),
     data: withoutImportId(assignment.task.data as Record<string, unknown>),
     answer: assignment.answer as Answer,
     draft: draft.answer,
@@ -136,7 +162,12 @@ export async function action({ request, params }: Route.ActionArgs) {
   const result = await resubmitAssignment(assignment.id, user.id, {
     answer: checked.answer as Prisma.InputJsonValue,
     activeSeconds: Number(form.get('activeSeconds') ?? 0),
+    confirmed:
+      form.get('intent') === HAND_IN_ANYWAY ? parseConfirmed(form.get('seenWarnings')) : [],
   });
+  if (!result.ok && result.error === 'checks') {
+    return data({ error: null, refused: result.findings }, { status: 422 });
+  }
   if (!result.ok) {
     const error =
       result.error === 'disputed'
@@ -153,10 +184,11 @@ export async function action({ request, params }: Route.ActionArgs) {
  * without the key the first one's answer would be saved as the other's draft.
  */
 export default function Revise(props: Route.ComponentProps) {
-  return <RevisePage key={props.loaderData.id} {...props} />;
+  const view = useWorkView(props.loaderData.schema.kind, props.loaderData.view);
+  return <RevisePage key={props.loaderData.id} {...props} view={view} />;
 }
 
-function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
+function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { view: WorkView }) {
   const { projectName, schema, data: taskData, answer, feedback, mode, corrected } = loaderData;
   const [value, setValue] = useState<Answer>(loaderData.draft ?? answer);
   // a picture that did not load cannot be revised and handed in again
@@ -166,12 +198,29 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
   // saved with the draft, so a reload does not start the count again
   const { editable } = loaderData;
   const [activeSeconds, raiseActiveSeconds] = useActiveTime(loaderData.draftSeconds, editable);
+  const instructions = useInstructions(view.layout, loaderData.instructionsChanged);
+  // only a revision has the instructions on the page, and with them their key
+  useHotkeyPage(mode === 'revise' ? 'revise' : null, editable ? 'labeling' : 'viewing');
+  usePageHotkeys((action) => {
+    if (action !== 'instructions') return false;
+    instructions.toggle();
+    return true;
+  });
   const disputePanel = (
     <DisputePanel
       dispute={loaderData.dispute}
       until={loaderData.disputeUntil}
       closed={loaderData.disputeClosed}
       busy={navigation.state !== 'idle'}
+    />
+  );
+  const comments = (
+    <CommentPanel
+      place={{ assignmentId: loaderData.id }}
+      schema={schema}
+      data={taskData}
+      answers={{ [loaderData.id]: editable ? value : answer }}
+      live={editable}
     />
   );
   // nothing is saved in compare mode: the answer there cannot change
@@ -195,10 +244,14 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
   if (mode === 'compare' || mode === 'gold') {
     const { goldCheck } = loaderData;
     return (
-      <div className="space-y-4">
-        <Link to="/my-work" className="text-sm text-indigo-700 hover:underline">
-          ← My work
-        </Link>
+      // two answers side by side already: only the size and the spacing are theirs to choose
+      <WorkFrame view={view}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Link to="/my-work" className="mr-auto text-sm text-indigo-700 hover:underline">
+            ← My work
+          </Link>
+          <ViewOptions view={view} />
+        </div>
         <h1 className="text-xl font-semibold">
           {goldCheck ? 'Gold check' : 'Reviewer correction'}: {projectName}
         </h1>
@@ -217,7 +270,7 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
         {actionData?.error && <Alert>{actionData.error}</Alert>}
         {disputePanel}
         <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
+          <Card className="task-card">
             <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
               Your answer
             </h2>
@@ -230,7 +283,7 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
               viewKey={`${loaderData.id}:answer`}
             />
           </Card>
-          <Card>
+          <Card className="task-card">
             <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
               {goldCheck ? 'Expected answer' : 'Corrected'}
             </h2>
@@ -244,58 +297,88 @@ function RevisePage({ loaderData, actionData }: Route.ComponentProps) {
             />
           </Card>
         </div>
-      </div>
+        {comments}
+      </WorkFrame>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <Link to="/my-work?filter=returned" className="text-sm text-indigo-700 hover:underline">
-        ← My work
-      </Link>
-      <h1 className="text-xl font-semibold">Revise: {projectName}</h1>
-      {loaderData.takenBack && (
-        <p className="rounded-md bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">
-          You took this task back. Change your answer and hand it in again; it goes where it would
-          have gone the first time.
-        </p>
-      )}
-      {feedback && (
-        <div className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
-          <div className="font-medium">Reviewer feedback</div>
-          <p className="mt-1 whitespace-pre-wrap">{feedback}</p>
+    <WorkFrame view={view} instructions={instructions}>
+      <div className="work-main">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Link
+            to="/my-work?filter=returned"
+            className="mr-auto text-sm text-indigo-700 hover:underline"
+          >
+            ← My work
+          </Link>
+          <InstructionsButton view={view} instructions={instructions} page="revise" />
+          <ViewOptions view={view} onLayout={instructions.close} />
         </div>
-      )}
-      {actionData?.error && <Alert>{actionData.error}</Alert>}
-      {disputePanel}
-      {loaderData.draftNote && <Alert tone="info">{loaderData.draftNote}</Alert>}
-      <Card>
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          {editable ? 'Your revised answer' : 'Your answer'}
-        </h2>
-        <LabelingInterface
-          // a history of its own for editing; going read-only and back adds no steps
-          key={editable ? 'edit' : 'view'}
-          schema={schema}
-          data={taskData}
-          value={editable ? value : answer}
-          onChange={setValue}
-          readOnly={!editable}
-          viewKey={loaderData.id}
-          onImageFailed={setImageFailed}
-        />
-      </Card>
-      {editable && (
-        <Form method="post" className="flex items-center gap-3">
-          <input type="hidden" name="answer" value={JSON.stringify(value)} />
-          <input type="hidden" name="activeSeconds" value={activeSeconds} />
-          <Button type="submit" disabled={navigation.state !== 'idle' || imageFailed}>
-            Resubmit for review
-          </Button>
-          <DraftNote state={draftState} />
-          <KeyboardHelp page={null} schema={schema} />
-        </Form>
-      )}
-    </div>
+        <h1 className="text-xl font-semibold">Revise: {projectName}</h1>
+        {loaderData.takenBack && (
+          <p className="rounded-md bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">
+            You took this task back. Change your answer and hand it in again; it goes where it would
+            have gone the first time.
+          </p>
+        )}
+        {feedback && (
+          <div className="rounded-md bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+            <div className="font-medium">Reviewer feedback</div>
+            <p className="mt-1 whitespace-pre-wrap">{feedback}</p>
+          </div>
+        )}
+        {actionData?.error && <Alert>{actionData.error}</Alert>}
+        {disputePanel}
+        {loaderData.draftNote && <Alert tone="info">{loaderData.draftNote}</Alert>}
+        {loaderData.instructionsChanged && (
+          <Alert tone="info">
+            <p>The instructions were updated since you handed this in. Please read them again.</p>
+            <ReadInstructions instructions={instructions} />
+          </Alert>
+        )}
+        <Card className="task-card">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            {editable ? 'Your revised answer' : 'Your answer'}
+          </h2>
+          <LabelingInterface
+            // a history of its own for editing; going read-only and back adds no steps
+            key={editable ? 'edit' : 'view'}
+            schema={schema}
+            data={taskData}
+            value={editable ? value : answer}
+            onChange={setValue}
+            readOnly={!editable}
+            viewKey={loaderData.id}
+            onImageFailed={setImageFailed}
+          />
+        </Card>
+        {/* what the person should see before they hand in goes here, above the button */}
+        {editable && (
+          <Form method="post" className="flex flex-wrap items-center gap-3">
+            <input type="hidden" name="answer" value={JSON.stringify(value)} />
+            <input type="hidden" name="activeSeconds" value={activeSeconds} />
+            <SubmissionChecks
+              checks={loaderData.checks}
+              schema={schema}
+              data={taskData}
+              answer={value}
+              seconds={activeSeconds}
+              result={actionData}
+              disabled={navigation.state !== 'idle' || imageFailed}
+            />
+            <Button type="submit" disabled={navigation.state !== 'idle' || imageFailed}>
+              Resubmit for review
+            </Button>
+            <DraftNote state={draftState} />
+            <KeyboardHelp page="revise" schema={schema} />
+          </Form>
+        )}
+      </div>
+      <div className="work-side">
+        <InstructionsPanel html={loaderData.instructionsHtml} instructions={instructions} />
+        {comments}
+      </div>
+    </WorkFrame>
   );
 }

@@ -1,16 +1,25 @@
 import type { ProjectStatus } from '@prisma/client';
-import { data, Form } from 'react-router';
+import { data, Form, useNavigation } from 'react-router';
 
+import { CheckEditor } from '~/components/check-editor';
+import { LlmCheckLink } from '~/components/llm-check-form';
 import { ProjectForm } from '~/components/project-form';
+import { ProjectLimitsForm } from '~/components/project-limits-form';
 import { Alert, Button, Card } from '~/components/ui';
+import { readChecks } from '~/domain/checks';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
+import { parseProjectLimits } from '~/domain/project-limits';
 import { refusalMessage } from '~/domain/schema-diff';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { redirectWithFlash } from '~/lib/flash.server';
+import { toDay } from '~/lib/dates';
 import { badRequest } from '~/lib/http';
+import { setProjectChecks } from '~/models/checks.server';
+import { setProjectLimits } from '~/models/forecast.server';
+import { previewTasks } from '~/models/preview-tasks.server';
 import {
   duplicateProject,
   projectSchema,
@@ -36,6 +45,8 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'manageProjects');
+  const schema = projectSchema(project);
+  const { all, idle } = readChecks(project.checks, schema);
   return {
     project: {
       id: project.id,
@@ -60,9 +71,22 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       qualificationPassPercent: project.qualificationPassPercent,
       payMode: project.payMode,
       rate: centsToDecimal(project.rateCents),
+      workLayout: project.workLayout,
+      workLayoutLocked: project.workLayoutLocked,
+    },
+    limits: {
+      dueDate: project.dueDate ? toDay(project.dueDate) : '',
+      budget: project.budgetCents === null ? '' : centsToDecimal(project.budgetCents),
     },
     // lets the form show what a schema edit would break before it is saved
     usage: await schemaUsage(project.id),
+    checks: {
+      schema,
+      list: all,
+      idle: Object.fromEntries(idle.map(({ check, reason }) => [check.id, reason])),
+    },
+    // rows for the preview of the task builder
+    previewTasks: await previewTasks(project.id),
     prelabel: {
       text: project.prelabel === null ? '' : JSON.stringify(project.prelabel, null, 2),
       rules: rulesFor(projectSchema(project).kind).map((r) => ({
@@ -118,6 +142,51 @@ export async function action({ request, params }: Route.ActionArgs) {
       'Suggestion rule saved. It applies to batches imported from now on.',
     );
   }
+  if (intent === 'checks') {
+    const result = await setProjectChecks(
+      project.id,
+      String(form.get('checks') ?? ''),
+      current.user.id,
+    );
+    if (!result.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          checkErrors: result.errors,
+        },
+        { status: 400 },
+      );
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      'Checks saved. They apply to everything handed in from now on.',
+    );
+  }
+  if (intent === 'limits') {
+    const limits = parseProjectLimits(form);
+    if (!limits.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          limitErrors: limits.errors,
+        },
+        { status: 400 },
+      );
+    }
+    const { changed } = await setProjectLimits(project.id, limits.value, current.user.id);
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      changed ? 'Due date and budget saved.' : 'The due date and budget are as they were.',
+    );
+  }
   if (intent in STATUS_ACTIONS) {
     const change = STATUS_ACTIONS[intent];
     const changed = await setProjectStatus(project, current.user.id, change);
@@ -156,7 +225,8 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function ProjectSettings({ loaderData, actionData }: Route.ComponentProps) {
-  const { project, usage, prelabel } = loaderData;
+  const { project, usage, previewTasks, prelabel, checks, limits } = loaderData;
+  const navigation = useNavigation();
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="space-y-4 lg:col-span-2">
@@ -170,9 +240,17 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           key={project.schema}
           defaults={project}
           usage={usage}
+          tasks={previewTasks}
           errors={actionData?.errors}
           submitLabel="Save changes"
           allowTemplates={false}
+        />
+        <CheckEditor
+          checks={checks.list}
+          idle={checks.idle}
+          schema={checks.schema}
+          result={actionData}
+          busy={navigation.state !== 'idle'}
         />
       </div>
       <Card className="h-fit space-y-3">
@@ -200,6 +278,11 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             </Button>
           )}
         </Form>
+        <ProjectLimitsForm
+          key={`${limits.dueDate} ${limits.budget}`}
+          defaults={limits}
+          errors={actionData && 'limitErrors' in actionData ? actionData.limitErrors : undefined}
+        />
         <Form method="post" className="space-y-2 border-t border-slate-100 pt-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
             Suggested answers
@@ -246,6 +329,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
             </>
           )}
         </Form>
+        <LlmCheckLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">
             Start a new project with the same schema, instructions, rates and members.

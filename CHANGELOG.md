@@ -4,6 +4,28 @@
 
 ### Projects and setup
 
+- A visual builder for the task page of a project, with a preview that can
+  be tried out, undo and redo, and the JSON as a second tab
+- The settings and the new project page show the schema as controls first;
+  the text box is on the JSON tab
+- A project has a default layout for its labeling page and can fix it for
+  everyone (Settings, Labeling page). Both are in the audit trail and are
+  copied with the project
+- A table of all tasks in a project with filters, columns to choose, saved
+  views, and moving, exporting and using as gold for many tasks at once
+- Batches of equal priority are handed out in the order they were imported,
+  by time and no longer by their lowest task number
+- A Progress tab per project: answers per day, what is left by stage, how
+  long work waits for review, the median time per task, and a range of dates
+  for the end from the last two weeks, or the reason why there is none
+- Managers also see there what the project cost so far, the same amount as
+  on the pay report, and an estimate of the total
+- An optional due date and budget in the project settings. Admins and
+  project managers get one notification when the forecast passes either
+- Background jobs can run once a day by themselves
+- The demo data has a project in the middle of its run
+- The project tabs wrap on a desktop, and on a phone the row scrolls to the
+  open one
 - Schema edits are checked against stored work. The settings form refuses
   another kind or field name once tasks exist, removing or renaming a label,
   entity type or box label that answers use, turning off `multiple` or
@@ -18,6 +40,42 @@
 
 ### Importing and labeling
 
+- Custom forms: a new kind of project whose page is put together from texts,
+  pictures and questions, with questions that wait for an earlier answer.
+  Works with review, consensus, gold tasks, kappa on one main question,
+  import and export (`input_<id>` columns in CSV)
+- Editing a custom form that has work is checked question by question: what
+  stored answers use cannot be removed
+- The quality page says which question the kappa of a form is about
+- The demo has a "Support reply check" project with a custom form
+- Checks before a submission. A manager sets rules under Settings, without
+  JSON: working time, length of a text, words that must not be used,
+  repeated text, the same text as in the last answers, a label that needs
+  something else, the number of entities or boxes. A block refuses the work
+  and says why; a warning asks once and can be handed in anyway. Revised
+  work is checked too, and gold tasks like any other. The review page shows
+  the warnings an answer was handed in over, and the quality page counts how
+  often each check fired and was ignored
+- Layouts for the work and revise pages, under "View": standard, focus (only
+  the task; `e` shows the instructions), split (source left, answer right,
+  each scrolling on its own) and wide (instructions under the task), with
+  three text sizes and three steps of spacing. The choice is kept per person
+  and labeling kind. Switching keeps the answer, its undo history and the
+  zoom of a picture
+- The revise page shows the instructions, and says when they changed since
+  the work was handed in
+- The score table of a comparison fits a phone, the entity cursor scrolls
+  into view in long texts, and areas that scroll can be reached with Tab
+- Comments on tasks: ask about a task, a field, an entity or a box from the
+  work page, and keep the task or let it go. Reviewers and managers answer
+  there and on the review and task pages, `@name` tells someone, and threads
+  are resolved and reopened. Annotators only see threads on their own work
+- A Comments tab per project with the open threads, and "Your questions" for
+  annotators
+- Notifications for mentions, replies and comments on one's work, without
+  the text
+- Managers can remove a comment; its text is deleted and the audit trail
+  says so
 - Undo and redo for entity spans, as for boxes: Ctrl+Z, Ctrl+Shift+Z (or
   Ctrl+Y, now in both) and two buttons. Marking, removing and changing a span's type are steps, taking
   the suggestion is one too, and each undo says what came back or went. It
@@ -154,6 +212,35 @@
 
 ### Review and quality
 
+- Language model check, off by default: a manager's rules in plain words are
+  held against each submission or a share of them, and reviewers see a
+  verdict and a reason per rule. It never approves, sends back or changes
+  pay; at most it lists work accepted unseen for a spot check. Needs
+  `ANTHROPIC_API_KEY` on the server and a switch per project, and sends the
+  task and the answer to the Claude API. With a daily limit, token totals
+  and "Try it" on reviewed work
+- A review page made for reviewing: the answer, what is known about it
+  beside it (earlier rounds, time spent, how the annotator's other work
+  went, the instructions), and a decision bar that stays in sight. Revised
+  work opens with what changed since it was sent back, listed in words and
+  marked in the text or on the image. It can also be compared with the
+  suggestion or with another accepted answer, which stays closed until the
+  reviewer opens it. `c` goes to the comparison
+- The review queue is a strip on the review page and can be filtered by
+  annotator, batch and why the work was picked. The filters stay on while
+  reviewing
+- Every review keeps the answer it was about. Rounds from before this
+  version show their answer only where it was still known
+- Quality audits, on the Audits tab: a manager draws a random sample of
+  accepted work by batch, annotator, reviewer or date, and people who had no
+  hand in it record what is right and wrong, with a category, a severity and
+  a note. The result is an error rate with its 95% range, by annotator,
+  reviewer and category, with a CSV. An audit changes nothing about the
+  work, its pay, consensus or gold scores
+- An audit view of one item: the answer as it stood, everything that
+  happened to it, and the findings beside it, with shortcuts for all of it
+- Making and closing an audit, asking a reviewer and downloading the results
+  are in the audit trail
 - Notifications inside the app, with an unread count in the header and a
   `/notifications` page: work sent back or corrected, a dispute opened (to
   admins and managers) and settled (to the annotator and the reviewer), a
@@ -263,6 +350,9 @@ the period of its approval.
 
 ### Operations
 
+- `ANTHROPIC_API_KEY`, passed to the app and the worker by the compose file.
+  New dependency: `@anthropic-ai/sdk`
+- Jobs that wait for another service run beside the others
 - The compose file has no sample `SESSION_SECRET` any more: without one the
   container makes a random secret on its first start and keeps it in a
   volume. Production refuses a published sample value
@@ -355,6 +445,7 @@ the period of its approval.
 
 ### Fixes
 
+- Deleting a batch waits for tasks that are being moved into it
 - With gold spacing on, annotators claiming at the same moment could get a
   gold task as their first task of a session, while a regular task they could
   have had stayed one answer short, because the regular tasks being claimed

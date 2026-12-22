@@ -146,6 +146,8 @@ describe('schemaUsage', () => {
       ties: {},
       scored: {},
       dimensions: new Map(),
+      inputs: new Map(),
+      options: new Map(),
     } satisfies SchemaUsage);
   });
 
@@ -196,6 +198,8 @@ describe('schemaUsage', () => {
         ['accuracy', { submission: 3 }],
         ['safety', { submission: 2 }],
       ]),
+      inputs: new Map(),
+      options: new Map(),
     } satisfies SchemaUsage);
   });
 

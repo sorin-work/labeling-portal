@@ -11,6 +11,7 @@ import {
   type Credit,
   type Interval,
 } from '~/domain/active-time';
+import type { Finding } from '~/domain/checks';
 import { startOfUtcDay, underLimit } from '~/domain/daily-limit';
 import { sameAnswer } from '~/domain/gold';
 import { payableSince } from '~/domain/payouts';
@@ -26,11 +27,14 @@ import {
   retryOnLockConflict,
   utc,
 } from '~/lib/db.server';
+import { wakeJobs } from '~/lib/jobs.server';
 
 import { logActivity } from './activity.server';
+import { checkBeforeStoring } from './checks.server';
 import { notify } from './notifications.server';
 import { blockedByDispute } from './disputes.server';
 import { scoreGoldSubmission } from './gold.server';
+import { startLlmCheck } from './llm-check.server';
 import { isAnnotatorFlagged } from './quality.server';
 import { refreshTaskStatus } from './tasks.server';
 
@@ -193,8 +197,8 @@ function goldDueCtes(options: Omit<PickOptions, 'wait'>, goldEvery: number): Pri
  * 1. With gold spacing on, the kind of task that is wanted now (gold when one
  *    is due, a regular task otherwise) comes first and the other kind second,
  *    so the queue never runs dry while something eligible is left.
- * 2. Batches that are not paused, the highest priority first, then in import
- *    order (by their first position).
+ * 2. Batches that are not paused, the highest priority first, then in the
+ *    order they were imported.
  * 3. Inside a batch, by position or, in a shuffled project, by an HMAC of
  *    the annotator and the task keyed with the project's secret: an order of
  *    their own for everyone, always the same one for the same person, and
@@ -255,6 +259,10 @@ export function nextTaskSql(options: PickOptions): Prisma.Sql {
       WHERE b."projectId" = ${project.id} AND b."pausedAt" IS NULL
       ORDER BY
         b.priority DESC,
+        -- when it was imported, and not its lowest task number: a task that is
+        -- moved to another batch keeps its number, and must not pull the
+        -- batch forward in the queue
+        b."createdAt",
         (SELECT min(f.position) FROM "Task" f WHERE f."batchId" = b.id) NULLS LAST,
         b.id
     ) b
@@ -518,6 +526,14 @@ export async function claimNextTask(
 
 export type AssignmentError = 'not_found' | 'not_active' | 'expired';
 
+/** The project's rule checks refused the answer; nothing about the work has changed. */
+export type RefusedByChecks = { ok: false; error: 'checks'; findings: Finding[] };
+
+/** What handing in over warnings leaves on the submission. */
+function warningsToKeep(ignored: object[]) {
+  return { checkWarnings: ignored.length > 0 ? (ignored as Prisma.InputJsonValue) : Prisma.DbNull };
+}
+
 async function ownActive(assignmentId: string, userId: string) {
   const assignment = await prisma.assignment.findFirst({ where: { id: assignmentId, userId } });
   if (!assignment) return { error: 'not_found' as const };
@@ -660,10 +676,14 @@ export async function submitAssignment(
     reviewRequired: boolean;
     /** share of submissions that go to review; everything when left out */
     reviewSamplePercent?: number;
+    /** the warnings of the rule checks the annotator has seen and hands the work in over */
+    confirmed?: readonly string[];
   },
   now = new Date(),
   random: () => number = Math.random,
-): Promise<{ ok: true; assignment: Assignment } | { ok: false; error: AssignmentError }> {
+): Promise<
+  { ok: true; assignment: Assignment } | { ok: false; error: AssignmentError } | RefusedByChecks
+> {
   const found = await ownActive(assignmentId, userId);
   if ('error' in found) return { ok: false, error: found.error! };
   if (found.assignment.expiresAt <= now) {
@@ -686,7 +706,9 @@ export async function submitAssignment(
   // gold tasks are scored against their known answer instead of being reviewed
   const task = await prisma.task.findUniqueOrThrow({
     where: { id: found.assignment.taskId },
-    include: { project: { select: { schema: true, orgId: true, timeLimitMinutes: true } } },
+    include: {
+      project: { select: { schema: true, orgId: true, timeLimitMinutes: true, checks: true } },
+    },
   });
 
   // The sample is drawn here, once, and the outcome is stored. Nothing that
@@ -702,7 +724,7 @@ export async function submitAssignment(
       : { review: false, sample: null };
 
   const reviewStatus = sampling.review ? 'PENDING' : 'NOT_REQUIRED';
-  const assignment = await retryOnLockConflict(() =>
+  const outcome = await retryOnLockConflict(() =>
     prisma.$transaction(async (tx) => {
       // The person's clock first, in every transaction that credits time: the
       // claim is credited only the minutes of its window that no other work of
@@ -710,6 +732,34 @@ export async function submitAssignment(
       const clock = await lockWorkClock(tx, task.project.orgId, userId, now);
       // then the task row, before the assignment row (lockTaskOfAssignment)
       await lockTaskOfAssignment(tx, assignmentId);
+      // The rule checks, before anything is scored or credited and the same
+      // for every task. Only for a claim that is still active: the second post
+      // of a form answers "not yours" below, not with warnings.
+      const claim = await tx.assignment.findFirst({
+        where: { id: assignmentId, status: 'ACTIVE' },
+        select: { draftSeconds: true },
+      });
+      if (!claim) return null;
+      const checked = await checkBeforeStoring(
+        tx,
+        {
+          assignmentId,
+          projectId: found.assignment.projectId,
+          userId,
+          project: task.project,
+          answer: input.answer,
+          // the time the page counted, no more than has passed; not the credit,
+          // which leaves out minutes that other work was credited
+          seconds: clampActiveSeconds(
+            Math.max(input.activeSeconds || 0, claim.draftSeconds),
+            found.assignment.claimedAt,
+            now,
+          ),
+          confirmed: input.confirmed ?? [],
+        },
+        now,
+      );
+      if (!checked.ok) return checked;
       const credit = creditTime({
         reported: clock ? input.activeSeconds : 0,
         start: found.assignment.claimedAt,
@@ -749,6 +799,7 @@ export async function submitAssignment(
           goldScore,
           reviewStatus,
           reviewSample: sampling.sample,
+          ...warningsToKeep(checked.ignored),
           activeSeconds: credit.seconds,
           ...NO_DRAFT,
         },
@@ -759,11 +810,14 @@ export async function submitAssignment(
       if (submitted && !sampling.review && !task.isGold) {
         await refreshTaskStatus(submitted.taskId, tx, now);
       }
-      return submitted;
+      if (submitted && !task.isGold) await startLlmCheck(tx, submitted, now);
+      return submitted ? { ok: true as const, assignment: submitted } : null;
     }),
   );
-  if (!assignment) return { ok: false, error: 'not_active' };
-  return { ok: true, assignment };
+  if (!outcome) return { ok: false, error: 'not_active' };
+  if (!outcome.ok) return { ok: false, error: 'checks', findings: outcome.findings };
+  wakeJobs(); // a check of the work may have been added with it
+  return outcome;
 }
 
 export async function skipAssignment(
@@ -794,9 +848,10 @@ const REVISION_FIELDS = {
   activeSeconds: true,
   draftSeconds: true,
   takenBackFrom: true,
+  projectId: true,
   taskId: true,
   task: { select: { isGold: true } },
-  project: { select: { timeLimitMinutes: true, orgId: true, schema: true } },
+  project: { select: { timeLimitMinutes: true, orgId: true, schema: true, checks: true } },
 } satisfies Prisma.AssignmentSelect;
 
 type Revised = Prisma.AssignmentGetPayload<{ select: typeof REVISION_FIELDS }>;
@@ -821,16 +876,23 @@ function limitSeconds(assignment: Revised): number {
 export async function resubmitAssignment(
   assignmentId: string,
   userId: string,
-  input: { answer: Prisma.InputJsonValue; activeSeconds: number },
+  input: {
+    answer: Prisma.InputJsonValue;
+    activeSeconds: number;
+    /** the warnings of the rule checks the annotator has seen and hands the work in over */
+    confirmed?: readonly string[];
+  },
   now = new Date(),
-): Promise<{ ok: true } | { ok: false; error: AssignmentError | 'disputed' }> {
+): Promise<{ ok: true } | { ok: false; error: AssignmentError | 'disputed' } | RefusedByChecks> {
   // which organisation's clock to take, read without a lock: the project of
   // an assignment never changes
   const owner = await prisma.assignment.findFirst({
     where: { id: assignmentId, userId },
     select: { project: { select: { orgId: true } } },
   });
-  return retryOnLockConflict(() =>
+  type Outcome =
+    { ok: true } | { ok: false; error: AssignmentError | 'disputed' } | RefusedByChecks;
+  const revised: Outcome = await retryOnLockConflict(() =>
     prisma.$transaction(async (tx) => {
       // the full order (docs/architecture.md): the person's clock, then the
       // task row, then the assignment row
@@ -847,6 +909,30 @@ export async function resubmitAssignment(
       // the page counts on from the time saved with the draft, so the form has
       // at least that much; the larger one counts if it does not
       const reported = Number.isFinite(input.activeSeconds) ? input.activeSeconds : 0;
+      // the rule checks run on revised work too, with the time of the whole
+      // assignment: what it was credited before and what revising took
+      const checked = current
+        ? await checkBeforeStoring(
+            tx,
+            {
+              assignmentId,
+              projectId: current.projectId,
+              userId,
+              project: current.project,
+              answer: input.answer,
+              seconds:
+                current.activeSeconds +
+                clampActiveSeconds(
+                  Math.max(reported, current.draftSeconds),
+                  revisingSince(current, now),
+                  now,
+                ),
+              confirmed: input.confirmed ?? [],
+            },
+            now,
+          )
+        : { ok: true as const, ignored: [] };
+      if (!checked.ok) return { ok: false, error: 'checks', findings: checked.findings };
       const credit =
         current && clock
           ? creditTime({
@@ -886,6 +972,7 @@ export async function resubmitAssignment(
           // that included it is not changed
           payableAt: accepted ? (current?.submittedAt ?? now) : null,
           takenBackFrom: null,
+          ...warningsToKeep(checked.ignored),
           ...gold,
           activeSeconds: { increment: credit.seconds },
           ...NO_DRAFT,
@@ -895,6 +982,9 @@ export async function resubmitAssignment(
       if (result.count > 0 && accepted && current && !current.task.isGold) {
         await refreshTaskStatus(current.taskId, tx, now);
       }
+      if (result.count > 0 && current && !current.task.isGold) {
+        await startLlmCheck(tx, { id: assignmentId, projectId: current.projectId }, now);
+      }
       if (result.count === 0) {
         const exists = await tx.assignment.count({ where: { id: assignmentId, userId } });
         return { ok: false, error: exists ? 'not_active' : 'not_found' };
@@ -902,6 +992,8 @@ export async function resubmitAssignment(
       return { ok: true };
     }),
   );
+  if (revised.ok) wakeJobs();
+  return revised;
 }
 
 /** Hands a claim back without an answer so someone else can take it. */

@@ -9,6 +9,7 @@ import {
 
 import { payableSince } from '~/domain/payouts';
 import { holdCutoff } from '~/domain/review-hold';
+import { isFiltered, type ReviewFilter } from '~/domain/review-queue';
 import { spotCheckRefusal, type SpotCheckForm, type SpotCheckRefusal } from '~/domain/spot-check';
 import { lockTaskOfAssignment, prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
@@ -55,38 +56,50 @@ async function refusal(db: Prisma.TransactionClient, assignmentId: string): Prom
   return pending ? 'held' : 'not_pending';
 }
 
+/** The waiting submissions a filter leaves; with `notBy`, without that person's own work. */
+export function pendingWhere(
+  projectId: string,
+  filter: ReviewFilter = {},
+  notBy?: string,
+): Prisma.AssignmentWhereInput {
+  return {
+    projectId,
+    status: 'SUBMITTED',
+    reviewStatus: 'PENDING',
+    ...(filter.annotator ? { userId: filter.annotator } : {}),
+    ...(filter.batch ? { task: { batchId: filter.batch } } : {}),
+    ...(filter.sample ? { reviewSample: filter.sample === 'ALL' ? null : filter.sample } : {}),
+    ...(notBy ? { NOT: { userId: notBy } } : {}),
+  };
+}
+
 /** Submissions waiting for review in a project, oldest first, with who holds each. */
 export function listPendingReviews(
   projectId: string,
-  opts: { userId?: string; take?: number; skip?: number } = {},
+  opts: { filter?: ReviewFilter; notBy?: string; take?: number; skip?: number } = {},
 ) {
   return prisma.assignment.findMany({
-    where: {
-      projectId,
-      status: 'SUBMITTED',
-      reviewStatus: 'PENDING',
-      ...(opts.userId ? { userId: opts.userId } : {}),
-    },
-    orderBy: { submittedAt: 'asc' },
+    where: pendingWhere(projectId, opts.filter, opts.notBy),
+    orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
     take: opts.take ?? 50,
     skip: opts.skip ?? 0,
     select: {
       id: true,
       submittedAt: true,
       activeSeconds: true,
+      reviewSample: true,
+      _count: { select: { reviews: true } },
       reviewHeldById: true,
       reviewHeldAt: true,
       reviewHeldBy: { select: { name: true } },
       user: { select: { id: true, name: true } },
-      task: { select: { id: true, externalId: true, data: true } },
+      task: { select: { id: true, externalId: true, position: true, data: true } },
     },
   });
 }
 
-export function countPendingReviews(projectId: string) {
-  return prisma.assignment.count({
-    where: { projectId, status: 'SUBMITTED', reviewStatus: 'PENDING' },
-  });
+export function countPendingReviews(projectId: string, filter: ReviewFilter = {}, notBy?: string) {
+  return prisma.assignment.count({ where: pendingWhere(projectId, filter, notBy) });
 }
 
 /** Annotators with work waiting for review, with how much each has waiting. */
@@ -111,14 +124,32 @@ export async function pendingByAnnotator(projectId: string) {
  * work and that nobody else holds. Picking and marking are one statement, and
  * a row another reviewer is taking at the same moment is skipped instead of
  * waited for, so two reviewers never get the same submission.
+ *
+ * A filter narrows all of that, the submission they hold included. When it
+ * leads to another one, the one they held is let go, as in `holdReview`: a
+ * reviewer keeps one reservation per project.
  */
 export async function reserveNextReview(
   projectId: string,
   reviewerId: string,
   now = new Date(),
   db: Db = prisma,
+  filter: ReviewFilter = {},
 ) {
   const cutoff = utc(holdCutoff(now));
+  const only = [
+    filter.annotator ? Prisma.sql`AND a."userId" = ${filter.annotator}` : Prisma.empty,
+    filter.batch
+      ? Prisma.sql`AND EXISTS (
+          SELECT 1 FROM "Task" t WHERE t.id = a."taskId" AND t."batchId" = ${filter.batch}
+        )`
+      : Prisma.empty,
+    filter.sample === undefined
+      ? Prisma.empty
+      : filter.sample === 'ALL'
+        ? Prisma.sql`AND a."reviewSample" IS NULL`
+        : Prisma.sql`AND a."reviewSample" = ${filter.sample}::"ReviewSample"`,
+  ];
   const rows = await db.$queryRaw<Array<{ id: string }>>`
     UPDATE "Assignment"
     SET "reviewHeldById" = ${reviewerId}, "reviewHeldAt" = ${utc(now)}
@@ -134,6 +165,7 @@ export async function reserveNextReview(
           OR a."reviewHeldById" = ${reviewerId}
           OR a."reviewHeldAt" <= ${cutoff}
         )
+        ${Prisma.join(only, ' ')}
       ORDER BY
         CASE
           WHEN a."reviewHeldById" = ${reviewerId} AND a."reviewHeldAt" > ${cutoff} THEN 0
@@ -145,7 +177,14 @@ export async function reserveNextReview(
       FOR UPDATE SKIP LOCKED
     )
     RETURNING id`;
-  return rows[0] ?? null;
+  const next = rows[0] ?? null;
+  if (next && isFiltered(filter)) {
+    await db.assignment.updateMany({
+      where: { projectId, reviewHeldById: reviewerId, id: { not: next.id } },
+      data: { reviewHeldById: null, reviewHeldAt: null },
+    });
+  }
+  return next;
 }
 
 /**
@@ -294,6 +333,8 @@ export async function recordReview(
         qaScore: input.qaScore,
         feedback: input.feedback,
         correctedAnswer: input.decision === 'FIX' ? input.correctedAnswer : undefined,
+        // what was decided on: a resubmission replaces the answer on the submission
+        answer: assignment.answer ?? undefined,
         createdAt: now,
       },
     });
@@ -381,6 +422,7 @@ export async function recordSpotCheck(
         qaScore: input.qaScore,
         feedback: input.feedback,
         spotCheck: true,
+        answer: assignment.answer ?? undefined,
         createdAt: now,
       },
     });

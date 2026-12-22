@@ -9,6 +9,7 @@ import { parseMoney } from './payouts';
 import { parseGoldEvery, parseQueueOrder } from './queue-order';
 import { readSamplePercent } from './review-sampling';
 import { parseTaskSchema, type TaskSchema } from './task-schema';
+import { parseProjectLayout, type WorkLayout } from './work-layout';
 
 const int = (min: number, max: number, label: string) =>
   z.coerce
@@ -43,6 +44,9 @@ export type ProjectInput = z.infer<typeof projectFormSchema> & {
   maxExtraAnnotators: number;
   /** tasks one person may hand in per UTC day; null is no limit */
   dailyTaskLimit: number | null;
+  /** the layout of the labeling page, and whether annotators may choose another */
+  workLayout: WorkLayout;
+  workLayoutLocked: boolean;
 };
 
 export type ProjectFormResult =
@@ -88,6 +92,8 @@ export function parseProjectForm(form: FormData): ProjectFormResult {
   if (!extras.ok) errors.maxExtraAnnotators = extras.error;
   const dailyLimit = parseDailyTaskLimit(form.get('dailyTaskLimit'));
   if (!dailyLimit.ok) errors.dailyTaskLimit = dailyLimit.error;
+  const workLayout = parseProjectLayout(form.get('workLayout'));
+  if (!workLayout.ok) errors.workLayout = workLayout.error;
 
   if (
     !parsed.success ||
@@ -97,7 +103,8 @@ export function parseProjectForm(form: FormData): ProjectFormResult {
     !goldEvery.ok ||
     !threshold.ok ||
     !extras.ok ||
-    !dailyLimit.ok
+    !dailyLimit.ok ||
+    !workLayout.ok
   ) {
     return { ok: false, errors };
   }
@@ -112,6 +119,8 @@ export function parseProjectForm(form: FormData): ProjectFormResult {
       agreementThreshold: threshold.value,
       maxExtraAnnotators: extras.value,
       dailyTaskLimit: dailyLimit.value,
+      workLayout: workLayout.value,
+      workLayoutLocked: form.get('workLayoutLocked') === 'on',
     },
   };
 }

@@ -18,12 +18,13 @@ import { forbidden, notFound } from '~/lib/http';
 import { can, type Capability } from '~/lib/permissions';
 
 import { logActivity } from './activity.server';
+import { copyCheckSettings } from './llm-check.server';
 import { notify } from './notifications.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** Admins and project managers see every project in the org; others only their own. */
-function visibleProjectsWhere(current: CurrentUser): Prisma.ProjectWhereInput {
+export function visibleProjectsWhere(current: CurrentUser): Prisma.ProjectWhereInput {
   const base: Prisma.ProjectWhereInput = { orgId: current.membership.orgId };
   if (can(current.membership.role, 'manageProjects')) return base;
   return {
@@ -121,6 +122,8 @@ function projectData(orgId: string, input: ProjectInput) {
     qualificationPassPercent: input.qualificationPassPercent,
     payMode: input.payMode,
     rateCents: input.rateCents,
+    workLayout: input.workLayout,
+    workLayoutLocked: input.workLayoutLocked,
     kind: KIND_TO_ENUM[input.schema.kind],
     schema: input.schema as Prisma.InputJsonValue,
   } satisfies Prisma.ProjectUncheckedCreateInput;
@@ -179,6 +182,8 @@ export async function schemaUsage(projectId: string, db: Db = prisma): Promise<S
     ties: counts('ties'),
     scored: counts('scored'),
     dimensions: byName('dimension'),
+    inputs: byName('input'),
+    options: byName('option'),
   };
 }
 
@@ -255,6 +260,27 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     ),
     scored AS (
       SELECT id, source, n, a, b FROM scores WHERE a <> '{}'::jsonb OR b <> '{}'::jsonb
+    ),
+    -- the inputs of a custom form as it is saved now; no rows for other kinds
+    inputs AS (
+      SELECT c.value->>'id' AS input, c.value->>'type' AS type
+      FROM "Project" p
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`p.schema->'components'`)}) c
+      WHERE p.id = ${projectId}
+    ),
+    entered AS (
+      SELECT a.id, a.source, a.n, i.input, i.type, a.answer->'values'->i.input AS value
+      FROM inputs i JOIN answers a ON a.answer->'values'->i.input IS NOT NULL
+    ),
+    -- free text and numbers are left out: they can all be different
+    options AS (
+      SELECT id, source, n, input, value #>> '{}' AS option
+      FROM entered WHERE type IN ('single_choice', 'rating', 'yes_no')
+      UNION
+      SELECT v.id, v.source, v.n, v.input, e.value #>> '{}'
+      FROM entered v
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`v.value`)}) e
+      WHERE v.type = 'multi_choice'
     )
     SELECT 'tasks' AS metric, NULL::text AS name, NULL::text AS source, count(*)::int AS count
     FROM "Task" WHERE "projectId" = ${projectId}
@@ -278,7 +304,13 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     SELECT 'dimension', k.key, s.source, sum(s.n)::int
     FROM scored s CROSS JOIN LATERAL jsonb_object_keys(s.a) AS k(key)
     WHERE s.b -> k.key IS NOT NULL
-    GROUP BY k.key, s.source`;
+    GROUP BY k.key, s.source
+    UNION ALL
+    SELECT 'input', input, source, sum(n)::int FROM entered GROUP BY input, source
+    UNION ALL
+    -- named as optionKey does it
+    SELECT 'option', input || ':' || option, source, sum(n)::int
+    FROM options GROUP BY input, option, source`;
 }
 
 export type UpdateProjectResult =
@@ -346,6 +378,8 @@ export async function updateProject(
         qualificationPassPercent: input.qualificationPassPercent,
         payMode: input.payMode,
         rateCents: input.rateCents,
+        workLayout: input.workLayout,
+        workLayoutLocked: input.workLayoutLocked,
         kind: KIND_TO_ENUM[input.schema.kind],
         schema: input.schema as Prisma.InputJsonValue,
       },
@@ -451,6 +485,7 @@ export async function duplicateProject(project: Project, actorId: string) {
         schema: project.schema as Prisma.InputJsonValue,
         prelabel:
           project.prelabel === null ? Prisma.DbNull : (project.prelabel as Prisma.InputJsonValue),
+        checks: project.checks as Prisma.InputJsonValue,
         overlap: project.overlap,
         timeLimitMinutes: project.timeLimitMinutes,
         reviewRequired: project.reviewRequired,
@@ -466,9 +501,12 @@ export async function duplicateProject(project: Project, actorId: string) {
         qualificationPassPercent: project.qualificationPassPercent,
         payMode: project.payMode,
         rateCents: project.rateCents,
+        workLayout: project.workLayout,
+        workLayoutLocked: project.workLayoutLocked,
         members: { create: members },
       },
     });
+    await copyCheckSettings(tx, project.id, copy.id);
     await logActivity(tx, {
       orgId: project.orgId,
       projectId: project.id,

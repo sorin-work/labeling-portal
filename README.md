@@ -7,18 +7,34 @@ or fix the work.
 
 - **Organisations and roles**: admin, project manager, reviewer and annotator,
   with every project scoped to its organisation
-- **Projects**: Markdown instructions with live preview, a JSON task schema,
+- **Projects**: Markdown instructions with live preview, a task schema,
   annotators per task (overlap), time limit, review of everything, of a
   sampled share or of nothing, pay rate. The schema can still be edited once
   work exists: edits that would break stored answers are refused, and the
   form says why before the save
-- **Five labeling interfaces**: text and image classification (single or multi-label),
+- **Visual task builder**: put the page annotators work on together without
+  JSON. For custom forms a palette, a page and the properties of each part,
+  by drag and drop, buttons or keys; for the other kinds lists of labels,
+  entity types with colours and rubric dimensions. A preview beside it can be
+  tried out on an example or on a task of the project, with undo and redo and
+  the JSON one tab away
+- **Six labeling interfaces**: text and image classification (single or multi-label),
   named-entity span highlighting, pairwise response comparison with a rubric
   (A vs B preference, 1-5 scores per dimension for both sides, written
-  rationale) and bounding boxes on images
+  rationale), bounding boxes on images and custom forms
+- **Custom forms**: a page put together from texts, Markdown, code and
+  pictures of the task and from questions (single and multiple choice, rating,
+  yes/no, text, number), in sections of one or two columns. A question can
+  wait for an earlier answer. Forms go through the queue, review, consensus,
+  gold scores and export like every other kind
 - **Keyboard shortcuts** for every action: a key for each label (1 to 9, 0,
   then letters), a rubric that can be typed, keys for skipping, reviewing and
   fixing, and a list of them behind `?` on every labeling page
+- **Layouts for the labeling page**: standard (instructions beside the task),
+  focus (only the task, `e` shows the instructions), split (source left, answer
+  right) and wide. A project has a default and can lock it; annotators choose
+  their own per labeling kind, with text size and spacing, and it follows
+  their account. Switching keeps the answer, its undo history and the zoom
 - **Undo and redo** for entity spans and boxes (Ctrl+Z, Ctrl+Shift+Z)
 - **Box editing**: move and resize boxes by dragging or with the arrow keys,
   zoom and pan the image, undo and redo. Reviewers and managers get the same
@@ -41,6 +57,12 @@ or fix the work.
   rule (keyword or phrase lists) that runs after the import, suggests an
   answer. Annotators see it as a suggestion and take it or not; it never
   counts as an answer
+- **Checks before a submission**: simple rules a manager sets without writing
+  JSON (working time, length of a text, words that must not be used, repeated
+  text, the same text as last time, a label that needs something else, the
+  number of entities or boxes). Each blocks the submission or warns; work
+  handed in over a warning shows it to the reviewer, and the quality page
+  counts how often each check fired and was ignored
 - **Drafts**: the answer in progress and its working time are saved to the
   server while an annotator works, so a reload or a closed tab loses nothing.
   For two minutes after "Submit and next" the annotator can take the last
@@ -50,14 +72,33 @@ or fix the work.
   reserves a submission for one reviewer, for 15 minutes and for as long as
   they keep working on it, so two reviewers never work on the same one. The
   reviewer can let go of it sooner, and a manager can release it
+- **A view for reviewing**: the task with the answer, what is known about it
+  beside it (earlier rounds with their feedback, time spent, how the
+  annotator's other work went, the instructions), and a decision bar that
+  stays in sight. Revised work opens with what changed since it was sent
+  back; it can also be compared with the suggestion or with another accepted
+  answer, which stays closed until the reviewer opens it. The queue is a strip
+  on the same page, with filters for annotator, batch and why the work was
+  picked
 - **Review sampling**: review a share of the work instead of all of it. New
   annotators and annotators with low gold accuracy are always reviewed.
   Reviewers can spot check work that was accepted unseen: a score, a verdict
   and feedback, counted apart and changing nothing about the work
+- **Language model check**, off by default: a manager writes rules in plain
+  words, and Claude holds each submission (or a share of them) against them.
+  Reviewers see a verdict and a reason per rule. A verdict never approves,
+  sends back or changes pay; at most it lists work accepted unseen for a spot
+  check. With a daily limit, token totals, and "Try it" on reviewed work. See
+  [Language model check](#language-model-check)
 - **Disputes**: an annotator can contest a send-back or a correction within a
   time limit set on the project. Someone other than the reviewer upholds or
   overturns the decision, and an overturned decision is undone everywhere it
   counted
+- **Comments on tasks**: an annotator who is stuck asks right next to the
+  task, about the whole of it, a field, an entity or a box, and keeps the task
+  or lets it go. Reviewers and managers answer there, comment on submissions
+  or talk among themselves; `@name` tells someone. Annotators only see threads
+  on their own work, and open threads are listed on the project's Comments tab
 - **Low agreement**: with an agreement threshold set on the project, a task
   whose answers agree less gets extra annotators (up to three), then goes to
   an adjudication list where a reviewer who did not label it picks or gives
@@ -65,11 +106,28 @@ or fix the work.
 - **Quality**: per-annotator reviewed share, approval rate, QA score, gold
   accuracy, speed and throughput; Cohen's and Fleiss' kappa; consensus answers
   per task
+- **Progress, forecast and cost**: answers per day, what is left by stage, how
+  long work waits for review, the median time per task, and a range of dates
+  for the end from the pace of the last two weeks, or the reason why there is
+  none. Managers also see the cost so far, which is what the pay report says,
+  and an estimate of the total. An optional due date and budget per project
+  send the managers one notification when the forecast passes them
+- **Table of all tasks** in a project with columns to choose, filters that
+  combine (batch, status, review, annotator, label, agreement, dates, gold,
+  text and the fields of the imported row), sorting and views that can be
+  saved and shared. Managers move the ticked tasks, or everything the filters
+  find, to another batch, use them as gold or export them, after seeing how
+  many that is
 - **Gold tasks** scored automatically and a **qualification test** before an
   annotator may work on a project. Managers can correct a gold answer (with a
   history of who changed it and why), rescore the stored answers against it
   after seeing what that changes, retire a gold task, and turn completed
   tasks into gold. After submitting, annotators see how they did
+- **Quality audits**: a manager draws a random sample of accepted work, by
+  batch, annotator, reviewer or date, and people who had no hand in it say
+  what is right and what is wrong, with a category and a severity. The result
+  is an error rate with its likely range, by annotator, reviewer and
+  category, and a CSV. An audit changes nothing about the work or its pay
 - **Time tracking** of active time per task and a **payouts** report (per task
   or hourly) with CSV download. Each submission keeps the rate its project
   had when it was made, and work counts in the period it became payable
@@ -83,8 +141,9 @@ or fix the work.
   with pseudonyms in place of annotator addresses
 - **Notifications** inside the app (no mail): send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
-  on, a claim a manager released and changed instructions, with an unread
-  count in the header
+  on, a claim a manager released, changed instructions, a forecast past the
+  due date or the budget, and comments that answer or name someone, with an
+  unread count in the header
 - **Audit trail**: every change managers, reviewers and admins make to
   projects, pay, schema, members, people, gold tasks, reviews and disputes,
   plus sign-ins, lockouts and downloads, on a project's activity tab and on
@@ -123,15 +182,16 @@ docker compose up --build
 ```
 
 Open http://localhost:4421. On first start the database is migrated and a demo
-organisation, _Harbor Data Labs_, is created with five projects (one per
+organisation, _Harbor Data Labs_, is created with six projects (one per
 labeling kind), a few weeks of reviewed work, gold tasks and a qualification
-test. Every demo account uses the password `labeling-demo`:
+test, and a seventh, _Support ticket topics_, in the middle of its run for the
+Progress tab. Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |
 | `admin@example.com`      | Admin           | People, payouts, everything below                                                                |
 | `pm@example.com`         | Project manager | Import a batch, quality, payouts, export, settle a dispute                                       |
-| `reviewer@example.com`   | Reviewer        | Review queue of _Product review sentiment_ (a 50% sample)                                        |
+| `reviewer@example.com`   | Reviewer        | Review queue of _Product review sentiment_ (a 50% sample); revised work in every project         |
 | `annotator@example.com`  | Annotator       | Label tasks; take the qualification test for the pairwise project                                |
 | `annotator2@example.com` | Annotator       | Qualified for the pairwise project, has returned work, and Earnings shows a project at two rates |
 | `annotator3@example.com` | Annotator       | Lower gold accuracy, shows up in "needs attention"                                               |
@@ -171,12 +231,13 @@ npm run dev              # http://localhost:4421
 | `TOTP_KEY`             | dev-only value        | Encrypts the two-step secrets; required (16+) in production to use it |
 | `TRUST_PROXY`          | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket |
 | `JOBS_IN_WEB`          | `true`                | `false` leaves the background jobs to the `worker` service            |
+| `ANTHROPIC_API_KEY`    | (empty)               | Claude API key for the language model check; empty: nothing is sent   |
 
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule over an imported
-batch, is a row in the `Job` table, so a restart does not lose it and
-several processes can share it. The app runs the job loop itself. To run it
+batch and the language model check of a submission, is a row in the `Job`
+table, so a restart does not lose it and several processes can share it. The app runs the job loop itself. To run it
 in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
 
@@ -188,6 +249,32 @@ Both can run at once too: a job is only ever taken by one of them at a time.
 A job that fails is tried again later, with a longer wait each time, and
 after its last attempt it stays in the table with the error. On a stop the
 loop takes no more jobs and lets the one it runs finish.
+
+## Language model check
+
+The check sends data to an outside service, the Claude API of Anthropic, so
+it takes two decisions: whoever runs the server sets `ANTHROPIC_API_KEY`, for
+the app and for the `worker` service, and a manager switches the check on for
+a project ("Settings", then "Open the rule check"). The switch is in the
+audit trail. The key stays in the environment: it is never stored, logged or
+shown.
+
+Sent are the task's columns, the answer, the labels, the instructions and the
+rules. Not sent are the names, addresses and ids of people, gold answers, and
+for image projects the picture and its address. Text inside a task goes out
+as it is, so do not switch the check on for data that may not leave.
+
+- The default model, Claude Opus 5.6, needs an Anthropic account with 30-day
+  data retention. An account with zero data retention picks Claude Opus 5.5
+  in the settings.
+- When the model declines a submission, the service asks the model it
+  recommends for that case within the same call. The verdict names the model
+  that answered. If no model answers, the submission is "not checked".
+- Every call costs money. The limit per project and day counts tries and
+  repeats too; what is over it is not checked later. Token totals are on the
+  settings page. No price is shown.
+- A submission without verdicts always says why: still waiting, outside the
+  share, over the limit, timed out, declined, cut off, malformed, no key.
 
 ## Backup and restore
 

@@ -2,6 +2,7 @@ import { Form, Link } from 'react-router';
 
 import { MarkdownBody } from '~/components/markdown';
 import { Alert, Button, Card, EmptyState } from '~/components/ui';
+import { formInputs } from '~/domain/form-answer';
 import { renderMarkdown } from '~/domain/markdown';
 import { describeReviewPolicy } from '~/domain/review-sampling';
 import type { TaskSchema } from '~/domain/task-schema';
@@ -20,6 +21,8 @@ function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
       return { title: 'Rubric', items: schema.dimensions.map((d) => d.label) };
     case 'bbox':
       return { title: 'Box labels', items: schema.labels };
+    case 'form':
+      return { title: 'Questions', items: formInputs(schema).map((input) => input.label) };
   }
 }
 import { requireUser } from '~/lib/auth.server';

@@ -16,6 +16,12 @@ export const NOTIFICATION_KINDS = {
   'gold.rescored': 'Gold score changed',
   'claim.released': 'Claim released',
   'project.instructions': 'Instructions changed',
+  'forecast.due': 'Forecast past the due date',
+  'forecast.budget': 'Forecast over the budget',
+  'quality_audit.asked': 'Asked to audit',
+  'comment.opened': 'New comment thread',
+  'comment.reply': 'Reply to a comment',
+  'comment.mention': 'Mentioned in a comment',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
@@ -57,6 +63,28 @@ export function describeNotification(kind: string, detail: unknown): string {
       return `${who} released your claim on ${task} in ${project}. Your draft is gone and the task went back to the queue.`;
     case 'project.instructions':
       return `${who} changed the instructions of ${project}.`;
+    case 'forecast.due':
+      return `The forecast for ${project} is past its due date${
+        typeof d.dueDate === 'string' ? ` (${d.dueDate})` : ''
+      }.`;
+    // no amounts: someone may read this after losing the role that sees money
+    case 'forecast.budget':
+      return `The cost of ${project}, with the estimate for what is left, is over its budget.`;
+    case 'quality_audit.asked':
+      return `${who} asked you to work on the quality audit “${String(d.name)}” in ${project}.`;
+    // on their own work people are told its reference, as the work page shows it
+    case 'comment.opened':
+      return typeof d.ref === 'string'
+        ? `${who} commented on your work ${d.ref} in ${project}.`
+        : `${who} asked a question about ${task} in ${project}.`;
+    case 'comment.reply':
+      return typeof d.ref === 'string'
+        ? `${who} replied to a comment on your work ${d.ref} in ${project}.`
+        : `${who} replied to a comment on ${task} in ${project}.`;
+    case 'comment.mention':
+      return typeof d.ref === 'string'
+        ? `${who} mentioned you in a comment on your work ${d.ref} in ${project}.`
+        : `${who} mentioned you in a comment on ${task} in ${project}.`;
     default:
       return kind;
   }

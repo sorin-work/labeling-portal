@@ -23,6 +23,11 @@ export type PaidWork = {
    * paid, but it is not a task
    */
   released?: boolean;
+  /**
+   * how many submissions this stands for, when the database added up their
+   * time (`projectCost`); one when left out
+   */
+  count?: number;
 };
 
 /** A block of work that is paid as one: same person, project, pay mode and rate. */
@@ -123,7 +128,7 @@ export function computePayouts(work: PaidWork[]): { lines: PayoutLine[]; totalCe
       };
       line.projects.push(block);
     }
-    const tasks = item.released ? 0 : 1;
+    const tasks = item.released ? 0 : (item.count ?? 1);
     block.tasks += tasks;
     block.seconds += item.activeSeconds;
     line.tasks += tasks;

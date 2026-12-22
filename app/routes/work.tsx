@@ -2,10 +2,12 @@ import type { Prisma } from '@prisma/client';
 import { useEffect, useRef, useState } from 'react';
 import { data, Form, Link, redirect, useFetcher, useNavigation } from 'react-router';
 
+import { CommentPanel } from '~/components/comment-panel';
 import { Countdown } from '~/components/countdown';
 import { DraftNote } from '~/components/draft-note';
 import { KeyboardHelp } from '~/components/keyboard-help';
 import { useHotkeyPage, usePageHotkeys } from '~/components/labeling/use-hotkeys';
+import { HAND_IN_ANYWAY, SubmissionChecks } from '~/components/submission-checks';
 import { SuggestionNote } from '~/components/suggestion-note';
 import { TaskContext } from '~/components/task-context';
 import { TimeWarning } from '~/components/time-warning';
@@ -14,8 +16,17 @@ import { noImplicitSubmit } from '~/components/no-implicit-submit';
 import { useRestoreFocus } from '~/components/use-dialog-focus';
 import { useDraftSave } from '~/components/use-draft-save';
 import { LabelingInterface } from '~/components/labeling';
-import { MarkdownBody } from '~/components/markdown';
 import { Alert, Button, Card } from '~/components/ui';
+import {
+  InstructionsButton,
+  InstructionsPanel,
+  ReadInstructions,
+  useInstructions,
+  useWorkView,
+  ViewOptions,
+  WorkFrame,
+  type WorkView,
+} from '~/components/work-view';
 import {
   emptyAnswer,
   parseAnswerJson,
@@ -24,6 +35,7 @@ import {
   type ImageSize,
 } from '~/domain/answers';
 import { extensionPayNote } from '~/domain/active-time';
+import { parseConfirmed } from '~/domain/checks';
 import { startOfUtcDay } from '~/domain/daily-limit';
 import { droppedNote, fitDraft } from '~/domain/drafts';
 import { sameAnswer } from '~/domain/gold';
@@ -39,6 +51,7 @@ import { requireUser } from '~/lib/auth.server';
 import { userTag } from '~/lib/user-tag.server';
 import { prisma } from '~/lib/db.server';
 import { notFound } from '~/lib/http';
+import { checksForPage } from '~/models/checks.server';
 import { projectSchema } from '~/models/projects.server';
 import {
   claimNextTask,
@@ -52,6 +65,7 @@ import {
   takeBackState,
   takeBackSubmission,
 } from '~/models/queue.server';
+import { workView } from '~/models/work-layout.server';
 
 import type { Route } from './+types/work';
 
@@ -109,7 +123,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     // the key of unsaved work in the tab; the user's id does not leave the server
     userTag: userTag(user.id),
+    view: await workView(project, user.id),
     instructionsChanged,
+    // nothing handed in here yet: the instructions have to be on screen
+    firstTask: lastSubmission === null,
     takeBack,
     assignment: {
       id: assignment.id,
@@ -124,6 +141,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     project: { id: project.id, name: project.name },
     instructionsHtml: renderMarkdown(project.instructions),
     schema,
+    checks: checksForPage(assignment),
     // Nothing that identifies the task itself is sent: not its id (a gold task
     // that was added later has a younger one than its neighbours), not its
     // external id and not the id column of its import row (a gold copy has
@@ -238,7 +256,11 @@ export async function action({ request, params }: Route.ActionArgs) {
       activeSeconds: Number(form.get('activeSeconds') ?? 0),
       reviewRequired: assignment.project.reviewRequired,
       reviewSamplePercent: assignment.project.reviewSamplePercent,
+      confirmed: intent === HAND_IN_ANYWAY ? parseConfirmed(form.get('seenWarnings')) : [],
     });
+    if (!result.ok && result.error === 'checks') {
+      return data({ error: null, refused: result.findings }, { status: 422 });
+    }
     if (!result.ok && result.error === 'expired') {
       return redirect(`/projects/${assignment.projectId}?queue=expired`);
     }
@@ -257,6 +279,8 @@ export async function action({ request, params }: Route.ActionArgs) {
  */
 export default function Work(props: Route.ComponentProps) {
   const { assignment, task, doneToday } = props.loaderData;
+  // outside the key: the person's view is the same for the next task
+  const view = useWorkView(props.loaderData.schema.kind, props.loaderData.view);
   // After "Submit and next" the new task is said in a live region that stays
   // on the page, and focus goes to the task.
   const firstId = useRef(assignment.id);
@@ -271,13 +295,19 @@ export default function Work(props: Route.ComponentProps) {
       <p role="status" className="sr-only">
         {said}
       </p>
-      <WorkPage key={assignment.id} {...props} next={next} />
+      <WorkPage key={assignment.id} {...props} next={next} view={view} />
     </>
   );
 }
 
-function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { next: boolean }) {
+function WorkPage({
+  loaderData,
+  actionData,
+  next,
+  view,
+}: Route.ComponentProps & { next: boolean; view: WorkView }) {
   const { assignment, project, schema, task, instructionsHtml, instructionsChanged } = loaderData;
+  const instructions = useInstructions(view.layout, instructionsChanged || loaderData.firstTask);
   // A draft wins over the suggestion; the suggestion is never the answer by itself.
   const [answer, setAnswer] = useState<Answer | null>(assignment.draft);
   const [fromSuggestion, setFromSuggestion] = useState(loaderData.suggestion?.taken ?? false);
@@ -328,6 +358,8 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
   const navigation = useNavigation();
   const busy = navigation.state !== 'idle';
   const [activeSeconds, raiseActiveSeconds] = useActiveTime(assignment.draftSeconds);
+  // a question in the comment panel can release the task, too
+  const [lettingGo, setLettingGo] = useState(false);
   const draftState = useDraftSave({
     url: `/work/${assignment.id}/draft`,
     user: loaderData.userTag,
@@ -337,8 +369,9 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
     // Submit, skip and release end the claim; a save after them would be
     // refused. Asking for more time and the layout's sign-out do not.
     handingIn:
-      navigation.formAction === `/work/${assignment.id}` &&
-      navigation.formData?.get('intent') !== 'extend',
+      lettingGo ||
+      (navigation.formAction === `/work/${assignment.id}` &&
+        navigation.formData?.get('intent') !== 'extend'),
     onRecover: (unsaved) => {
       const fitted = fitDraft(schema, task.data, unsaved.draft).answer;
       if (fitted) setAnswer(fitted);
@@ -362,31 +395,40 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
     else if (action === 'confirmSkip') skipRef.current?.click();
     else if (action === 'skip') setSkipping(true);
     else if (action === 'closeSkip') setSkipping(false);
+    else if (action === 'instructions') instructions.toggle();
     else return false;
     return true;
   });
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+    // The same tree in every layout: `app.css` arranges it. The parts are in
+    // the order they are seen in all of them, so Tab follows the page.
+    <WorkFrame view={view} instructions={instructions}>
+      <div className="work-main">
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          <div className="mr-auto">
             <Link
               to={`/projects/${project.id}`}
               className="text-sm text-indigo-700 hover:underline"
             >
               {project.name}
             </Link>
-            <span className="ml-2 text-xs text-slate-500">{task.batch}</span>
+            <span className="work-extra ml-2 text-xs text-slate-500">{task.batch}</span>
             <span
               className="ml-2 font-mono text-xs text-slate-500"
               title="Quote this reference when you report a problem with this task"
             >
               ref {task.ref}
             </span>
-            <span className="ml-3 text-xs text-slate-500">{loaderData.doneToday} done today</span>
+            <span className="work-extra ml-3 text-xs text-slate-500">
+              {loaderData.doneToday} done today
+            </span>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+            {/* room for the usual note, so that a save does not move the task down */}
+            <span className="min-w-20 text-right">
+              <DraftNote state={draftState} />
+            </span>
             <KeyboardHelp page="work" schema={schema} />
             <span
               className="text-xs text-slate-500"
@@ -394,9 +436,11 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
             >
               Working time {formatDuration(activeSeconds)}
             </span>
-            <DraftNote state={draftState} />
             <Countdown expiresAt={assignment.expiresAt} />
           </div>
+          <InstructionsButton view={view} instructions={instructions} page="work" />
+          {/* last: its choices open in a row of their own under this one */}
+          <ViewOptions view={view} onLayout={instructions.close} />
         </div>
         {actionData?.error && <Alert>{actionData.error}</Alert>}
         {loaderData.takeBack && <TakeBack key={loaderData.takeBack.id} {...loaderData.takeBack} />}
@@ -409,8 +453,11 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
         />
         {instructionsChanged && (
           <Alert tone="info">
-            The instructions were updated since your last submission. Please read them again before
-            you continue.
+            <p>
+              The instructions were updated since your last submission. Please read them again
+              before you continue.
+            </p>
+            <ReadInstructions instructions={instructions} />
           </Alert>
         )}
         {loaderData.suggestion && (
@@ -422,7 +469,7 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
           />
         )}
         <section ref={taskRef} tabIndex={-1} aria-label="Task" className="focus:outline-none">
-          <Card>
+          <Card className="task-card">
             <LabelingInterface
               key={assignment.id}
               schema={schema}
@@ -436,9 +483,19 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
           </Card>
         </section>
         <TaskContext schema={schema} data={task.data} />
+        {/* what the person should see before they hand in goes here, above the buttons */}
         <Form method="post" className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="answer" value={toSubmit ? JSON.stringify(toSubmit) : ''} />
           <input type="hidden" name="activeSeconds" value={activeSeconds} />
+          <SubmissionChecks
+            checks={loaderData.checks}
+            schema={schema}
+            data={task.data}
+            answer={toSubmit}
+            seconds={activeSeconds}
+            result={actionData}
+            disabled={busy || !toSubmit || imageFailed}
+          />
           <Button
             ref={submitRef}
             type="submit"
@@ -516,19 +573,23 @@ function WorkPage({ loaderData, actionData, next }: Route.ComponentProps & { nex
           </Form>
         )}
       </div>
-      <aside>
-        <Card className="max-h-[70vh] overflow-y-auto">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
-            Instructions
-          </h2>
-          {instructionsHtml ? (
-            <MarkdownBody html={instructionsHtml} />
-          ) : (
-            <p className="text-sm text-slate-500">No instructions for this project.</p>
-          )}
-        </Card>
-      </aside>
-    </div>
+      {/* beside the task or under it, depending on the layout: one panel after another */}
+      <div className="work-side">
+        <InstructionsPanel html={instructionsHtml} instructions={instructions} />
+        <CommentPanel
+          place={{ assignmentId: assignment.id }}
+          schema={schema}
+          data={task.data}
+          answers={{ [assignment.id]: answer }}
+          live
+          claim={{
+            projectId: project.id,
+            hasAnswer: answer !== null,
+            onLettingGo: setLettingGo,
+          }}
+        />
+      </div>
+    </WorkFrame>
   );
 }
 

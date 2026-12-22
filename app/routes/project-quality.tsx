@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { BarChart } from '~/components/bar-chart';
+import { CheckCounts } from '~/components/check-counts';
 import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { describeKappa } from '~/domain/agreement';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
+import { checkCounts } from '~/models/checks.server';
 import { lowestGoldTasks } from '~/models/gold.server';
 import { requireProject } from '~/models/projects.server';
 import { suggestionQuality } from '~/models/prelabel.server';
@@ -21,13 +23,14 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions] = await Promise.all([
+  const [quality, daily, lowestGold, suggestions, checks] = await Promise.all([
     projectQuality(project),
     dailyThroughput(project.id),
     lowestGoldTasks(project),
     suggestionQuality(project),
+    checkCounts(project),
   ]);
-  return { ...quality, daily, lowestGold, suggestions, projectId: project.id };
+  return { ...quality, daily, lowestGold, suggestions, checks, projectId: project.id };
 }
 
 function pct(value: number | null): string {
@@ -62,7 +65,7 @@ const COLUMNS: Array<{ key: SortKey; label: string }> = [
 ];
 
 export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
-  const { annotators, agreement, skipReasons, daily, lowestGold, suggestions, projectId } =
+  const { annotators, agreement, skipReasons, daily, lowestGold, suggestions, checks, projectId } =
     loaderData;
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({
     key: 'submitted',
@@ -94,13 +97,21 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           <Stat
             label="Fleiss' kappa"
             value={agreement.fleiss === null ? '–' : agreement.fleiss.toFixed(2)}
-            hint={describeKappa(agreement.fleiss)}
+            hint={
+              agreement.form?.mainQuestion
+                ? `${describeKappa(agreement.fleiss)}, on “${agreement.form.mainQuestion}”`
+                : describeKappa(agreement.fleiss)
+            }
           />
         ) : (
           <Stat
-            label="Mean task agreement (F1)"
+            label={agreement.form ? 'Mean task agreement' : 'Mean task agreement (F1)'}
             value={pct(agreement.meanTaskAgreement)}
-            hint="Across completed tasks"
+            hint={
+              agreement.form
+                ? 'Across completed tasks. A form with a main question gets kappa too'
+                : 'Across completed tasks'
+            }
           />
         )}
         <Stat
@@ -293,6 +304,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           )}
         </section>
       )}
+
+      <CheckCounts counts={checks} />
 
       {suggestions.tasks > 0 && (
         <section>

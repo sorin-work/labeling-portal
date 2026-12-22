@@ -12,6 +12,7 @@ const original = vi.hoisted(() => {
 });
 
 import { enqueueJob, processDueJobs, takeJobs } from '~/lib/jobs.server';
+import { projectForecast } from '~/models/forecast.server';
 import { dailyThroughput } from '~/models/quality.server';
 import { claimNextTask, countAvailable } from '~/models/queue.server';
 import { reserveNextReview } from '~/models/reviews.server';
@@ -77,6 +78,11 @@ describe('a database session that is not in UTC', () => {
       { now: new Date('2026-03-10T23:25:00Z') },
     );
 
+    const { days: worked } = await projectForecast(project, new Date('2026-03-11T08:00:00Z'));
+    expect(worked.slice(-2)).toMatchObject([
+      { day: '2026-03-10', handedIn: 2, accepted: 2 },
+      { day: '2026-03-11', handedIn: 0, accepted: 0 },
+    ]);
     const days = await dailyThroughput(project.id, 3, new Date('2026-03-11T08:00:00Z'));
 
     expect(days).toEqual([

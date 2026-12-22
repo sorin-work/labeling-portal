@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { Answer, Box, PairwiseAnswer, Span } from './answers';
+import { fitForm } from './form-answer';
 import { storedBox } from './geometry';
 import { addSpan } from './spans';
 import type {
@@ -165,6 +166,8 @@ export function fitDraft(schema: TaskSchema, data: unknown, stored: unknown): Fi
       return fitPairwise(schema, stored);
     case 'bbox':
       return fitBbox(schema, stored);
+    case 'form':
+      return fitForm(schema, stored) ?? NOTHING;
   }
 }
 
@@ -174,6 +177,7 @@ const DRAFT_PARTS: Record<TaskSchema['kind'], [string, string]> = {
   ner: ['span', 'spans'],
   pairwise: ['choice', 'choices'],
   bbox: ['box', 'boxes'],
+  form: ['entry', 'entries'],
 };
 
 /** What to tell the annotator when parts of a restored draft were left out. */

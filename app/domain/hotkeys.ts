@@ -1,3 +1,4 @@
+import { mostOptions } from './form-answer';
 import { KIND_LABELS, type SchemaKind, type TaskSchema } from './task-schema';
 
 /**
@@ -15,7 +16,7 @@ import { KIND_LABELS, type SchemaKind, type TaskSchema } from './task-schema';
  * is part of typing the character. '*' stands for any other key.
  */
 
-export type Page = 'work' | 'review';
+export type Page = 'work' | 'review' | 'revise' | 'qualityAudit';
 
 export type KeyBinding = {
   action: string;
@@ -42,7 +43,8 @@ export type KeyBinding = {
   repeat?: boolean;
   /**
    * Listed in the cheat sheet but not handled through the key map: the browser
-   * does it (Tab), or it only means something while the pointer is down.
+   * does it (Tab), it only means something while the pointer is down, or the
+   * box the cursor is in handles it before the page sees it (a comment).
    */
   passive?: boolean;
 };
@@ -90,6 +92,13 @@ export function decisionsOpen(shownAt: number, now: number): boolean {
   return now - shownAt >= DECISION_PAUSE_MS;
 }
 
+/** "e" on the pages where someone labels; on the review page it starts a fix. */
+const INSTRUCTIONS_KEY: KeyBinding = {
+  action: 'instructions',
+  keys: ['e'],
+  label: 'Go to the instructions, and back; in the focus layout: open and close them',
+};
+
 /**
  * Keys of a page. `labeling` names the mode in which the keys of the labeling
  * interface are on: while the skip form is open, or while a reviewer only
@@ -100,8 +109,10 @@ export function decisionsOpen(shownAt: number, now: number): boolean {
  * Ctrl or Cmd with Enter always commits what the current mode is about: the
  * task while labeling, the skip while the skip form is open. A review
  * decision takes two keys: "a" only arms the approval and Enter records it.
+ *
+ * The audit view never edits an answer, so its `labeling` is null.
  */
-export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
+export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }> = {
   work: {
     labeling: 'labeling',
     keys: [
@@ -129,6 +140,13 @@ export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
         when: 'skipping',
         typing: true,
       },
+      {
+        action: 'postComment',
+        keys: ['Mod+Enter'],
+        label: 'In a comment: post it',
+        passive: true,
+      },
+      INSTRUCTIONS_KEY,
     ],
   },
   review: {
@@ -167,7 +185,51 @@ export const PAGES: Record<Page, { labeling: string; keys: KeyBinding[] }> = {
         when: 'viewing',
       },
       { action: 'fix', keys: ['e'], label: 'Fix it myself', when: 'viewing' },
+      { action: 'compare', keys: ['c'], label: 'Go to the comparison', when: 'viewing' },
       { action: 'cancelFix', keys: ['Escape'], label: 'Cancel the fix', when: 'fixing' },
+      {
+        action: 'postComment',
+        keys: ['Mod+Enter'],
+        label: 'In a comment: post it',
+        passive: true,
+      },
+    ],
+  },
+  // 'auditing' while the findings can be written, 'looking' while they cannot
+  qualityAudit: {
+    labeling: null,
+    keys: [
+      { action: 'nextItem', keys: ['n'], label: 'Next item' },
+      { action: 'previousItem', keys: ['p'], label: 'Previous item' },
+      { action: 'verdictRight', keys: ['r'], label: 'The answer is right', when: 'auditing' },
+      { action: 'verdictWrong', keys: ['w'], label: 'The answer is wrong', when: 'auditing' },
+      {
+        action: 'addFinding',
+        keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+        label: 'Add a finding of the category with that number',
+        when: 'auditing',
+      },
+      { action: 'auditNote', keys: ['e'], label: 'Go to the note', when: 'auditing' },
+      {
+        action: 'saveAudit',
+        keys: ['Mod+Enter'],
+        label: 'Save, and go to the next open item',
+        when: 'auditing',
+        typing: true,
+        commits: true,
+      },
+    ],
+  },
+  revise: {
+    labeling: 'labeling',
+    keys: [
+      INSTRUCTIONS_KEY,
+      {
+        action: 'postComment',
+        keys: ['Mod+Enter'],
+        label: 'In a comment: post it',
+        passive: true,
+      },
     ],
   },
 };
@@ -272,7 +334,86 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
       passive: true,
     },
   ],
+  // The row keeps the action of the label keys: it is cut to the most
+  // options one question has. Text and number boxes take what is typed.
+  form: [
+    {
+      action: 'label',
+      keys: LABEL_KEYS,
+      label:
+        'Answer the question that has focus, or the first open one, with its first, second, … option',
+    },
+  ],
 };
+
+/**
+ * Keys of the task builder on the project form. They belong to the builder and
+ * not to the page: they act while the focus is inside it, those with
+ * `when: 'canvas'` only while it is on a component of the canvas, and the one
+ * with `when: 'full'` only while the builder fills the window.
+ */
+export const BUILDER_KEYS: KeyBinding[] = [
+  {
+    action: 'step',
+    keys: ['ArrowUp', 'ArrowDown'],
+    label: 'Go to the component above or below',
+    when: 'canvas',
+    repeat: true,
+  },
+  {
+    action: 'ends',
+    keys: ['Home', 'End'],
+    label: 'Go to the first or the last component',
+    when: 'canvas',
+  },
+  {
+    action: 'move',
+    keys: ['Shift+ArrowUp', 'Shift+ArrowDown'],
+    label: 'Move the component up or down',
+    when: 'canvas',
+    repeat: true,
+  },
+  { action: 'properties', keys: ['Enter'], label: 'Go to its properties', when: 'canvas' },
+  { action: 'duplicate', keys: ['d'], label: 'Duplicate it', when: 'canvas' },
+  {
+    action: 'remove',
+    keys: ['Delete', 'Backspace'],
+    label: 'Remove it (undo brings it back)',
+    when: 'canvas',
+    destructive: true,
+  },
+  { action: 'undo', keys: ['Mod+z'], label: 'Undo' },
+  { action: 'redo', keys: ['Mod+Shift+z', 'Mod+y'], label: 'Redo' },
+  {
+    action: 'leaveFull',
+    keys: ['Escape'],
+    label: 'Leave the full size',
+    when: 'full',
+    typing: true,
+  },
+];
+
+/** The builder action a key stands for, or null. `index` is its place in the row. */
+export function builderAction(
+  key: string,
+  context: { canvas: boolean; full: boolean; typing: boolean; repeat?: boolean },
+): InterfaceHit | null {
+  for (const binding of BUILDER_KEYS) {
+    const index = binding.keys.indexOf(key);
+    if (index < 0) continue;
+    if (context.typing && !binding.typing) continue;
+    if (context.repeat && !binding.repeat) continue;
+    if (binding.when === 'canvas' && !context.canvas) continue;
+    if (binding.when === 'full' && !context.full) continue;
+    return { action: binding.action, index };
+  }
+  return null;
+}
+
+/** The builder's keys with their words, for the list under the canvas. */
+export function builderHelp(): HelpSection['rows'] {
+  return BUILDER_KEYS.map((b) => ({ keys: showKeys(b.keys), label: b.label }));
+}
 
 /** The keys of a page, with the cheat sheet's own. Pages without keys still have "?". */
 export function pageKeys(page: Page | null): KeyBinding[] {
@@ -289,6 +430,8 @@ function labelCount(schema: TaskSchema): number {
       return schema.entities.length;
     case 'pairwise':
       return 0;
+    case 'form':
+      return mostOptions(schema);
   }
 }
 
@@ -541,6 +684,10 @@ const KEY_WORDS: Record<string, string> = {
   ArrowRight: '→',
   'Shift+ArrowLeft': 'Shift + ←',
   'Shift+ArrowRight': 'Shift + →',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  'Shift+ArrowUp': 'Shift + ↑',
+  'Shift+ArrowDown': 'Shift + ↓',
   Escape: 'Esc',
   [ANY_OTHER_KEY]: 'any other key',
 };
@@ -590,6 +737,14 @@ export function helpSections(page: Page | null, schema: TaskSchema): HelpSection
         title: `While fixing: ${kind.toLowerCase()}`,
         rows: [...own.filter((b) => b.when === fixing).map(row), ...interfaceRows],
       },
+    ];
+  }
+  if (page === 'qualityAudit') {
+    // the answer is only looked at, so only the keys for looking around
+    const looking = interfaceKeys(schema).filter((b) => b.readOnly);
+    return [
+      { title: 'Audit', rows: own.map(row) },
+      ...(looking.length > 0 ? [{ title: kind, rows: looking.map(row) }] : []),
     ];
   }
   return [

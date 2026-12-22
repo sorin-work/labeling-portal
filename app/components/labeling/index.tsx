@@ -2,6 +2,7 @@ import type {
   Answer,
   BboxAnswer,
   ClassificationAnswer,
+  FormAnswer,
   ImageSize,
   NerAnswer,
   PairwiseAnswer,
@@ -9,6 +10,7 @@ import type {
 import type { TaskSchema } from '~/domain/task-schema';
 
 import { BoundingBoxes } from './bounding-boxes';
+import { CustomForm } from './form';
 import { ImageClassification } from './image-classification';
 import { NerSpans } from './ner';
 import { PairwiseRubric } from './pairwise';
@@ -29,7 +31,7 @@ export type LabelingProps<S extends TaskSchema = TaskSchema, A = Answer> = {
    */
   viewKey?: string;
   /**
-   * Image kinds: called with true when the task's image did not load, and
+   * Image kinds and forms with a picture: called with true when the task's image did not load, and
    * with false when it is there. While it has failed the interface takes no
    * labels, and the page lets nothing be handed in: Skip is the way on.
    */
@@ -82,6 +84,15 @@ export function LabelingInterface(props: LabelingProps) {
           {...props}
           schema={schema}
           value={value as BboxAnswer | null}
+          onChange={onChange}
+        />
+      );
+    case 'form':
+      return (
+        <CustomForm
+          {...props}
+          schema={schema}
+          value={value as FormAnswer | null}
           onChange={onChange}
         />
       );

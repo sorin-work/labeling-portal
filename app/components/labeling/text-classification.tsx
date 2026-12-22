@@ -3,6 +3,7 @@ import type { TextClassificationSchema } from '~/domain/task-schema';
 
 import type { LabelingProps } from './index';
 import { LabelChoices, useLabelChoices } from './label-choices';
+import { TaskAnswer, TaskPanes, TaskSource } from './panes';
 
 export function TextClassification({
   schema,
@@ -14,9 +15,13 @@ export function TextClassification({
   const text = String(data[schema.textField] ?? '');
   const { selected, toggle, inUse } = useLabelChoices({ schema, value, onChange, readOnly });
   return (
-    <div className="space-y-5" {...inUse}>
-      <p className="whitespace-pre-wrap text-base leading-7">{text}</p>
-      <LabelChoices schema={schema} selected={selected} toggle={toggle} readOnly={readOnly} />
-    </div>
+    <TaskPanes {...inUse}>
+      <TaskSource label="Text">
+        <p className="task-text text-base">{text}</p>
+      </TaskSource>
+      <TaskAnswer>
+        <LabelChoices schema={schema} selected={selected} toggle={toggle} readOnly={readOnly} />
+      </TaskAnswer>
+    </TaskPanes>
   );
 }

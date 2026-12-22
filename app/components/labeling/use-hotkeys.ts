@@ -80,6 +80,27 @@ export function useKeyScope() {
   return { token, active, props: { onPointerDownCapture: mark, onFocusCapture: mark } };
 }
 
+/**
+ * For controls that stand beside an interface somebody only tries out (the
+ * task builder and its preview). Alone on a page an interface gets every key;
+ * here the controls count as one more, so the interface has the keys only
+ * while it is the one in use. Spread the result on the element around both.
+ */
+export function useKeyNeighbour() {
+  const [token] = useState(() => ({}));
+  useEffect(() => {
+    shared.interfaces.push(token);
+    changed();
+    return () => {
+      shared.interfaces.splice(shared.interfaces.indexOf(token), 1);
+      if (shared.lastUsed === token) shared.lastUsed = null;
+      changed();
+    };
+  }, [token]);
+  const mark = () => claim(token);
+  return { onPointerDownCapture: mark, onFocusCapture: mark };
+}
+
 /** True while a page has several interfaces and the keys go to none of them yet. */
 export function useKeysUnclaimed(): boolean {
   return useSyncExternalStore(
@@ -131,7 +152,8 @@ function useKeys(onKey: (key: string, context: KeyContext) => boolean | void, en
 
 /**
  * Says which page keys are in force and in which mode ('labeling' or
- * 'skipping' on the work page, 'viewing' or 'fixing' on the review page).
+ * 'skipping' on the work page, 'viewing' or 'fixing' on the review page,
+ * 'labeling' or 'viewing' on the revise page).
  * Pages without keys of their own do not call it.
  */
 export function useHotkeyPage(page: Page | null, mode: string) {

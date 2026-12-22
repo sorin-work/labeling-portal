@@ -9,9 +9,9 @@ import type { Answer } from '../app/domain/answers';
 import { consensus } from '../app/domain/consensus';
 import { scoreAgainstGold } from '../app/domain/gold';
 import { payableSince } from '../app/domain/payouts';
-import { parseTaskSchema } from '../app/domain/task-schema';
+import { parseTaskSchema, type TaskSchema } from '../app/domain/task-schema';
 
-type Ids = { reviewer: string; annotators: string[] };
+export type Ids = { reviewer: string; annotators: string[] };
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -29,7 +29,7 @@ function at(daysAgo: number, hour: number): Date {
 
 const SENTIMENT = ['positive', 'neutral', 'negative'];
 
-async function submit(
+export async function submit(
   prisma: PrismaClient,
   input: {
     projectId: string;
@@ -77,11 +77,16 @@ async function submit(
  * A reviewer's decision. As in the app, the submission gets the date of the
  * review, and from that date it is payable when the review accepted it.
  */
-async function review(
+export async function review(
   prisma: PrismaClient,
   data: Prisma.ReviewUncheckedCreateInput & { createdAt: Date },
 ) {
-  await prisma.review.create({ data });
+  const { answer } = await prisma.assignment.findUniqueOrThrow({
+    where: { id: data.assignmentId },
+    select: { answer: true },
+  });
+  // the review keeps the answer it was about, as `recordReview` does
+  await prisma.review.create({ data: { answer: answer ?? undefined, ...data } });
   await prisma.assignment.update({
     where: { id: data.assignmentId },
     data: {
@@ -426,5 +431,37 @@ export async function seedBoxActivity(prisma: PrismaClient, projectId: string, i
       where: { id: task.id },
       data: { status: 'COMPLETE', completedAt: new Date(), consensus: answer, agreement: 1 },
     });
+  }
+}
+
+/**
+ * Accepted answers for the first tasks of a project, one list per task, from
+ * as many annotators as the list is long, and the consensus they give.
+ */
+export async function submitSeedAnswers(
+  prisma: PrismaClient,
+  projectId: string,
+  schema: TaskSchema,
+  answers: Answer[][],
+  ids: Ids,
+) {
+  const tasks = await prisma.task.findMany({
+    where: { projectId },
+    orderBy: { position: 'asc' },
+    take: answers.length,
+  });
+  for (const [i, task] of tasks.entries()) {
+    for (const [n, answer] of answers[i].entries()) {
+      await submit(prisma, {
+        projectId,
+        taskId: task.id,
+        userId: ids.annotators[n],
+        answer,
+        submittedAt: at(answers.length - i, 9 + n),
+        seconds: 70 + 15 * n,
+        reviewStatus: 'NOT_REQUIRED',
+      });
+    }
+    await complete(prisma, task.id, schema, answers[i]);
   }
 }

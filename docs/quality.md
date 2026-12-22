@@ -77,6 +77,13 @@ scored from 0 to 1:
 - **Pairwise**: 1 for the same preference, 0.5 when one side is a tie, else 0.
 - **Boxes**: F1 over boxes matched one to one with the same label and an
   intersection over union of at least 0.5.
+- **Custom forms**: the share of the questions in the gold answer that were
+  answered the same. A multiple choice counts the overlap of the two sets; a
+  rating or number is right or wrong, also when it is close. Free text is
+  never scored, nor is a question the gold answer leaves open. A question the
+  annotator was not asked because an earlier answer differs counts as wrong.
+  One that only they were asked does not count, since the answer that opened
+  it already does.
 
 The qualification test uses the same scores; the attempt passes when the
 average, in percent, reaches the project's pass mark.
@@ -117,7 +124,7 @@ On the page of a gold task a manager (admin or project manager) can:
   scores count for nobody. They are kept, so "Bring back" restores them. The
   page says beforehand whose accuracy moves.
 - **Use a completed task as gold**, from its page or for several ticked tasks
-  on the batch page. The task is copied with its consensus as the expected
+  on the batch page or in the task table. The task is copied with its consensus as the expected
   answer (if that is still a valid answer for today's schema). The original
   and its labels stay as they are and stay in the export; gold tasks never
   are. The copy goes into a batch that still has open tasks, the one the
@@ -192,6 +199,11 @@ page shows:
 They are described with the usual Landis and Koch bands (slight, fair,
 moderate, substantial, almost perfect).
 
+A custom form asks several questions and kappa needs one category per task, so
+it reads the form's main question (`mainInput`), and the page says which one
+that is. An answer that leaves that question open is not a rating. A form
+without a main question shows the mean agreement of its completed tasks.
+
 Image classification counts as categorical, like text classification: its
 label sets get kappa. Entity and box projects use F1 between annotators
 instead; the page shows the mean agreement of completed tasks. Which kinds
@@ -199,6 +211,38 @@ are categorical is decided by `categoricalValue` in
 `app/domain/agreement.ts`, which names every kind and has no default.
 `isCategorical`, which the quality page asks, is derived from it, so the
 two cannot disagree.
+
+## Quality audits
+
+The numbers above come from people inside the workflow: annotators compared
+with each other, and reviewers who look at work while deciding on it. An audit
+asks afterwards, of a random sample of what was accepted, how much of it is
+right. How it works is in [architecture](architecture.md#quality-audits).
+
+- **Error rate**: audited items found wrong, divided by the audited items.
+  Items nobody audited are left out, and the page says how many. If those are
+  the hard ones, the rate is too low.
+- **Likely range**: the 95% Wilson interval. With 1 wrong of 20 the rate is 5%
+  and the range 0.9% to 24%: a sample that small cannot tell a good batch from
+  a bad one. With 10 wrong of 200 it is 2.7% to 9%. The range takes no account
+  of how much of the pool was drawn, so with a large share it is wider than it
+  has to be.
+- Once everything that matched was audited there is no range: the rate is a
+  count, not an estimate.
+- **By annotator and by reviewer**: parts of the same sample, so each has fewer
+  items and a wider range. Under 20 audited items the page shows the range but
+  no rate. The lists are in order of items audited, not of the rate, since the
+  highest of many small rates is mostly chance. When two ranges overlap, the
+  difference can be chance too. For a statement about one person, make an audit
+  of their work alone.
+- **By category**: the audited items with at least one finding of the category.
+  An item can be in several, so they do not add up to the error rate, and a
+  right answer can have minor findings.
+- Each item is judged by one auditor, and auditors err as well. The range covers
+  the luck of the draw, not that. Two answers to the same task count as two
+  items, though a hard task makes both go wrong more often.
+- The rate is about the work that matched when the sample was drawn: not about
+  work accepted later, and not about gold tasks or disputed work.
 
 ## Suggested answers
 
@@ -217,6 +261,38 @@ Suggestions are not answers. They never count in consensus, agreement, gold
 scores or pay. But every annotator of a task sees the same suggestion, so
 agreement and the consensus lean towards it, and the page says so.
 
+## Checks before a submission
+
+A manager can set rules under Settings that look at an answer when it is
+handed in, for the first time or after a revision:
+
+| Rule                         | Looks at                                                      | Kinds                |
+| ---------------------------- | ------------------------------------------------------------- | -------------------- |
+| Working time too short       | the working time of the page, at most half the time limit     | all                  |
+| Text too short or too long   | the characters of a text                                      | pairwise             |
+| Words that must not be used  | whole words and phrases from a list, capitals not minded      | pairwise             |
+| Repeated text                | the share of words that came up before within fifty words     | pairwise             |
+| Same text as their last ones | up to 20 of the annotator's own last answers in the project   | pairwise             |
+| A label that needs something | another label, or a text of some length, when a label is used | all but single-label |
+| Too many or too few marks    | the number of entities or boxes, all or of one type           | entities, boxes      |
+
+Each is a **block**, which refuses the work and says why, or a **warning**,
+which the annotator can hand the work in over. The warnings they left standing
+are kept with the submission and shown on the review page. A reviewer's own
+correction and the qualification test are not checked.
+
+The working time is what the browser counted, cut down to the time since the
+claim. It catches answers given without reading. It does not show what someone
+did in that time, and a browser that was tampered with can claim all of the
+time since the claim, so it is no proof of work.
+
+The quality page counts for each check on how many claims it found something
+and how many of those were handed in anyway. A claim counts once for a check,
+however often it was tried. A check that most people ignore is usually set
+too strictly. A check that was removed stays in the table while it has counts.
+
+Gold tasks are checked like any other task, with the same messages.
+
 ## Consensus
 
 When a task has as many accepted answers as the project's overlap, they are
@@ -228,6 +304,29 @@ merged:
 - Entities: spans marked by a majority of annotators.
 - Boxes: boxes clustered by label and overlap; clusters drawn by a majority are
   averaged.
+- Custom forms: question by question.
+  - Single choice and yes/no: the most given answer, none on a tie. Multiple
+    choice: the choices more than half picked.
+  - Rating and number: the median, if more than half gave one. Between two
+    ratings or whole numbers it is rounded down, so the consensus always holds
+    values a person could have entered and can become a gold answer.
+  - Free text is never merged. The texts are in the submissions and in the
+    export. Only when a single answer is all there is, it is the consensus as
+    it stands, texts included.
+  - A question that was only asked in some cases is decided by those who were
+    asked. It is part of the consensus only when the consensus itself would
+    ask it.
+  - A question without a result is left out and the others stay. There is no
+    consensus at all when nothing is left.
+
+The agreement of a form is the mean over the questions that at least two
+annotators were asked, free text aside: for choices, yes/no and numbers the
+share behind the most given answer, for a multiple choice the share behind each
+chosen answer, for a rating how close the ratings are (4 and 5 out of 5 are
+75% alike). An optional question left open counts as an answer of its own.
+Questions weigh the same, so in a long form a split on one important question
+moves the number little. A form of nothing but free text has no agreement, and
+an agreement threshold lets its tasks complete.
 
 ## Low agreement: extra annotators and adjudication
 

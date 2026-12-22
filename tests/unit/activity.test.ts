@@ -25,6 +25,8 @@ const settings: ProjectSettings = {
   agreementThreshold: null,
   maxExtraAnnotators: 1,
   dailyTaskLimit: null,
+  workLayout: 'STANDARD',
+  workLayoutLocked: false,
   qualificationRequired: false,
   qualificationPassPercent: 80,
   payMode: 'PER_TASK',
@@ -175,5 +177,45 @@ describe('spot checks and released reservations in the trail', () => {
         position: 3,
       }),
     ).toBe('released the reservation Rita had on the work of Ann on task #3');
+  });
+});
+
+describe('the due date and the budget in the trail', () => {
+  it('names only what changed, with none for a limit that was not there', () => {
+    expect(
+      describeActivity('project.limits', {
+        dueDate: [null, '2027-01-10'],
+        budgetCents: [2000, null],
+      }),
+    ).toBe('changed the due date from none to 2027-01-10 and the budget from $20.00 to none');
+    expect(describeActivity('project.limits', { budgetCents: [null, 123_456] })).toBe(
+      'changed the budget from none to $1234.56',
+    );
+  });
+});
+
+describe('the task table in the trail', () => {
+  it('says how many tasks were moved, from where, and which', () => {
+    const detail = {
+      tasks: 3,
+      to: 'Second',
+      from: [{ batchId: 'b1', name: 'First', tasks: 3 }],
+      numbers: '#1–#3',
+    };
+    expect(describeActivity('task.moved', detail)).toBe(
+      'moved 3 tasks to “Second” from “First” (3): #1–#3',
+    );
+  });
+
+  it('tells sharing a view from changing, unsharing and deleting it', () => {
+    const say = (change: string) => describeActivity('view.shared', { name: 'Mine', change });
+    expect(new Set(['shared', 'changed', 'unshared', 'deleted'].map(say)).size).toBe(4);
+    expect(say('deleted')).toBe('deleted the shared task view “Mine”');
+  });
+
+  it('says how many tasks an export of a selection held', () => {
+    expect(describeActivity('export.labels', { format: 'jsonl', tasks: 1 })).toContain(
+      '1 task chosen in the task table',
+    );
   });
 });

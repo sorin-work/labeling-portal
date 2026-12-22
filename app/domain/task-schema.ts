@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import { formFields } from './form-answer';
+import { formSchema, type FormSchema } from './form-schema';
+
 /**
  * A project's task schema says which labeling interface annotators get and
  * which fields of an imported row it reads. It is stored as JSON on the
@@ -109,6 +112,7 @@ export const taskSchema = z.discriminatedUnion('kind', [
   nerSchema,
   pairwiseSchema,
   bboxSchema,
+  formSchema,
 ]);
 
 export type TaskSchema = z.infer<typeof taskSchema>;
@@ -119,6 +123,7 @@ export type ClassificationSchema = TextClassificationSchema | ImageClassificatio
 export type NerSchema = z.infer<typeof nerSchema>;
 export type PairwiseSchema = z.infer<typeof pairwiseSchema>;
 export type BboxSchema = z.infer<typeof bboxSchema>;
+export type { FormSchema };
 export type SchemaKind = TaskSchema['kind'];
 
 export const KIND_TO_ENUM = {
@@ -127,6 +132,7 @@ export const KIND_TO_ENUM = {
   ner: 'NER',
   pairwise: 'PAIRWISE',
   bbox: 'BBOX',
+  form: 'FORM',
 } as const satisfies Record<SchemaKind, string>;
 
 export const KIND_LABELS: Record<SchemaKind, string> = {
@@ -135,6 +141,7 @@ export const KIND_LABELS: Record<SchemaKind, string> = {
   ner: 'Named entities',
   pairwise: 'Pairwise comparison',
   bbox: 'Bounding boxes',
+  form: 'Custom form',
 };
 
 export type ParseResult = { ok: true; schema: TaskSchema } | { ok: false; errors: string[] };
@@ -170,10 +177,16 @@ export function requiredFields(schema: TaskSchema): string[] {
     case 'image_classification':
     case 'bbox':
       return [schema.imageField];
+    case 'form':
+      return [...new Set(formFields(schema).map((c) => c.field))];
   }
 }
 
-/** The field that stands for a task in lists and searches: its text, prompt or image. */
+/**
+ * The field that stands for a task in lists and searches: its text, prompt or
+ * image. For a form the first field it shows that is not a picture, else the
+ * first field; empty when the form shows no field of the row at all.
+ */
 export function mainField(schema: TaskSchema): string {
   switch (schema.kind) {
     case 'text_classification':
@@ -184,6 +197,10 @@ export function mainField(schema: TaskSchema): string {
     case 'image_classification':
     case 'bbox':
       return schema.imageField;
+    case 'form': {
+      const fields = formFields(schema);
+      return (fields.find((c) => c.format !== 'image') ?? fields[0])?.field ?? '';
+    }
   }
 }
 
@@ -192,12 +209,21 @@ export function isImageKind(schema: TaskSchema): schema is ImageClassificationSc
   return schema.kind === 'image_classification' || schema.kind === 'bbox';
 }
 
+/** The row fields that hold an image address: one for the image kinds, any number in a form. */
+export function imageFields(schema: TaskSchema): string[] {
+  if (isImageKind(schema)) return [schema.imageField];
+  if (schema.kind !== 'form') return [];
+  const images = formFields(schema).filter((c) => c.format === 'image');
+  return [...new Set(images.map((c) => c.field))];
+}
+
 export const SCHEMA_TEMPLATES: {
   text_classification: TextClassificationSchema;
   image_classification: ImageClassificationSchema;
   ner: NerSchema;
   pairwise: PairwiseSchema;
   bbox: BboxSchema;
+  form: FormSchema;
 } = {
   text_classification: {
     kind: 'text_classification',
@@ -238,5 +264,49 @@ export const SCHEMA_TEMPLATES: {
     imageField: 'image_url',
     labels: ['car', 'person', 'bicycle'],
     minBoxSize: 4,
+  },
+  form: {
+    kind: 'form',
+    mainInput: 'verdict',
+    components: [
+      { id: 'prompt', type: 'field', field: 'prompt', label: 'Prompt', format: 'text' },
+      { id: 'answer', type: 'field', field: 'response', label: 'Answer', format: 'markdown' },
+      { id: 'questions', type: 'section', title: 'Your rating', columns: 1 },
+      {
+        id: 'verdict',
+        type: 'single_choice',
+        label: 'Does the answer do what was asked?',
+        required: true,
+        choices: [
+          { value: 'yes', label: 'Fully' },
+          { value: 'partly', label: 'In part' },
+          { value: 'no', label: 'No' },
+        ],
+      },
+      {
+        id: 'missing',
+        type: 'long_text',
+        label: 'What is missing?',
+        required: true,
+        minLength: 10,
+        showWhen: { input: 'verdict', equals: 'partly' },
+      },
+      {
+        id: 'quality',
+        type: 'rating',
+        label: 'How well is it written?',
+        required: true,
+        max: 5,
+        lowLabel: 'Poor',
+        highLabel: 'Excellent',
+      },
+      {
+        id: 'comment',
+        type: 'long_text',
+        label: 'Anything else?',
+        required: false,
+        minLength: 0,
+      },
+    ],
   },
 };

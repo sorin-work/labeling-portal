@@ -11,7 +11,7 @@ app/
                agreement (kappa), gold scoring, payouts, import/export
   models/      *.server.ts data access on top of Prisma, one file per area
   lib/         sessions, auth, permissions, formatting, small helpers
-  components/  shared UI and the four labeling interfaces
+  components/  shared UI and the labeling interfaces
   routes/      route modules (loader + action + component)
 prisma/        schema, migrations and the demo seed
 tests/unit/         domain logic, no database
@@ -30,10 +30,19 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
 | `Review`               | A reviewer's decision on a submission: approve, send back or fix     |
 | `Dispute`              | An annotator's objection to one review decision, and its outcome     |
+| `CommentThread`        | A question or remark on a task or a submission, open or resolved     |
+| `Comment`              | One message in a thread, plain text                                  |
 | `GoldRevision`         | A change to a gold task: who, when, why, the answer before and after |
 | `QueueSecret`          | The key of a project's queue hashes; no page ever gets it            |
 | `QualificationAttempt` | A graded attempt at a project's qualification test                   |
+| `QualityAudit`         | A random sample of accepted work, to measure how much of it is right |
+| `QualityAuditItem`     | One drawn submission: its answer as it stood, and what was found     |
+| `QualityAuditor`       | A reviewer a manager asked to work on a quality audit                |
 | `Activity`             | The audit trail: changes, sign-ins and downloads, never changed      |
+| `LlmCheck`             | A project's language model check: switch, rules, model, share, limit |
+| `LlmCheckResult`       | What came of checking one version of one answer                      |
+| `LlmTrial`             | The last "Try it" of a project; its results hang on it               |
+| `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
 
 ## Task lifecycle
 
@@ -148,7 +157,9 @@ them what comes next. The order:
    their first task and leave a regular slot unused. Without spacing, gold tasks
    stay where their position puts them, as before.
 2. **Batches**: not paused (`Batch.pausedAt`), the highest `Batch.priority`
-   first, then in import order (the batch's first position).
+   first, then in the order they were imported (`Batch.createdAt`). The
+   batch's lowest task number only settles ties: a task that is moved to
+   another batch keeps its number and must not pull that batch forward.
 3. **Inside a batch**: by position, or with `Project.queueOrder = SHUFFLED`
    by the HMAC of the annotator and the task: the order is the annotator's own
    and stays the same for them.
@@ -310,6 +321,47 @@ background job that clears it.
   form carries the holder the page showed, and the write only goes through
   while that reviewer still holds it, so a hold that changed hands since is
   left alone. The release is in the audit trail (`review.hold_released`).
+- The queue can be filtered by annotator, batch and why the work went to
+  review (`app/domain/review-queue.ts`). The filters live in the address and
+  go along from "Start reviewing" through every decision. With a filter on,
+  `reserveNextReview` only looks at what it leaves, the reviewer's current hold
+  included, and lets go of a hold that the filter leads away from.
+
+## The review view
+
+`/review/:assignmentId` has three parts: the task with the answer, a side
+panel, and a decision bar. The parts are in `app/components/review/`, the
+queries in `app/models/review-view.server.ts`.
+
+- **The decision bar** is `sticky` at the bottom of the window, so at the end
+  of the page it stands below the content and not over it. Everything above
+  it has a scroll margin as high as the bar, so what gets keyboard focus is
+  never under it. It takes at most half of the window. What it holds depends on
+  the state: the decision form for the reviewer who has the submission, the
+  button that reserves it, the spot check, or a line that says why there is
+  nothing to decide.
+- **The side panel** is a plain list of `PanelSection`s in
+  `app/routes/review.tsx`. A feature that knows something about a submission
+  adds one.
+- **Earlier versions.** A resubmission replaces `Assignment.answer`, so every
+  review and spot check keeps the answer it was about in `Review.answer`. The
+  migration filled in what was certain for older reviews: the copy a dispute
+  had kept, and the latest review of work that is not waiting. For the other
+  older rounds the page says that the version was not kept. These copies are
+  history: they do not count as stored answers when a schema is edited, and
+  `diffAnswers` shows a label that the schema no longer has as it was.
+- **Comparing.** `diffAnswers` in `app/domain/answer-diff.ts` compares two
+  answers of one task and returns the differences as entries in words, with
+  the spans, boxes or changed words to mark. Every mark on the text or the
+  image has the number of its entry, and lines differ in style as well as in
+  colour. What is open is the `compare` parameter of the address. Without it
+  the page opens the version that was sent back last, or the suggestion when
+  the annotator started from it and changed it.
+- **Not steering the reviewer.** Another accepted answer is only named. Its
+  content leaves the server when the reviewer opens it, and never for a
+  viewer who labels the same task. The page does not say that a task is gold
+  or what is expected. All it says about gold is the reason of the sample,
+  when work is reviewed because its annotator was flagged.
 
 ## Disputes
 
@@ -368,6 +420,74 @@ be disputed.
   in the export. "My work", the revise page and the annotator page show the
   outcome of the dispute in place of the review's feedback and score. The
   histories on the review page and the task page keep the row and mark it.
+
+## Comments on tasks
+
+A thread (`CommentThread`, with its `Comment` rows) is about one claim or
+submission, or, without one, about the task itself. The rules are pure
+functions in `app/domain/comments.ts`; everything that reads or writes is in
+`app/models/comments.server.ts`.
+
+- **Who sees a thread** is one function, `threadScope`: all threads of a
+  project (managers of the organisation; reviewers who are on the project
+  while it is active or paused), those on one's own work (its annotators), or
+  none. `maySeeThread` applies it to one thread and `visibleWhere` turns it
+  into the filter of the lists and the tab count. A thread on someone else's
+  answer gives that answer away, so an annotator never sees one, and having
+  written in it earlier as a reviewer does not count. A thread on the task
+  itself is for reviewers and managers. What someone may not see answers 404
+  with the same body as what does not exist.
+- **Names after an @** come from `audience`: the project's reviewers and
+  managers, plus the annotator the thread is about, each checked with
+  `maySeeThread`. The suggestions, the mentions, and who hears of a reply all
+  use it, so no annotator learns the name of another one. Naming someone who
+  may not see the thread tells nobody and gives no access; the author reads
+  "nobody by that name can see this thread", which is what a typo says too. A
+  first name is enough when one person has it.
+- **Who is told** (`comment.opened`, `comment.reply`, `comment.mention`): people
+  named; on a reply also everyone who wrote in the thread and its annotator;
+  the annotator when a reviewer comments on their submission; the reviewer who
+  decided when the annotator asks about reviewed work. Each person gets one
+  notice per comment. A new question tells nobody else: it is on the Comments
+  tab and in its count. A mention alone is no subscription.
+- **Gold.** What an annotator gets is the same for a gold task: no `gold` key,
+  no id, number or external id of the task, and notices name the claim's
+  reference instead of the task's number. The id column of the row is no field
+  a thread can point at, since a gold copy has none. Someone who let a task go
+  can be given it again, or its gold copy; `sameItem` shows their earlier
+  question next to either one. Reviewers and managers see that the task is
+  gold, except on their own work (`maySeeGold`): an admin who labels is an
+  annotator there. On a gold task the panel starts a reviewer on "Reviewers
+  and managers only" and warns them.
+- **What it points at** is stored with its words (`Anchor`): the start of the
+  field, the text and type of the span, the label and place of the box. The
+  words are taken from the row on the server. `anchorChange` compares with the
+  answer as it is now, the unsaved one on the page included, and the panel says
+  when the span or box is gone, moved or has another type. Reviewers are never
+  shown a comparison with a draft.
+- **The claim.** Asking does not touch it: no time is added, and when it runs
+  out the task goes back to the queue as always. "Ask and let it go" is the
+  question followed by `releaseAssignment`; the task can come back to the same
+  person, with their question and its answer next to it. Threads outlive the
+  claim, and `/comments` lists them. Writing a comment counts as working time
+  like everything else done on the page, within the same limits.
+- **The panel** (`components/comment-panel.tsx`) uses plain `fetch` to
+  `/comment-threads`, for the reason the draft autosave does. It is no form.
+  Ctrl+Enter and Escape in it never reach the page's keys; it calls
+  `preventDefault`, which the key map respects. While a thread is open it asks
+  for news every 30 seconds.
+- **Once.** The page makes a key per comment, unique per author in the
+  database. A repeated post rolls back and answers with the first comment, and
+  tells nobody again. Replies lock the thread's row, so they and a resolve
+  come one after the other. A reply opens a resolved thread again.
+- **Changing and removing.** Authors can change a comment for ten minutes. A
+  manager's removal deletes the text and keeps the row, and the audit trail
+  says whose comment it was, not what it said.
+- **Text** is plain. `commentParts` cuts it into words, `http(s)` links and
+  names, and React renders each piece as text. Control characters and the
+  marks that reverse the reading direction are dropped. 2000 characters, 200
+  comments in a thread, 20 open threads in one place, and 30 comments and edits
+  per person in ten minutes (`commentLimiter`).
 
 ## Gold tasks
 
@@ -476,7 +596,7 @@ time counts on from the saved value.
 ## Keyboard shortcuts
 
 Every shortcut is a row in one key map, `app/domain/hotkeys.ts`: the keys of
-the work page and the review page (`PAGES`), the keys of each labeling
+the work, review and revise pages and the audit view (`PAGES`), the keys of each labeling
 interface (`INTERFACE_KEYS`) and the label keys (`1` to `9`, `0` for the
 tenth, then letters). The key handlers, the list behind `?` and the hints
 next to buttons are all made from these tables, so they cannot drift apart.
@@ -484,8 +604,11 @@ A new shortcut is added there first; the unit tests fail when a key gets two
 meanings on one page.
 
 - **Modes.** A page key can be limited to a mode: `labeling` or `skipping` on
-  the work page, `viewing`, `approving` or `fixing` on the review page. Each
-  page names the one mode in which the labeling interface gets its keys. That
+  the work page, `viewing`, `approving` or `fixing` on the review page,
+  `auditing` or `looking` in the audit view. Each page names the one mode in
+  which the labeling interface gets its keys, or none: the audit view never
+  edits an answer, so digits add findings there and only zooming is left to
+  the interface. That
   is why `a` is for approving while a reviewer looks at a submission and picks
   response A while they fix it, and why the label keys are off while the skip
   form is open.
@@ -555,6 +678,62 @@ one tab stop each, the arrows choose, and a typed digit scores the row that
 has focus (or the first empty one) and moves to the next, A then B for each
 dimension.
 
+- **The task builder** has its keys in the same file, in `BUILDER_KEYS`. They
+  are no page keys: they act while the focus is in the builder, most of them
+  only on a component of its canvas, and `builderAction` decides that.
+  `useKeyNeighbour` keeps the label keys out of the preview until somebody
+  uses it.
+
+## Layouts of the labeling page
+
+The work page and the revise page can be laid out in four ways: **standard**
+(instructions beside the task), **focus** (only the task), **split** (source
+left, answer right, each scrolling on its own) and **wide** (the whole width,
+instructions under the task). `app/domain/work-layout.ts` decides which one,
+`app/components/work-view.tsx` has the parts of the page and `app/app.css`
+draws them.
+
+- **Which one wins** (`chooseLayout`): the project's when it is locked
+  (`Project.workLayoutLocked`), else the person's own for this labeling kind
+  (`LayoutChoice`, one row per person and kind), else the project's default
+  (`Project.workLayout`), else standard. Text size and spacing are always the
+  person's, also in a locked project: someone may need the larger text.
+- **One tree.** The layout, text size and spacing are attributes on
+  `.work-view`, and the stylesheet arranges the same elements. Nothing is
+  mounted again on a switch, so the answer, undo, the zoom and the working
+  time stay. The loader sends the choice and the server writes the
+  attributes, so the first paint is already the right layout.
+- **Order.** The parts are in the page in the order they are read, and every
+  layout shows them in that order. The stylesheet must not reorder them (no
+  `order`, no reversed rows, no placed grid cells); a unit test reads it for
+  that. Tab then follows what is seen without any code.
+- **Split** needs to know what is source and what is answer. Every interface
+  is built from `TaskPanes`, `TaskTools`, `TaskSource` and `TaskAnswer`
+  (`components/labeling/panes.tsx`). For entities and boxes the source is the
+  thing that is marked, so it stays the place to work in: the types and tools
+  are above both sides, and the list of what was marked is on the right. The
+  "View" choices say this for each kind (`describeLayout`). A kind that is not
+  in `SPLIT_MEANS` is shown in the standard layout, and the choices say so.
+  Under 64rem, or in a low or zoomed window, the page scrolls as a whole.
+- **Areas that scroll** (a side of the split page, a long response, the
+  instructions) are a tab stop while they scroll and hold nothing else that
+  takes focus (`useScrollStop`), so the keyboard can scroll them.
+- **Instructions.** `e` goes to them and back. In focus it opens and closes
+  them. They open by themselves there when they changed since the last
+  submission, or when the person has not handed in anything yet. The notice
+  that they changed, the time warning, "Take back the last task" and errors
+  are above the task in every layout; focus only leaves out the batch name and
+  the count for today (`.work-extra`).
+- **Text size** moves Tailwind's type scale by 1.15 or 1.35 in `rem`, so it
+  adds to the browser's zoom and font size. **Spacing** changes gaps, padding
+  and the lines of the task's text. It never changes the size of a button.
+- **Saving** is a `fetch` to `/layout-choice`, like the draft autosave, so a
+  save that fails does not take the task off the screen. The page then says
+  so, and the choice holds until it is left. Choices are saved one after
+  another, and the page keeps them across "Submit and next".
+- A reviewer's correction and a gold check show two answers side by side
+  already. Only text size and spacing apply there.
+
 ## Suggested answers
 
 A task can carry a suggested answer (`Task.suggestion`, with
@@ -615,14 +794,59 @@ instead of starting from nothing.
   uses only file predictions therefore has gold tasks without suggestions,
   and the quality page says that they can be told apart.
 
+## Checks before a submission
+
+`Project.checks` is a list of rule checks: an id, a rule, `warning` or `block`,
+and the rule's settings. A rule is one entry of `CHECK_RULES` in
+`app/domain/checks.ts`: a name, the kinds it works for, the zod schema of its
+settings, the fields the settings page shows for them, and a pure function
+from an answer to what is wrong with it. A new rule needs nothing else.
+
+- **Texts and choices.** Rules do not know the answer of a kind. They ask
+  `answerParts` (`app/domain/answer-parts.ts`) for what was chosen and what
+  was written. A new labeling kind gets a case there, and its name in
+  `ALL_KINDS` (and `TEXT_KINDS`, if annotators write something) in
+  `checks.ts`.
+- **Bounded.** Lists of words and numbers, never a manager's regular
+  expression. At most 20 checks, 300 words over all of them, 20 earlier
+  answers, and the first 10,000 characters of a text.
+- **The server decides**, in `submitAssignment` and `resubmitAssignment`,
+  through `checkBeforeStoring` (`app/models/checks.server.ts`). It runs in
+  their transaction once the work clock and the task row are locked and the
+  work is known to be still open, before anything is credited or scored. A
+  refusal writes `CheckFiring` rows for the quality page and nothing else:
+  the claim, its draft and its time stay. Those rows take a key-share lock on
+  the assignment, after the task row, so the lock order holds.
+- **The page asks first.** `SubmissionChecks` runs the same code when the form
+  is submitted and shows what it finds at once. The form is posted all the
+  same, because the server knows the last answers, decides and counts; its
+  answer replaces the page's.
+- **"Hand in anyway"** posts the keys of the warnings on the page. A key names
+  the check, its setting and what was found (which words, which text), not the
+  wording, so a working time that went on is the same warning. If the server
+  finds a warning whose key was not posted it stores nothing and shows the
+  whole list again. A block has no way past it.
+- **Working time.** The rule reads the time the page counted (or the draft
+  saved, if that is more), cut to the time since the claim. It does not read
+  the credited time, which leaves out minutes already credited to other work.
+  For a revision it adds what the assignment was credited before. It never
+  asks for more than half the time limit, so a claim cannot run out first.
+- **The last answers** are read with one query from the index on
+  `(projectId, userId, submittedAt)`, only when a check asks for them, and
+  without the assignment itself. The work clock puts one person's submissions
+  in line, so two at once are compared one after the other.
+- **Gold.** Nothing in the checks is told whether a task is gold.
+- **After a schema edit** a check that names a label the schema lost does not
+  run, and the settings page says so.
+
 ## Background jobs
 
 `Job` rows hold work that runs off the request: a kind, a JSON payload, when
 it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
-`JOB_HANDLERS` in `app/models/jobs.server.ts`. Today there is one,
-`prelabel`.
+`JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`, and
+`forecast`, which runs once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -642,6 +866,12 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   loop locks, and never together with anything else, so the claim path's
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
+- **Beside.** Jobs of one take run one after the other. A kind marked
+  `beside` (`llm-check`) spends its time waiting for another service, so its
+  jobs of one take run at the same time and next to the others. Otherwise ten
+  slow calls would hold up an import, and the leases of the last ones would
+  run out before their turn. The loop still waits for the whole take, at most
+  one call's timeout.
 - **After.** Done sets `doneAt`. A failure stores the first line of the error
   and puts the job back after `retryDelayMs` (30 seconds, doubling, at most
   an hour); after the last attempt it sets `failedAt` and calls the
@@ -667,11 +897,86 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   the loop takes no more jobs; the one it runs finishes, or the process is
   killed and its lease runs out. A reload in development starts a new loop
   with the current handlers and stops the old one.
+- **Daily jobs.** A handler with `daily: true` runs once per UTC day by
+  itself. There is no scheduler and no job that adds the next one, since such
+  a chain ends for good with the first link that is lost. Instead every loop
+  calls `addDailyJobs` at its first look of each day, also right after it
+  starts, and adds the job `<kind>:<day>` with `once`: under the key's
+  advisory lock, any job with that key, finished ones too, makes it a no-op.
+  So several processes and restarts leave one job per day, a day on which
+  nothing ran is skipped, and the next day does not depend on this one. The
+  process that adds a day's job removes the finished ones of that kind after
+  30 days.
 - **Tests** call `runDueJobs(now)` instead of waiting for timers.
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
-- **Not here**: done and failed jobs are never removed (one per import), and
-  there is no page that lists jobs.
+- **Not here**: done and failed jobs other than daily ones are never removed
+  (one per import and one per checked submission), and there is no page that
+  lists jobs.
+
+## Language model checks
+
+A manager writes up to ten rules, and a language model holds submissions
+against them. `domain/llm-check.ts` has the rules' form, what is sent and how
+the reply is read; `lib/llm.server.ts` makes the call;
+`models/llm-check.server.ts` has the job and the queries.
+
+- **A hint, nothing more.** The job writes `LlmCheckResult` and
+  `LlmUsageDay`. It never writes an assignment, a task, a review or anything
+  about pay, and takes no lock on them.
+- **Failed rules on accepted work.** Work that sampling left unseen is
+  accepted in the submission's own transaction: it is payable from then on, it
+  can complete the task, and a pay run may have closed over it. So a failed
+  rule does not undo that. With `onFail = SPOT_CHECK` the result is `flagged`,
+  and the review page lists it for a spot check, which records a verdict and
+  changes nothing either. The other way, holding work back until the check is
+  done, was turned down: pay and completion would wait for an outside service,
+  and a passing verdict would then be what accepts the work.
+- **When.** `startLlmCheck` runs in the transaction of a submission or a
+  resubmission, after the answer is written: it draws the share, and adds the
+  row and the job. Gold and qualification answers are left out. They have a
+  known answer already, and a check that is missing or there must not tell
+  anybody which tasks are gold.
+- **Which answer.** `Assignment.submittedAt` moves with every hand-in and the
+  answer is written at no other time, so it is the version of the answer. The
+  job compares it before the call and again when it stores the reply; a
+  result about another version ends as `DROPPED`. The pages compare it too.
+- **Twice.** Only a row that is `WAITING` is worked on, and the reply is
+  written only while the attempt holds its job. A run that lost its job still
+  adds its tokens. Lock order: job, result, day.
+- **How it ends.** `DONE` with a verdict per rule, `FAILED` (asked, no usable
+  reply), `SKIPPED` (not asked) or `DROPPED`; `error` is a key of
+  `LLM_ERRORS`, which has the words. A busy or unreachable service is asked
+  again up to five times, a timeout or a malformed reply once, the rest never.
+- **The daily limit** is one upsert on `LlmUsageDay` before each call that adds
+  one only while the count is under the limit, so two workers cannot both take
+  the last one. A call the service rejected without running it is given back;
+  a timeout is not, since it may have run. A process that dies during a call
+  leaves the call counted.
+- **Untrusted text.** The system text and the rules are ours and the
+  manager's. The task and the answer go as JSON in a tool result, which the
+  model is told to read as data. The reply has a JSON schema with exactly the
+  rules' ids, and `readVerdicts` checks it again: a missing or an extra rule,
+  an unknown verdict or an empty reason is no result. The ids are positions,
+  so there are at most ten different schemas; the service compiles each one.
+  A task can still talk a model into a wrong verdict, which is one more reason
+  it decides nothing.
+- **Not sent**: people's names, addresses and ids, ids of tasks and projects,
+  gold answers and suggestions. The address of an image is left out as well.
+  It can be signed or internal, and passing it on would have a third party
+  fetch it, while this server never fetches addresses from task data. The
+  model is told that the picture is missing and answers "could not tell".
+- **Try it** runs typed rules over the last ten submissions a reviewer decided
+  on, up to half of them sent back or corrected unless there are too few
+  approved ones. It is a job per submission under the same limit, one try at a
+  time per project (the project row is locked while it starts), and the next
+  one replaces it. Its results are shown on the settings page only.
+- **The provider.** `LlmProvider` takes system text, a prompt, one piece of
+  untrusted data and a JSON schema, and returns parsed JSON or a named error,
+  with the tokens. It knows nothing of rules, so other uses can share it. The
+  Claude API is the one implementation. Tests set a fake with
+  `setLlmProvider`; without one `llmProvider()` is null under test, so no test
+  can reach the network.
 
 ## Accessibility
 
@@ -711,8 +1016,14 @@ What a keyboard or screen reader user gets, and where it is checked.
   gone (2.6:1 on white); hints and meta text use `text-slate-500`, and red
   text is `rose-700`. The chart on the quality page and the gold flag are
   also there in words.
+- **The task builder** needs no drag and drop. The palette and the canvas are
+  one tab stop each, the arrows walk them, and every move has a button and a
+  key (Shift with an arrow). The focus stays on what was moved, and a live
+  region says the new place (`placeOf` in `domain/task-builder.ts`), what was
+  removed and what an undo took back. Controls that have nothing to do are
+  `aria-disabled` and keep the focus.
 - **Checked by tests.** `tests/dom` runs in jsdom with Testing Library and
-  `vitest-axe` (the `dom` project in `vitest.config.ts`): the four
+  `vitest-axe` (the `dom` project in `vitest.config.ts`): all
   interfaces, editable and read-only; the work page for every kind; review,
   revise (both modes), qualification test and task page for every kind;
   project settings, quality, payouts and earnings; the list of shortcuts and the skip
@@ -796,6 +1107,94 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
   or is zoomed sets `touch-action: none`, so a finger draws and moves instead
   of scrolling the page. There is no pinch zoom.
 
+## The task table
+
+`/projects/:id/tasks` lists a project's tasks with columns the reader
+chooses, filters that combine, saved views and actions on many rows. It is
+open to who may open the single task page, managers and reviewers, and a row
+says no more than that page does: that a task is gold is shown, its expected
+answer and the scores are not.
+
+The parts are separate, so another way to show the same tasks can use all but
+the last:
+
+- `domain/task-filters.ts` reads an address into a `TaskView` (filter, sort,
+  columns) and writes it back in its shortest form. Page, saved views, bulk
+  actions and the download all go through it. What it does not know it drops,
+  and lists and texts have a maximum length.
+- `models/task-query.server.ts` turns a filter into SQL (`taskWhere`, values
+  only as parameters), and has the page (`taskPage`), the count
+  (`countTasks`, which stops at 10,000 and then says "more than") and what a
+  row shows (`taskRows`).
+- `models/task-bulk.server.ts` and `models/task-views.server.ts` are the
+  actions and the saved views.
+- `components/task-table/` draws it.
+
+**Filters** are joined with AND, the values inside one with OR. The ones about
+answers (review state, annotator, day it was answered) have to hold for one
+and the same answer. Agreement is compared as the whole percent the page
+shows. Days are in UTC. "Last change" is worked out from the dates of the task
+and its claims, answers and reviews; there is no column for it.
+
+**Pages** start after a task and not at an offset, so a page never skips or
+repeats a task because others came or went, and a late page costs what an
+early one costs. Every sort ends in the task's number and id. Empty values are
+last in both directions.
+
+Measured on 40,000 tasks with 1.5 KB of text and 74,000 assignments, median
+of five runs of the page's statement, on a machine that was busy with other
+work (so read them as sizes, not as exact times):
+
+| What                                        | Without the index | With it      |
+| ------------------------------------------- | ----------------- | ------------ |
+| No filter, first page and one far down      | 38, 34 ms         | 0.1, 0.1 ms  |
+| Label in the result                         | 33 ms             | 0.1 ms       |
+| Agreement range                             | 33 ms             | 0.3 ms       |
+| One annotator                               | 26 ms             | 1.7 ms       |
+| One batch                                   | 5 ms              | 15 ms        |
+| Answers waiting for review                  | 79 ms             | 53 ms        |
+| Sorted by external id, agreement, completed | 39 ms             | 22 to 30 ms  |
+| Sorted by last change                       | 335 ms            | 227 ms       |
+| Text that no task has                       | 207 ms            | 180 ms       |
+| Text that 111 tasks have                    | 0.2 to 1.2 s      | 0.2 to 1.2 s |
+
+The index is `Task(projectId, position)`, 3 MB next to a table of 102 MB, and
+an import of 5,000 rows took as long with it as without. `(projectId,
+position, id)` was as fast at nearly twice the size. Counting took up to
+40 ms, and about 200 ms with a text search. A text search and the last change
+read every task of the project. They have no index: one on the text would be
+large, and the last change is not stored.
+
+**Actions** work on ticked rows (200 at most) or on everything the filter
+finds. The server works out a plan: which tasks, which are left out and why,
+and a digest of exactly that. The page shows the plan with the number on the
+button and sends the digest back, and the server makes the plan again. When it
+is another one, nothing is done and the new plan is shown to confirm.
+
+- **Move to another batch**, 5,000 at most (`moveTasks`). A task keeps its
+  number, its answers, its reviews and its claims; whoever is working on it
+  hands it in as usual. Locks: the target batch (`FOR KEY SHARE`), then the
+  task rows in id order (`FOR NO KEY UPDATE`), and the plan is compared again
+  once they are held. No assignment row is locked or written. `deleteBatch`
+  locks its batch before it looks for work, so it either sees the tasks that
+  were moved in or the move finds the batch gone. Left out are qualification
+  questions, tasks of a batch the suggestion rule is still running over, and
+  gold tasks when the target would have no open task to put them among. The
+  plan also says when the target is paused, when tasks leave a paused batch
+  and when gold is left behind alone.
+- **Use as gold**, 200 at most, is `promoteToGold` with its own rules and
+  locks. The plan only says beforehand what those rules will take.
+- **Export** leads to the usual download with the selection and the confirmed
+  number (see [import-export](import-export.md#exporting-a-selection)).
+
+**Saved views** are an address with a name (`TaskView`). A private one is seen
+by its owner only, admins included. Sharing one with the project takes a
+manager, and a shared one can be changed or deleted by every manager and by
+nobody else, not even an owner who is no manager any more (`mayChangeView`).
+A change names the version the page showed, so two people saving over the same
+view do not undo each other unseen. Changes to shared views are in the audit
+trail.
+
 ## Quality
 
 - **Gold tasks** are mixed into the queue and scored against the known answer.
@@ -803,6 +1202,74 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
   the project for categorical answers (labels, preferences); span and box F1
   for entities and bounding boxes.
 - **Qualification**: a project can require a passed test before claiming work.
+- **Quality audits** measure what came out of all that: see the next section.
+
+## Quality audits
+
+An audit draws a random sample of accepted work and has people who had no
+hand in it say how much of it is right. It measures and changes nothing.
+
+**Two things called audit.** The audit trail (`Activity`, `/audit`, "Audit"
+in the main menu) is the record of who changed what. A quality audit is a
+sample of work. In code, tables, trail actions and the project's tab the
+second one is always "quality audit" (`QualityAudit`, `quality-audits.server.ts`,
+`quality_audit.*`); only its addresses (`/projects/:id/audits`) and the text on
+its own pages say "audit" for short.
+
+- **The pool** (`poolSql` in `app/models/quality-audits.server.ts`) is accepted
+  work on ordinary tasks: `APPROVED`, `FIXED` or `NOT_REQUIRED`. Gold and
+  qualification tasks have a known answer and are scored against it. Work
+  with an open dispute is left out, since someone is about to decide on it.
+  The filters are a batch, the annotator, the reviewer whose standing decision
+  accepted the work, and the days it became payable, in UTC. An item is a
+  submission, not the merged result of a task.
+- **The draw** (`drawSample` in `app/domain/quality-audit.ts`) is a pure
+  function of the pool's ids, sorted, the size and the seed. The server makes
+  the seed; nobody can choose one, or draw again until they like the
+  sample: an audit cannot be redrawn, reopened or removed, and every one made
+  is in the trail with its seed. The size of the pool is stored, since it can
+  change. A unit test pins one draw, so a stored seed keeps its meaning. The
+  pool is not stored, so a draw can only be repeated while the work is as it was.
+- **A copy from the draw.** An item keeps the final answer, the review status
+  and the reviewer as they were, and the audit keeps the project's schema. The
+  draw reads one snapshot (repeatable read), so the copies agree with the pool.
+- **When the work changes afterwards**, by a dispute, a take-back or a
+  revision, the audit stays about the drawn answer and its result stays what it
+  was. The item says what changed (`changesSinceDraw`) and the timeline marks
+  what came after the draw. Being in an audit holds nobody up: it does
+  not block a dispute, a take-back or an edit.
+- **The timeline** (`domain/quality-audit-timeline.ts`) is made from the rows
+  there are: the claim, the submission, reviews and spot checks, disputes, the
+  adjudication, a take-back and the draw. Every answer that is still stored can
+  be looked at. Only the last version of a submission is stored, and the
+  timeline says so where an earlier one is missing.
+- **Who audits.** Admins and project managers, and the reviewers they ask.
+  Nobody audits work they had a hand in (`handsOn`, the one place for the
+  rule): they answered the task or corrected an answer to it, reviewed or
+  spot checked the submission, settled a dispute on it or adjudicated the task.
+  It is read when a page opens and again in the transaction that saves. The
+  results rate the reviewers, so reviewers who were asked see the items and
+  their own findings, not the results or what others found.
+- **When nobody there may take an item**, the page tells the manager how many
+  such items there are and how many each other reviewer could take. They ask
+  someone, or close the audit without those items.
+- **What is recorded** is right or wrong, findings (a category, a severity and
+  a note) and a note on the whole. Wrong needs a finding; right allows minor
+  ones only. The categories are a fixed list per kind in
+  `domain/error-categories.ts`, stored by key.
+- **Two people at once.** Each auditor starts at a place of their own in the
+  list and goes round to the next open item. A save names the revision its
+  form started from and an item that is nobody's or their own: the first one
+  stays, the second is told and still sees what they wrote. Saves and changes to the
+  auditors take the audit's row `FOR SHARE` and check that it is open;
+  closing takes it `FOR NO KEY UPDATE`, so it waits for the saves under way and
+  none gets in after it. That row is the only lock an audit takes.
+  The form that makes an audit has a key that is unique in the project, so a
+  form posted twice makes one audit.
+- **The numbers** are explained in [quality](quality.md#quality-audits).
+- **The trail** has who made and closed an audit, who was asked and who
+  downloaded the CSV. Single findings are not in it: the items hold them, with
+  the auditor and the time.
 
 ## Keeping an eye on things
 
@@ -814,15 +1281,71 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
 - Sign-in attempts are rate limited per email (ten failures per fifteen
   minutes). See "Rate limits".
 
+## Progress and forecast
+
+`/projects/:id/progress` is for reviewers and managers. The numbers come from
+`app/models/forecast.server.ts`, counted in SQL, with days in UTC. On a
+project with 40,000 tasks and 72,000 submissions the loader takes about a
+tenth of a second.
+
+- **The unit is an answer**, not a task: a task needs its overlap plus its
+  extra slots in accepted answers. Gold tasks and test questions are not part
+  of what has to get done; gold tasks are paid, so they are in the cost.
+- **The forecast** is `forecast` in `app/domain/forecast.ts`, a pure function
+  of the daily counts and what is left. There are two stages, handing in and
+  accepting, each with its own pace, and the later one decides. The pace is
+  from the last 14 full days. The first date keeps up the best seven days in
+  a row, the last date the slowest seven, each with 10% of room (25% while
+  there are less than two weeks), so even a steady project gets a range.
+
+| What                    | How the forecast treats it                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A day without work      | counts as a day with nothing done; seven of them in a row leave no last date, the last seven no forecast     |
+| Weekends                | every seven days hold one; weekdays without work in both weeks are days off, and no date falls on one        |
+| A pause                 | days the project was not running from start to end (audit trail) are left out; it looks back at most 28 days |
+| Before the first answer | not looked at                                                                                                |
+| Today                   | not in the pace, since it is not over                                                                        |
+| Extra annotators        | those that tasks have are in what is left; the last date adds more, as often as tasks needed them so far     |
+| Work sent back          | still to be accepted; handed in again, it counts on that day and no longer on the first                      |
+| Tasks in adjudication   | shown, not forecast: they wait for one person's decision                                                     |
+| Too little to go on     | under 7 full days, 3 days with work or 10 answers in a stage; paused, draft or archived; over two years away |
+
+- **Its limits.** A queue that ran empty for a while looks like days without
+  work, and a task that everybody has skipped is still in what is left.
+- **The cost so far** is `projectCost` in `app/models/payouts.server.ts`: the
+  rows of the pay report for all time, added up per block by the database and
+  priced by the same `computePayouts`. An hourly project closed month by month
+  can differ from it by a cent per block and month, as each is rounded alone.
+- **The cost to finish** (`app/domain/cost-forecast.ts`) is an estimate and
+  the page says so. The low end pays for the answers still needed at the
+  project's rate of today, plus what is handed in at its frozen rates. The
+  high end adds the extra annotators to expect and gold tasks at their share
+  of the last four weeks. An hourly project takes the time per answer from
+  the same days as the forecast.
+- **Who sees what.** Money and the budget need `viewPayouts` and are not even
+  loaded for a reviewer, who sees the work, the range and the due date.
+- **Due date and budget** (`Project.dueDate`, `budgetCents`) have a form of
+  their own on the settings page and are not copied to a duplicate. They stop
+  nothing. The daily `forecast` job compares them with the forecast of every
+  active or paused project. A limit is passed when more than half of the
+  range is beyond it, or when it has been passed already. Then
+  `dueNoticeAt` or `budgetNoticeAt` is set, by a write that expects it empty
+  and the limit unchanged, in the transaction that writes the notices, so no
+  second run tells anybody again. It is emptied when the whole range is
+  inside again or the limit is changed. In between nothing happens, so a
+  range that wavers around the limit is one crossing. The budget notice names
+  no amount.
+
 ## Rate limits
 
 `RateLimiter` in `app/lib/rate-limit.server.ts` counts in PostgreSQL, so
 every app process shares one count and a restart does not clear a lockout.
-There are five: `login` (ten wrong passwords per email and client address
+There are six: `login` (ten wrong passwords per email and client address
 per fifteen minutes), `login-email` (wrong passwords per email from
 anywhere), `two-step` (five wrong codes per account and client address per
 fifteen minutes), `two-step-account` (twenty wrong codes per account per
-hour) and `api` (120 requests a minute per token).
+hour), `api` (120 requests a minute per token) and `comment` (thirty comments
+and edits per person per ten minutes).
 
 - **Sign-in** reserves a try per email and client address before the
   password is checked, in the one `hit` statement, so a burst of parallel
@@ -993,6 +1516,9 @@ after the settings save has committed and do not hold the project row.
 | A gold rescore changed a score (`applyRescore`) | that annotator, only with gold feedback on |
 | A claim released by a manager (`releaseClaim`)  | the annotator                              |
 | Changed instructions (settings save)            | the project's members                      |
+| The forecast passes the due date or the budget  | the organisation's admins and managers     |
+| A reviewer asked to work on a quality audit     | that reviewer                              |
+| A comment                                       | see "Comments on tasks"                    |
 
 A notification holds what its sentence needs (a task number, an outcome,
 two scores, who acted), never an answer, feedback or a reason. A rescore
@@ -1014,13 +1540,15 @@ turns an entry into the sentence both pages show, and covers every action.
   archived; settings saves with what changed; batches imported, deleted,
   reprioritised, paused and resumed; people added to or removed from a
   project and qualification resets; gold tasks made, edited, retired, brought
-  back and rescored; review decisions (whose work, which task, the decision
+  back and rescored; tasks moved to another batch (how many, from where, which
+  numbers) and shared views of the task table; review decisions (whose work, which task, the decision
   and the QA score); settled disputes; people added to the organisation, role
   changes, passwords an admin set, people removed, own password changes,
   sessions ended (signing out everywhere, or an admin ending them);
-  sign-ins and lockouts; and the downloads of labels, the quality table and
-  the pay report. Tasks settled in adjudication or sent there by hand are
-  recorded too (item 11).
+  sign-ins and lockouts; quality audits made and closed, and reviewers asked
+  to work on one or taken off it; and the downloads of labels, the quality
+  table, the pay report and the results of a quality audit. Tasks settled in adjudication or sent there by hand are
+  recorded too (item 11), and so are comments a manager removed.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
   not the text. `schema` holds the two schemas, as item 2 wrote it, and is
@@ -1335,7 +1863,7 @@ saved. The rule lives in the model, so it holds for any form post, not only
 for the settings page. The page gets the same counts from its loader and
 shows what an edit would do while the manager types.
 
-"Stored answers" are the seven places an answer is kept: submissions
+"Stored answers" are the seven places an answer is kept that has to fit the project's schema: submissions
 (`Assignment.answer`), reviewer corrections (`Review.correctedAnswer`), gold
 answers (`Task.goldAnswer`), the expected answers a gold task had before it
 was edited (`GoldRevision.previousAnswer`, which its history still shows),
@@ -1347,7 +1875,10 @@ counts: the review row is kept and shown. The error names the places, for
 example "2 stored answers use it (1 submission, 1 gold answer)", so the
 manager knows where to look. An attempt keeps the posted map of answers as it
 came, and only the entries of the project's test questions were validated, so
-only those count.
+only those count. The answer a review keeps for comparing (`Review.answer`) is
+history and does not count. The answers copied into a quality audit are not counted
+either: an audit keeps the schema it was drawn with and shows them with that,
+so an audit never stands in the way of an edit.
 
 | Edit                                               | Outcome                                                   |
 | -------------------------------------------------- | --------------------------------------------------------- |
@@ -1360,6 +1891,30 @@ only those count.
 | Add a rubric dimension                             | Refused while a stored answer with scores has none for it |
 | Remove a rubric dimension                          | Saved, with a warning when stored answers have its scores |
 | Anything else                                      | Saved                                                     |
+
+For a custom form, by the id of each component:
+
+| Edit                                                          | Outcome                                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Remove a question, change its id or its type                  | Refused while a stored answer has a value for it (short and long text may swap) |
+| Remove a choice or change its value, lower the highest rating | Refused while a stored answer uses it                                           |
+| Add an optional question                                      | Saved                                                                           |
+| Add a required question, or make one required                 | Refused while a full answer has no value for it                                 |
+| The same for a question with a condition                      | Saved, with a warning: whoever was not asked rightly has none                   |
+| Add or change a condition, on the question or its section     | Refused while a stored answer has a value for the question                      |
+| Show another field in place of one                            | Refused once the project has a task, unless the form showed that field before   |
+| Add a field                                                   | Saved, with a warning once the project has a task                               |
+| Show a field as a picture that was not one                    | Refused once the project has a task: nobody checked the addresses               |
+| Labels, hints, order, limits, the main question               | Saved                                                                           |
+
+"Full" answers are submissions, corrections, disputed answers and
+qualification answers. Gold answers and the consensus of a form may leave
+questions open. Each `SchemaChange` of a form names its `component`.
+`schemaUsage` counts, per question of the saved schema, the answers with a
+value (`inputs`) and per choice or rating the answers that gave it (`options`);
+texts and numbers are not listed, as they can all be different.
+
+About the other kinds:
 
 - The field names are `textField`, `promptField`, `responseAField`,
   `responseBField` and `imageField`. The imported rows only have the field
@@ -1401,6 +1956,47 @@ only those count.
   and claims, imports and activity entries, which only point at the row, do
   not wait for a save.
 
+## The task builder
+
+`app/components/builder/` edits the schema on the project form, for new
+projects and in the settings. The edits are pure code in
+`app/domain/task-builder.ts`; the components only call them.
+
+- **One state.** The schema text is the state, with its history from
+  `domain/history.ts` (`use-task-builder.ts`). The JSON tab edits the text.
+  The builder reads it as a draft (`readDraft`), changes the draft and writes
+  it back, so there are never two versions to bring together, and undo goes
+  over edits of both. Text that is no JSON, or that names a kind or a
+  component there is not, keeps the builder shut and stays as it is.
+- **A draft is a schema without its rules.** An empty label or a page without
+  a question is a step on the way. `draftProblems` runs the real schema and
+  gives each message its path, so it is shown on the component it is about.
+  Properties the builder does not know are kept.
+- **References follow.** Changing an id or a stored value changes the
+  conditions and the main question that point at it. They change when the
+  typing is done (Enter or leaving the box): half a word could be the id of
+  another component. An id is made from its question and follows it until
+  stored answers use the schema. Removing an input or a choice takes the
+  conditions on it away and says so. Moving something above what it waits for
+  keeps the condition and reports it, because a move passes through such
+  orders.
+- **Outside the `<form>`.** The preview is full of boxes that must not be
+  posted and an Enter that must not save the project, and a form cannot hold
+  another one. So the builder stands before the project's `<form>`, which
+  posts the text from a hidden `schema` field. The name and the description
+  above it belong to the form through their `form` attribute. The server
+  checks the post as it always did and knows nothing of the builder.
+- **The preview** is `LabelingInterface` with the draft, on an example or one
+  of `previewTasks`. What is tried lives in the component: no draft is saved,
+  nothing is posted, and choices an interface keeps for the next task are not
+  kept (`RememberChoices`). A form shows every component that is right and
+  leaves the others out; the kinds with a fixed page show the last version
+  without mistakes. It renders deferred, after the typing.
+- **Edits that work forbids** are the changes of `diffSchema` above, the same
+  the server refuses. `SchemaChange.component` and `field` say where they
+  belong, and a label or question that answers use can be put back from the
+  message.
+
 ## Adding a labeling kind
 
 Everything kind-specific goes through a `switch (schema.kind)`, so TypeScript
@@ -1418,20 +2014,28 @@ schema union:
 5. `app/domain/schema-diff.ts`: which edits of the new schema are safe. If its
    answers name labels in a new place, `schemaUsage` in
    `app/models/projects.server.ts` has to count them.
-6. `app/components/labeling/`: the interface, wired up in `index.tsx`.
-7. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
+6. `app/components/labeling/`: the interface, wired up in `index.tsx` and
+   built from the parts in `panes.tsx`.
+7. `app/domain/task-builder.ts` and `app/components/builder/kind-editor.tsx`:
+   its shape in `draftShape`, its controls, and an example row for the
+   preview. `app/domain/answer-diff.ts`: how two answers differ, in words,
+   and what to mark in the task.
+8. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
    keys it needs.
-8. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
+9. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
    (`app/lib/format.ts`), which is keyed by that enum.
 
 TypeScript finds the places above. It does not find these, which compare
 the kind with `===` or ask for one field and have to be checked by hand:
 
-- `mainField` and `isImageKind` in `app/domain/task-schema.ts`: which field
-  stands for a task in lists, the preview and the batch search, and whether
-  the import checks it as an image address (`parseImport`).
+- `mainField`, `isImageKind` and `imageFields` in
+  `app/domain/task-schema.ts`: which field stands for a task in lists, the
+  preview and the batch search, and which fields the import checks as image
+  addresses (`parseImport`).
 - `TaskContext` hides `width` and `height` only for box tasks, which read
   them themselves.
+- `SPLIT_MEANS` in `app/domain/work-layout.ts`: what source and answer are
+  for the kind. Left out, the split layout is not split for it.
 - An image kind reports a picture that did not load (`onImageFailed`).
   The interface takes no labels then, and the work, revise and review
   pages hand nothing in: Skip, or on review Send back, is the way on.
@@ -1443,6 +2047,41 @@ the kind with `===` or ask for one field and have to be checked by hand:
 default, so a new kind does not compile until it is decided whether it gets
 kappa. The quality page asks `isCategorical`, which is derived from
 `categoricalValue` and is not a second list.
+
+## Custom forms
+
+The `form` kind has its schema in `app/domain/form-schema.ts`, what an answer
+may be in `form-answer.ts` and its interface in
+`app/components/labeling/form.tsx`. Merging and scoring are in `consensus.ts`
+and `gold.ts` with the other kinds; [quality](quality.md) says how they count.
+
+- **What is shown** is decided in one place, `shownIds`, in one pass, since a
+  condition only names an earlier question. A hidden question has no value, so
+  what waits for it is hidden too. Validation, drafts, consensus, gold scores
+  and the interface all ask it.
+- **Nothing entered yet** is a missing key, never a value: not `false`, 0, an
+  empty text or an empty list. Yes/no is therefore two radio buttons and not a
+  checkbox, whose empty state could mean both. An optional question that was
+  answered can be cleared, which removes the key. An optional multiple choice
+  with nothing ticked is the same as one that was not answered.
+- **Hidden values.** The interface only passes on the values of questions that
+  are shown and keeps the others to itself, so changing an answer and changing
+  it back loses nothing. The server drops hidden values as well, whatever was
+  posted. In a gold answer or a prediction they are an error, because nobody
+  would ever see them.
+- **Unfinished numbers.** What is typed into a number box and is not a number
+  stays in the draft as text. It is shown again after a reload, and a submit
+  refuses it. Dropping it would hand in an empty optional question in silence.
+- **Keys.** The label keys answer the question that has focus, or the first
+  open one, and move on to the next. Focus stays where it is before a text or
+  number box, where the next digit would be typed, on a multiple choice, and on
+  a rating up to 10, so that "10" does not rate two questions.
+- **Pictures.** A picture that did not load locks the form like the other image
+  kinds. One that an answer brought up does not: the answer can be changed. The
+  page hands nothing in either way.
+- **Texts.** Row fields shown as Markdown go through the sanitiser of the
+  instructions, and pictures in them become links (`renderRowMarkdown`).
+  Headings are moved below those of the page.
 
 ## Conventions
 

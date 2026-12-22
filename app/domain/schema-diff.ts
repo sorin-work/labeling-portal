@@ -1,7 +1,11 @@
+import { formFields, isFreeText } from './form-answer';
+import { isInput, type FormComponent, type FormInput } from './form-schema';
+import { sameAnswer } from './gold';
 import {
   KIND_LABELS,
   parseTaskSchema,
   type BboxSchema,
+  type FormSchema,
   type NerSchema,
   type PairwiseSchema,
   type TaskSchema,
@@ -50,7 +54,21 @@ export type SchemaUsage = {
   scored: AnswerCounts;
   /** Rubric dimension key -> scored answers with a score for it on both sides. */
   dimensions: ReadonlyMap<string, AnswerCounts>;
+  /** Form input id -> stored answers with a value for it. */
+  inputs: ReadonlyMap<string, AnswerCounts>;
+  /**
+   * Choice, rating or yes/no of a form input (`optionKey`) -> stored answers
+   * that gave it. Free text and numbers are not listed.
+   */
+  options: ReadonlyMap<string, AnswerCounts>;
 };
+
+/** How `SchemaUsage.options` names a value of an input. An id has no colon in it. */
+export function optionKey(input: string, value: string | number | boolean): string {
+  return `${input}:${value}`;
+}
+
+type FormCondition = NonNullable<FormComponent['showWhen']>;
 
 /** A project without tasks or answers: every edit is safe. */
 export const NO_USAGE: SchemaUsage = {
@@ -61,6 +79,8 @@ export const NO_USAGE: SchemaUsage = {
   ties: {},
   scored: {},
   dimensions: new Map(),
+  inputs: new Map(),
+  options: new Map(),
 };
 
 export type SchemaChange = {
@@ -77,6 +97,8 @@ export type SchemaChange = {
   reason: string;
   /** The tasks or stored answers the reason counts. 0 for safe changes. */
   affected: number;
+  /** Custom forms: the id of the component the change is about. */
+  component?: string;
 };
 
 /** The way out the settings page offers when a change is refused. */
@@ -85,6 +107,10 @@ export const REDESIGN_HINT =
 
 function safe(field: string, summary: string): SchemaChange {
   return { field, impact: 'safe', summary, reason: '', affected: 0 };
+}
+
+function breaking(field: string, summary: string, reason: string, affected: number): SchemaChange {
+  return { field, impact: 'breaking', summary, reason, affected };
 }
 
 function answers(n: number): string {
@@ -113,6 +139,17 @@ function places(counts: AnswerCounts): string {
       return `${n} ${SOURCE_NAMES[source][n === 1 ? 0 : 1]}`;
     })
     .join(', ');
+}
+
+/**
+ * Says when it is the history of a gold task that holds a name: that never
+ * goes away, so waiting or relabeling will not free it.
+ */
+function keptHistory(where: AnswerCounts): string {
+  const kept = where.goldHistory ?? 0;
+  if (kept === 0) return '';
+  const which = kept < total(where) ? `${kept} of them` : kept === 1 ? 'which is' : 'all of them';
+  return `, ${which} in the history of a gold task whose expected answer was changed; that history is kept for good`;
 }
 
 function kindChange(before: TaskSchema, after: TaskSchema, usage: SchemaUsage): SchemaChange {
@@ -191,20 +228,11 @@ function nameChanges(
       changes.push(safe(field, summary));
       continue;
     }
-    // Say when it is the history of a gold task that holds the name: that
-    // never goes away, so waiting or relabeling will not free it.
-    const kept = where.goldHistory ?? 0;
-    const history =
-      kept === 0
-        ? ''
-        : kept === used
-          ? `, ${kept === 1 ? 'which is' : 'all of them'} in the history of a gold task whose expected answer was changed; that history is kept for good`
-          : `, ${kept} of them in the history of a gold task whose expected answer was changed; that history is kept for good`;
     changes.push({
       field,
       impact: 'breaking',
       summary,
-      reason: `the ${one} “${name}” cannot be removed or renamed while ${answers(used)} ${used === 1 ? 'uses' : 'use'} it (${places(where)})${history}`,
+      reason: `the ${one} “${name}” cannot be removed or renamed while ${answers(used)} ${used === 1 ? 'uses' : 'use'} it (${places(where)})${keptHistory(where)}`,
       affected: used,
     });
   }
@@ -391,6 +419,327 @@ function bboxChanges(before: BboxSchema, after: BboxSchema, usage: SchemaUsage):
 }
 
 /**
+ * Answers that a person gave in full. Gold answers, their history and the
+ * consensus may leave questions open, so a new required question is no
+ * trouble for them.
+ */
+const FULL_SOURCES: readonly AnswerSource[] = [
+  'submission',
+  'correction',
+  'dispute',
+  'qualification',
+];
+
+const quoted = (text: string) => `“${text}”`;
+
+/** What has to hold for each input to be asked: its section's condition and its own. */
+function inputConditions(schema: FormSchema): Map<string, FormCondition[]> {
+  const conditions = new Map<string, FormCondition[]>();
+  let section: FormCondition | undefined;
+  for (const component of schema.components) {
+    if (component.type === 'section') section = component.showWhen;
+    else if (isInput(component)) {
+      conditions.set(
+        component.id,
+        [section, component.showWhen].filter((c) => c !== undefined),
+      );
+    }
+  }
+  return conditions;
+}
+
+/** The change of one question that both schemas have, with the same type (or both free text). */
+function questionChanges(
+  old: FormInput,
+  now: FormInput,
+  conditions: { before: FormCondition[]; after: FormCondition[] },
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const field = 'components';
+  const name = quoted(now.label);
+  const changes: SchemaChange[] = [];
+  const have = usage.inputs.get(old.id) ?? {};
+  const used = total(have);
+
+  if ('choices' in old && 'choices' in now) {
+    const values = (input: { choices: Array<{ value: string }> }) =>
+      input.choices.map((c) => c.value);
+    const [before, after] = [values(old), values(now)];
+    for (const { value, label } of old.choices) {
+      if (after.includes(value)) continue;
+      const where = usage.options.get(optionKey(old.id, value)) ?? {};
+      const summary = `removed the choice ${quoted(label)} of ${name}`;
+      const n = total(where);
+      changes.push(
+        n === 0
+          ? safe(field, summary)
+          : breaking(
+              field,
+              summary,
+              `the choice ${quoted(value)} of ${name} cannot be removed or renamed while ${answers(n)} ${n === 1 ? 'uses' : 'use'} it (${places(where)})${keptHistory(where)}`,
+              n,
+            ),
+      );
+    }
+    for (const { value, label } of now.choices) {
+      const earlier = old.choices.find((c) => c.value === value);
+      if (!earlier) changes.push(safe(field, `added the choice ${quoted(label)} to ${name}`));
+      else if (earlier.label !== label) {
+        changes.push(
+          safe(
+            field,
+            `reworded the choice ${quoted(earlier.label)} of ${name} to ${quoted(label)}`,
+          ),
+        );
+      }
+    }
+    if (reordered(before, after)) changes.push(safe(field, `reordered the choices of ${name}`));
+  }
+
+  if (old.type === 'rating' && now.type === 'rating' && old.max !== now.max) {
+    const summary = `changed the highest rating of ${name} from ${old.max} to ${now.max}`;
+    const above: AnswerCounts = {};
+    for (let rating = now.max + 1; rating <= old.max; rating++) {
+      const where = usage.options.get(optionKey(old.id, rating)) ?? {};
+      for (const source of ANSWER_SOURCES) {
+        if (where[source]) above[source] = (above[source] ?? 0) + where[source];
+      }
+    }
+    const n = total(above);
+    changes.push(
+      n === 0
+        ? safe(field, summary)
+        : breaking(
+            field,
+            summary,
+            `the highest rating of ${name} cannot go down to ${now.max} while ${answers(n)} ${n === 1 ? 'is' : 'are'} above it (${places(above)})${keptHistory(above)}`,
+            n,
+          ),
+    );
+  }
+
+  const holds = (list: FormCondition[], c: FormCondition) => list.some((o) => sameAnswer(o, c));
+  // fewer conditions keep every stored value on the page; other ones may hide some
+  const loosened = conditions.after.every((c) => holds(conditions.before, c));
+  const moved = !loosened || conditions.after.length !== conditions.before.length;
+  if (moved) {
+    const summary = `changed when ${name} is asked`;
+    changes.push(
+      loosened || used === 0
+        ? safe(field, summary)
+        : breaking(
+            field,
+            summary,
+            `when ${name} is asked cannot change while ${answers(used)} ${used === 1 ? 'has' : 'have'} a value for it (${places(have)})${keptHistory(have)}`,
+            used,
+          ),
+    );
+  }
+  if (now.required && (!old.required || moved)) {
+    const summary = old.required
+      ? `asks the required question ${name} in other cases`
+      : `made ${name} required`;
+    changes.push(...requiredChange(now, conditions.after.length > 0, summary, have, usage, moved));
+  }
+  if (old.required && !now.required) changes.push(safe(field, `made ${name} optional`));
+  if (old.type !== now.type) {
+    changes.push(safe(field, `changed ${name} from ${typeName(old)} to ${typeName(now)}`));
+  }
+
+  const handled = new Set(['id', 'type', 'required', 'choices', 'showWhen']);
+  if (now.type === 'rating') handled.add('max');
+  const [a, b] = [old, now] as Array<Record<string, unknown>>;
+  const rest = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+    (key) => !handled.has(key) && a[key] !== b[key],
+  );
+  if (rest.length) changes.push(safe(field, `changed the ${rest.join(', ')} of ${name}`));
+  return changes;
+}
+
+const typeName = (component: FormComponent) => component.type.replace('_', ' ');
+
+/**
+ * A question that is required now. Stored answers without a value for it
+ * are a problem when it is always asked. When it is only asked in some
+ * cases, an answer without it may be right, and the counts cannot tell which.
+ */
+function requiredChange(
+  input: FormInput,
+  conditional: boolean,
+  summary: string,
+  have: AnswerCounts,
+  usage: SchemaUsage,
+  quiet = false,
+): SchemaChange[] {
+  const field = 'components';
+  const without: AnswerCounts = {};
+  for (const source of FULL_SOURCES) {
+    const n = (usage.answers[source] ?? 0) - (have[source] ?? 0);
+    if (n > 0) without[source] = n;
+  }
+  const missing = total(without);
+  if (missing === 0) return quiet ? [] : [safe(field, summary)];
+  const lack = `${answers(missing)} ${missing === 1 ? 'has' : 'have'} no value for it (${places(without)})`;
+  if (!conditional) {
+    return [
+      breaking(
+        field,
+        summary,
+        `the question ${quoted(input.label)} cannot be required while ${lack}; it can be optional`,
+        missing,
+      ),
+    ];
+  }
+  return [
+    {
+      field,
+      impact: 'warning',
+      summary,
+      reason: `${lack}, and those that should have one stay as they are`,
+      affected: missing,
+    },
+  ];
+}
+
+/**
+ * The fields of the row a form shows. Tasks were only checked for the fields
+ * the form had when they were imported, and only a field that was shown as a
+ * picture had its address checked.
+ */
+function shownFieldChanges(
+  before: FormSchema,
+  now: Extract<FormComponent, { type: 'field' }>,
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const field = 'components';
+  const old = before.components.find((c) => c.id === now.id);
+  const was = old?.type === 'field' ? old : null;
+  const summary = !was
+    ? `added the field ${quoted(now.field)}`
+    : was.field !== now.field
+      ? `changed the field ${quoted(was.field)} to ${quoted(now.field)}`
+      : was.format !== now.format
+        ? `shows the field ${quoted(now.field)} as ${now.format} instead of ${was.format}`
+        : null;
+  const changes: SchemaChange[] = [];
+  if (summary) {
+    const known = formFields(before).filter((c) => c.field === now.field);
+    const imported = usage.tasks === 1 ? '1 task was' : `${usage.tasks} tasks were`;
+    if (usage.tasks > 0 && now.format === 'image' && !known.some((c) => c.format === 'image')) {
+      changes.push(
+        breaking(
+          field,
+          summary,
+          `${quoted(now.field)} cannot be shown as a picture after ${imported} imported without checking the address in it`,
+          usage.tasks,
+        ),
+      );
+    } else if (usage.tasks > 0 && known.length === 0 && was) {
+      changes.push(
+        breaking(
+          field,
+          summary,
+          `the field ${quoted(was.field)} cannot change to ${quoted(now.field)} after ${imported} imported without it`,
+          usage.tasks,
+        ),
+      );
+    } else if (usage.tasks > 0 && known.length === 0) {
+      changes.push({
+        field,
+        impact: 'warning',
+        summary,
+        reason: `${imported} imported before the form showed ${quoted(now.field)}; a task without it says so on its page`,
+        affected: usage.tasks,
+      });
+    } else changes.push(safe(field, summary));
+  }
+  if (was && was.label !== now.label) {
+    changes.push(safe(field, `changed the label of the field ${quoted(now.field)}`));
+  }
+  if (was && !sameAnswer(was.showWhen, now.showWhen)) {
+    changes.push(safe(field, `changed when the field ${quoted(now.field)} is shown`));
+  }
+  return changes;
+}
+
+/**
+ * Custom forms. Components are told apart by their id, so a new id is a
+ * removal plus an addition. Every change says which component it is about.
+ */
+function formChanges(before: FormSchema, after: FormSchema, usage: SchemaUsage): SchemaChange[] {
+  const field = 'components';
+  const changes: SchemaChange[] = [];
+  const about = (id: string, list: SchemaChange[]) =>
+    changes.push(...list.map((change) => ({ ...change, component: id })));
+  const conditions = { before: inputConditions(before), after: inputConditions(after) };
+  const isText = (c: FormComponent) => isInput(c) && isFreeText(c);
+  /** the same question before and after: a value of one is a value of the other */
+  const keeps = (old: FormComponent, now: FormComponent) =>
+    old.type === now.type || (isText(old) && isText(now));
+
+  for (const old of before.components) {
+    const now = after.components.find((c) => c.id === old.id);
+    if (now && keeps(old, now)) continue;
+    if (!isInput(old)) {
+      if (!now) about(old.id, [safe(field, `removed the ${typeName(old)} ${quoted(old.id)}`)]);
+      continue;
+    }
+    const where = usage.inputs.get(old.id) ?? {};
+    const used = total(where);
+    const summary = now
+      ? `changed ${quoted(old.label)} from ${typeName(old)} to ${typeName(now)}`
+      : `removed the question ${quoted(old.label)}`;
+    about(old.id, [
+      used === 0
+        ? safe(field, summary)
+        : breaking(
+            field,
+            summary,
+            `the question ${quoted(old.label)} cannot ${now ? 'become another type' : 'be removed, or get another id,'} while ${answers(used)} ${used === 1 ? 'has' : 'have'} a value for it (${places(where)})${keptHistory(where)}`,
+            used,
+          ),
+    ]);
+  }
+
+  for (const now of after.components) {
+    const old = before.components.find((c) => c.id === now.id);
+    if (now.type === 'field') {
+      about(now.id, shownFieldChanges(before, now, usage));
+    } else if (isInput(now)) {
+      const asked = conditions.after.get(now.id) ?? [];
+      if (old && isInput(old) && keeps(old, now)) {
+        const was = conditions.before.get(now.id) ?? [];
+        about(now.id, questionChanges(old, now, { before: was, after: asked }, usage));
+        continue;
+      }
+      const summary = `added the ${now.required ? 'required' : 'optional'} question ${quoted(now.label)}`;
+      about(
+        now.id,
+        now.required
+          ? requiredChange(now, asked.length > 0, summary, {}, usage)
+          : [safe(field, summary)],
+      );
+    } else if (!old || old.type !== now.type) {
+      about(now.id, [safe(field, `added the ${typeName(now)} ${quoted(now.id)}`)]);
+    } else if (!sameAnswer(old, now)) {
+      about(now.id, [safe(field, `changed the ${typeName(now)} ${quoted(now.id)}`)]);
+    }
+  }
+  const ids = (schema: FormSchema) => schema.components.map((c) => c.id);
+  if (reordered(ids(before), ids(after))) changes.push(safe(field, 'reordered the form'));
+  if (before.mainInput !== after.mainInput) {
+    const say = (id: string | undefined) => (id === undefined ? 'none' : quoted(id));
+    changes.push(
+      safe(
+        'mainInput',
+        `changed the main question from ${say(before.mainInput)} to ${say(after.mainInput)}`,
+      ),
+    );
+  }
+  return changes;
+}
+
+/**
  * Lists what an edit changes in a task schema. Every difference between the
  * two schemas gives at least one change, so an empty list means they are the
  * same. Without `usage` the project is taken to be empty and nothing breaks,
@@ -413,6 +762,8 @@ export function diffSchema(
       return pairwiseChanges(before, after as PairwiseSchema, usage);
     case 'bbox':
       return bboxChanges(before, after as BboxSchema, usage);
+    case 'form':
+      return formChanges(before, after as FormSchema, usage);
   }
 }
 

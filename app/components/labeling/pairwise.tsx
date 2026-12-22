@@ -13,6 +13,7 @@ import type { PairwiseSchema } from '~/domain/task-schema';
 import { cx } from '../ui';
 
 import type { LabelingProps } from './index';
+import { ScrollPane, TaskAnswer, TaskPanes, TaskSource } from './panes';
 import { useInterfaceHotkeys } from './use-hotkeys';
 
 // The preference starts out unset; the server rejects drafts without one.
@@ -137,152 +138,164 @@ export function PairwiseRubric({
   });
 
   return (
-    <div className="space-y-5" ref={root} {...inUse}>
-      <section>
-        <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">Prompt</h3>
-        <p className="whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-sm leading-6">
-          {String(data[schema.promptField] ?? '')}
-        </p>
-      </section>
-      <div className="grid gap-4 md:grid-cols-2">
-        {(['A', 'B'] as const).map((side) => {
-          const text = String(
-            data[side === 'A' ? schema.responseAField : schema.responseBField] ?? '',
-          );
-          const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-          return (
-            <section key={side} className="rounded-md ring-1 ring-slate-200">
-              <h3 className="flex justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">
-                Response {side}
-                <span className="font-normal text-slate-500">
-                  {words} word{words === 1 ? '' : 's'}
-                </span>
-              </h3>
-              <p className="max-h-96 overflow-y-auto whitespace-pre-wrap p-3 text-sm leading-6">
-                {text}
-              </p>
-            </section>
-          );
-        })}
-      </div>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
-            <th className="py-1">
-              Dimension
-              {!readOnly && (
-                <span className="ml-2 normal-case text-slate-500">
-                  (keys {interfaceShortcut(schema, ['score'])}, row by row)
-                </span>
-              )}
-            </th>
-            <th className="py-1">Response A</th>
-            <th className="py-1">Response B</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {schema.dimensions.map((dim) => (
-            <tr key={dim.key}>
-              <td className="py-2 pr-3">
-                <div className="font-medium">{dim.label}</div>
-                {dim.description && <div className="text-xs text-slate-500">{dim.description}</div>}
-              </td>
-              <td className="py-2">
-                <ScoreButtons
-                  name={`${id}-a-${dim.key}`}
-                  label={`${dim.label} for A`}
-                  group={{ dimension: dim.key, side: 'a' }}
-                  value={draft.scores.a[dim.key]}
-                  onPick={(n) => setScore('a', dim.key, n)}
-                  readOnly={readOnly}
-                />
-              </td>
-              <td className="py-2">
-                <ScoreButtons
-                  name={`${id}-b-${dim.key}`}
-                  label={`${dim.label} for B`}
-                  group={{ dimension: dim.key, side: 'b' }}
-                  value={draft.scores.b[dim.key]}
-                  onPick={(n) => setScore('b', dim.key, n)}
-                  readOnly={readOnly}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <fieldset>
-        <legend className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-          Overall preference
-          {!readOnly && (
-            <span className="ml-2 normal-case text-slate-500">
-              (keys {interfaceShortcut(schema, ['preferA', 'preferB', 'preferTie'])})
-            </span>
-          )}
-        </legend>
-        {/* a real radio group, like the score rows: one tab stop, the arrows choose */}
-        <div className="flex flex-wrap gap-2">
-          {preferences.map((p) => {
-            const chosen = draft.preference === p.value;
+    <TaskPanes ref={root} {...inUse}>
+      <TaskSource label="Prompt and responses">
+        <section>
+          <h3 className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">
+            Prompt
+          </h3>
+          <p className="task-text rounded-md bg-slate-50 p-3 text-sm [--task-pad:0.75rem]">
+            {String(data[schema.promptField] ?? '')}
+          </p>
+        </section>
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {(['A', 'B'] as const).map((side) => {
+            const text = String(
+              data[side === 'A' ? schema.responseAField : schema.responseBField] ?? '',
+            );
+            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
             return (
-              <label key={p.value} className="relative">
-                <input
-                  type="radio"
-                  name={`${id}-preference`}
-                  value={p.value}
-                  checked={chosen}
-                  disabled={readOnly}
-                  onChange={() => update({ preference: p.value })}
-                  className="peer sr-only"
-                />
-                <span
-                  className={cx(
-                    'inline-flex items-center rounded-md px-3 py-1.5 text-sm font-medium ring-1',
-                    'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-600',
-                    chosen ? 'bg-indigo-600 text-white ring-indigo-600' : 'bg-white ring-slate-300',
-                    !readOnly && 'cursor-pointer',
-                    !readOnly && !chosen && 'hover:bg-slate-50',
-                  )}
-                >
-                  {p.label}
-                  {chosen && (
-                    <span aria-hidden className="ml-1.5">
-                      ✓
-                    </span>
-                  )}
-                </span>
-              </label>
+              <section key={side} className="rounded-md ring-1 ring-slate-200">
+                <h3 className="flex justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold">
+                  Response {side}
+                  <span className="font-normal text-slate-500">
+                    {words} word{words === 1 ? '' : 's'}
+                  </span>
+                </h3>
+                <ScrollPane label={`Response ${side}`} className="task-response p-3">
+                  <p className="task-text text-sm">{text}</p>
+                </ScrollPane>
+              </section>
             );
           })}
         </div>
-      </fieldset>
-      <div>
-        <label
-          htmlFor={`${id}-rationale`}
-          className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500"
-        >
-          Rationale
-        </label>
-        <textarea
-          id={`${id}-rationale`}
-          rows={4}
-          readOnly={readOnly}
-          value={draft.rationale}
-          onChange={(event) => update({ rationale: event.target.value })}
-          placeholder="Why is one response better? Point to specific problems."
-          className="block w-full rounded-md px-3 py-2 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600"
-        />
-        {!readOnly && (
-          <p
-            className={cx(
-              'mt-1 text-xs',
-              length < schema.minRationaleLength ? 'text-amber-700' : 'text-slate-500',
+      </TaskSource>
+      <TaskAnswer>
+        <div className="task-stack">
+          <table className="score-table w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
+                <th className="py-1">
+                  Dimension
+                  {!readOnly && (
+                    <span className="ml-2 normal-case text-slate-500">
+                      (keys {interfaceShortcut(schema, ['score'])}, row by row)
+                    </span>
+                  )}
+                </th>
+                <th className="py-1">Response A</th>
+                <th className="py-1">Response B</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {schema.dimensions.map((dim) => (
+                <tr key={dim.key}>
+                  <td className="py-2 pr-3">
+                    <div className="font-medium">{dim.label}</div>
+                    {dim.description && (
+                      <div className="text-xs text-slate-500">{dim.description}</div>
+                    )}
+                  </td>
+                  <td className="py-2 pr-3 last:pr-0">
+                    <ScoreButtons
+                      name={`${id}-a-${dim.key}`}
+                      label={`${dim.label} for A`}
+                      group={{ dimension: dim.key, side: 'a' }}
+                      value={draft.scores.a[dim.key]}
+                      onPick={(n) => setScore('a', dim.key, n)}
+                      readOnly={readOnly}
+                    />
+                  </td>
+                  <td className="py-2 pr-3 last:pr-0">
+                    <ScoreButtons
+                      name={`${id}-b-${dim.key}`}
+                      label={`${dim.label} for B`}
+                      group={{ dimension: dim.key, side: 'b' }}
+                      value={draft.scores.b[dim.key]}
+                      onPick={(n) => setScore('b', dim.key, n)}
+                      readOnly={readOnly}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <fieldset>
+            <legend className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+              Overall preference
+              {!readOnly && (
+                <span className="ml-2 normal-case text-slate-500">
+                  (keys {interfaceShortcut(schema, ['preferA', 'preferB', 'preferTie'])})
+                </span>
+              )}
+            </legend>
+            {/* a real radio group, like the score rows: one tab stop, the arrows choose */}
+            <div className="flex flex-wrap gap-2">
+              {preferences.map((p) => {
+                const chosen = draft.preference === p.value;
+                return (
+                  <label key={p.value} className="relative">
+                    <input
+                      type="radio"
+                      name={`${id}-preference`}
+                      value={p.value}
+                      checked={chosen}
+                      disabled={readOnly}
+                      onChange={() => update({ preference: p.value })}
+                      className="peer sr-only"
+                    />
+                    <span
+                      className={cx(
+                        'inline-flex items-center rounded-md px-3 py-1.5 text-sm font-medium ring-1',
+                        'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-600',
+                        chosen
+                          ? 'bg-indigo-600 text-white ring-indigo-600'
+                          : 'bg-white ring-slate-300',
+                        !readOnly && 'cursor-pointer',
+                        !readOnly && !chosen && 'hover:bg-slate-50',
+                      )}
+                    >
+                      {p.label}
+                      {chosen && (
+                        <span aria-hidden className="ml-1.5">
+                          ✓
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+          <div>
+            <label
+              htmlFor={`${id}-rationale`}
+              className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500"
+            >
+              Rationale
+            </label>
+            <textarea
+              id={`${id}-rationale`}
+              rows={4}
+              readOnly={readOnly}
+              value={draft.rationale}
+              onChange={(event) => update({ rationale: event.target.value })}
+              placeholder="Why is one response better? Point to specific problems."
+              className="block w-full rounded-md px-3 py-2 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600"
+            />
+            {!readOnly && (
+              <p
+                className={cx(
+                  'mt-1 text-xs',
+                  length < schema.minRationaleLength ? 'text-amber-700' : 'text-slate-500',
+                )}
+              >
+                {length} / {schema.minRationaleLength} characters minimum
+              </p>
             )}
-          >
-            {length} / {schema.minRationaleLength} characters minimum
-          </p>
-        )}
-      </div>
-    </div>
+          </div>
+        </div>
+      </TaskAnswer>
+    </TaskPanes>
   );
 }

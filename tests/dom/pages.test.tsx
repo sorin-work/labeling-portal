@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { Link, redirect } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
+import { NO_CHOICE } from '~/domain/work-layout';
 import Work, { type loader as workLoader } from '~/routes/work';
 
 import { expectAccessible } from './axe';
@@ -13,7 +14,9 @@ function workData(kind: Kind, id = 'a1'): Awaited<ReturnType<typeof workLoader>>
   const { schema, data } = KINDS[kind];
   return {
     userTag: 'tag-u1',
+    view: { project: { layout: 'STANDARD', locked: false }, choice: NO_CHOICE },
     instructionsChanged: false,
+    firstTask: false,
     takeBack: null,
     assignment: {
       id,
@@ -28,6 +31,7 @@ function workData(kind: Kind, id = 'a1'): Awaited<ReturnType<typeof workLoader>>
     project: { id: 'p1', name: 'Reviews' },
     instructionsHtml: '<p>Read the task and label it.</p>',
     schema,
+    checks: { list: [], timeLimitMinutes: 30, secondsBefore: 0 },
     task: { ref: `ref-${id}`, batch: 'Batch 1', data },
     doneToday: id === 'a1' ? 3 : 4,
     suggestion: null,

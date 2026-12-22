@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   activeInterface,
   ANY_OTHER_KEY,
+  BUILDER_KEYS,
+  builderAction,
+  builderHelp,
   DECISION_PAUSE_MS,
   decisionsOpen,
   hasReadOnlyKeys,
@@ -40,6 +43,18 @@ const SCHEMAS: TaskSchema[] = [
   { ...SCHEMA_TEMPLATES.pairwise, allowTie: true },
   { ...SCHEMA_TEMPLATES.bbox, labels: names(30) },
   { ...SCHEMA_TEMPLATES.image_classification, labels: names(30) },
+  {
+    kind: 'form',
+    components: [
+      {
+        id: 'pick',
+        type: 'single_choice',
+        label: 'Pick',
+        required: true,
+        choices: names(30).map((value) => ({ value, label: value })),
+      },
+    ],
+  },
 ];
 const [classification, , pairwise, boxes] = SCHEMAS;
 
@@ -84,6 +99,9 @@ describe('the key map', () => {
     ['the review page, looking', { ...at('review', 'viewing'), readOnly: true }],
     ['the review page, about to approve', { ...at('review', 'approving'), readOnly: true }],
     ['the review page, fixing', editing(at('review', 'fixing'))],
+    ['the audit view, writing findings', { ...at('qualityAudit', 'auditing'), readOnly: true }],
+    ['the audit view, only looking', { ...at('qualityAudit', 'looking'), readOnly: true }],
+    ['the revise page', editing(at('revise', 'labeling'))],
     ['the open cheat sheet', editing(at('work', 'labeling', { dialog: true }))],
   ];
 
@@ -158,9 +176,14 @@ describe('the key map', () => {
     const modes: Record<Page, string[]> = {
       work: ['labeling', 'skipping'],
       review: ['viewing', 'approving', 'fixing'],
+      qualityAudit: ['auditing', 'looking'],
+      revise: ['labeling', 'viewing'],
     };
     for (const page of Object.keys(PAGES) as Page[]) {
-      expect(modes[page]).toContain(PAGES[page].labeling);
+      const { labeling } = PAGES[page];
+      // the audit view never edits an answer
+      if (page === 'qualityAudit') expect(labeling).toBeNull();
+      else expect(modes[page]).toContain(labeling);
       for (const binding of PAGES[page].keys) {
         if (binding.when) expect(modes[page]).toContain(binding.when);
       }
@@ -171,6 +194,8 @@ describe('the key map', () => {
     const all = [
       ...pageKeys('work'),
       ...pageKeys('review'),
+      ...pageKeys('qualityAudit'),
+      ...pageKeys('revise'),
       ...Object.values(INTERFACE_KEYS).flat(),
     ];
     const destructive = all.filter((b) => b.destructive);
@@ -192,7 +217,12 @@ describe('keys that commit', () => {
   );
 
   it('always name the one mode they belong to', () => {
-    expect(committing.map((b) => b.action).sort()).toEqual(['approve', 'confirmSkip', 'submit']);
+    expect(committing.map((b) => b.action).sort()).toEqual([
+      'approve',
+      'confirmSkip',
+      'saveAudit',
+      'submit',
+    ]);
     for (const binding of committing) expect(binding.when, binding.action).toBeTruthy();
     // and a key that commits in two modes of a page commits something else in each
     for (const page of pages) {
@@ -276,6 +306,32 @@ describe('page keys', () => {
     expect(pageAction('s', at('review', 'viewing'))).toBe('feedback');
     expect(pageAction('Escape', at('review', 'viewing'))).toBeNull();
     expect(pageAction('Escape', at('review', 'fixing'))).toBe('cancelFix');
+  });
+
+  it('writes findings in the audit view only while they can be written, and never edits the answer', () => {
+    const auditing = at('qualityAudit', 'auditing');
+    const looking = at('qualityAudit', 'looking');
+    expect(pageAction('r', auditing)).toBe('verdictRight');
+    expect(pageAction('w', auditing)).toBe('verdictWrong');
+    expect(pageAction('2', auditing)).toBe('addFinding');
+    expect(pageAction('Mod+Enter', auditing)).toBe('saveAudit');
+    expect(pageAction('Mod+Enter', { ...auditing, typing: true })).toBe('saveAudit');
+    for (const key of ['r', 'w', '2', 'e', 'Mod+Enter']) {
+      expect(pageAction(key, looking), key).toBeNull();
+      if (key !== 'Mod+Enter') expect(pageAction(key, { ...auditing, typing: true })).toBeNull();
+    }
+    for (const context of [auditing, looking]) {
+      expect(pageAction('n', context)).toBe('nextItem');
+      expect(pageAction('p', context)).toBe('previousItem');
+      expect(interfaceKeysOn(context)).toBe(false);
+      expect(interfaceAction(boxes, '1', { ...context, readOnly: true })).toBeNull();
+      expect(interfaceAction(boxes, '+', { ...context, readOnly: true })?.action).toBe('zoomIn');
+    }
+    const [own, zoom] = helpSections('qualityAudit', boxes);
+    expect(own.title).toBe('Audit');
+    expect(zoom.rows.map((r) => r.label)).toContain('Zoom in');
+    expect(zoom.rows.map((r) => r.label)).not.toContain('Undo');
+    expect(helpSections('qualityAudit', classification)).toHaveLength(1);
   });
 
   it('opens the skip form with "s" and closes it with Escape', () => {
@@ -573,5 +629,55 @@ describe('the cheat sheet', () => {
     expect(fixing.rows.map((r) => r.label)).toEqual(
       expect.arrayContaining(['Cancel the fix', 'A is better']),
     );
+  });
+});
+
+describe('the task builder', () => {
+  const canvas = { canvas: true, full: false, typing: false };
+
+  it('gives no key two meanings', () => {
+    const keys = BUILDER_KEYS.flatMap((b) => b.keys);
+    expect(keys.filter((key, i) => keys.indexOf(key) !== i)).toEqual([]);
+  });
+
+  it('removes nothing with a letter or a digit', () => {
+    for (const b of BUILDER_KEYS.filter((k) => k.destructive)) {
+      for (const key of b.keys) expect(key.length, key).toBeGreaterThan(1);
+    }
+  });
+
+  it('acts on a component only from the canvas, and never while typing', () => {
+    expect(builderAction('Shift+ArrowDown', canvas)).toEqual({ action: 'move', index: 1 });
+    expect(builderAction('Delete', canvas)?.action).toBe('remove');
+    for (const key of ['Delete', 'd', 'ArrowUp', 'Shift+ArrowUp', 'Enter']) {
+      expect(builderAction(key, { ...canvas, canvas: false }), key).toBeNull();
+      expect(builderAction(key, { ...canvas, typing: true }), key).toBeNull();
+    }
+    // undo works from every button of the builder; a text box keeps its own
+    expect(builderAction('Mod+z', { ...canvas, canvas: false })?.action).toBe('undo');
+    expect(builderAction('Mod+z', { ...canvas, typing: true })).toBeNull();
+  });
+
+  it('leaves the full size with Escape, also from a text box', () => {
+    expect(builderAction('Escape', canvas)).toBeNull();
+    expect(builderAction('Escape', { ...canvas, full: true, typing: true })?.action).toBe(
+      'leaveFull',
+    );
+  });
+
+  it('repeats walking and moving, and nothing else', () => {
+    const held = { ...canvas, repeat: true };
+    expect(builderAction('ArrowDown', held)?.action).toBe('step');
+    expect(builderAction('Shift+ArrowDown', held)?.action).toBe('move');
+    for (const key of ['d', 'Delete', 'Mod+z', 'Enter'])
+      expect(builderAction(key, held)).toBeNull();
+  });
+
+  it('lists its keys in words', () => {
+    expect(builderHelp()[0]).toEqual({
+      keys: '↑ / ↓',
+      label: 'Go to the component above or below',
+    });
+    expect(builderHelp()).toHaveLength(BUILDER_KEYS.length);
   });
 });

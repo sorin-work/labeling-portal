@@ -1,12 +1,15 @@
-import { NavLink, Outlet } from 'react-router';
+import { useEffect, useRef } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { Badge, cx } from '~/components/ui';
 import { requireUser } from '~/lib/auth.server';
 import { KIND_NAMES, STATUS_TONES, titleCase } from '~/lib/format';
 import { can } from '~/lib/permissions';
 import { countAdjudication } from '~/models/adjudication.server';
+import { countOpenThreads } from '~/models/comments.server';
 import { countOpenDisputes } from '~/models/disputes.server';
 import { requireProject } from '~/models/projects.server';
+import { qualityAuditTab } from '~/models/quality-audits.server';
 import { countPendingReviews } from '~/models/reviews.server';
 
 import type { Route } from './+types/project-layout';
@@ -18,10 +21,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const pendingReviews = can(role, 'review') ? await countPendingReviews(project.id) : 0;
   const openDisputes = can(role, 'review') ? await countOpenDisputes(project.id) : 0;
   const adjudication = can(role, 'review') ? await countAdjudication(project.id) : 0;
+  const openThreads = can(role, 'review') ? await countOpenThreads(current, project) : 0;
   return {
     pendingReviews,
     openDisputes,
+    openThreads,
     adjudication,
+    audits: await qualityAuditTab(current, project.id),
     // the tab is there while the rule is on, or while tasks still wait for it
     lowAgreement: project.agreementThreshold !== null || adjudication > 0,
     project: {
@@ -44,6 +50,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
   const base = `/projects/${project.id}`;
   const tabs = [
     { to: base, label: 'Overview', show: true },
+    { to: `${base}/progress`, label: 'Progress', show: can.quality },
     { to: `${base}/review`, label: 'Review', show: can.review, count: loaderData.pendingReviews },
     {
       to: `${base}/disputes`,
@@ -57,13 +64,39 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
       show: can.review && loaderData.lowAgreement,
       count: loaderData.adjudication,
     },
+    {
+      to: `${base}/comments`,
+      label: 'Comments',
+      show: can.review,
+      count: loaderData.openThreads,
+    },
     { to: `${base}/quality`, label: 'Quality', show: can.quality },
+    {
+      to: `${base}/audits`,
+      label: 'Audits',
+      show: loaderData.audits?.show,
+      count: loaderData.audits?.open,
+    },
+    { to: `${base}/tasks`, label: 'Tasks', show: can.manage || can.review },
     { to: `${base}/batches`, label: 'Batches', show: can.manage },
     { to: `${base}/export`, label: 'Export', show: can.export },
     { to: `${base}/members`, label: 'Members', show: can.manage },
     { to: `${base}/activity`, label: 'Activity', show: can.manage },
     { to: `${base}/settings`, label: 'Settings', show: can.manage },
   ].filter((tab) => tab.show);
+
+  // on a narrow screen the row scrolls: bring the open tab into it, and leave
+  // the page itself where it is
+  const nav = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const row = nav.current;
+    const open = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!row || !open) return;
+    const [outer, inner] = [row.getBoundingClientRect(), open.getBoundingClientRect()];
+    if (inner.left < outer.left) row.scrollLeft -= outer.left - inner.left;
+    else if (inner.right > outer.right) row.scrollLeft += inner.right - outer.right;
+  }, [pathname]);
 
   return (
     <div>
@@ -74,7 +107,8 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
           <Badge tone="indigo">{KIND_NAMES[project.kind]}</Badge>
         </div>
         <nav
-          className="mt-4 flex gap-1 overflow-x-auto border-b border-slate-200"
+          ref={nav}
+          className="mt-4 flex gap-x-1 overflow-x-auto border-b lg:flex-wrap border-slate-200"
           aria-label="Project"
         >
           {tabs.map((tab) => (
@@ -84,7 +118,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
               end={tab.to === base}
               className={({ isActive }) =>
                 cx(
-                  '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+                  '-mb-px shrink-0 border-b-2 px-2 py-2 text-sm font-medium whitespace-nowrap',
                   isActive
                     ? 'border-indigo-600 text-indigo-700'
                     : 'border-transparent text-slate-500 hover:text-slate-800',

@@ -29,6 +29,7 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
     "@prisma/client": "^6.19.3",
     "@react-router/express": "^7.18.3",
     "@react-router/node": "^7.18.3",

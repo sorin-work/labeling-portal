@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 import { validateAnswer, type Answer } from './answers';
-import { parseGold } from './gold';
+import { describeForm } from './form-answer';
+import { parseFormAnswer, parseGold } from './gold';
 import type { SchemaKind, TaskSchema } from './task-schema';
 
 /**
@@ -259,12 +260,14 @@ export function suggest(
 /**
  * A `_prediction` from an import file: the same short forms as `_gold`
  * ("label", "a|b", "A", "tie") or a full answer, checked against the schema.
+ * For a form it may cover only some of the inputs; the annotator does the rest.
  */
 export function parsePrediction(
   schema: TaskSchema,
   data: Record<string, unknown>,
   raw: unknown,
 ): { ok: true; answer: Answer } | { ok: false; error: string } {
+  if (schema.kind === 'form') return parseFormAnswer(schema, raw, 'suggestion');
   return parseGold(schema, data, raw);
 }
 
@@ -297,5 +300,7 @@ export function describeSuggestion(
       for (const b of boxes) counts.set(b.label, (counts.get(b.label) ?? 0) + 1);
       return [...counts].map(([label, n]) => `${n} ${label}`).join(', ');
     }
+    case 'form':
+      return describeForm(schema, answer);
   }
 }

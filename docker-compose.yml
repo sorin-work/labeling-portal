@@ -44,6 +44,9 @@ services:
       # The app runs the background jobs itself unless this is false; then
       # start the worker service (profile "worker") to run them.
       JOBS_IN_WEB: ${JOBS_IN_WEB:-true}
+      # Key of the Claude API for the language model check of submissions.
+      # Empty: no project can switch it on and nothing is sent.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - app-data:/app/data
     depends_on:
@@ -70,6 +73,8 @@ services:
     environment:
       DATABASE_URL: postgresql://labeling:labeling@db:5432/labeling?application_name=labeling-worker
       SESSION_SECRET: ${SESSION_SECRET:-}
+      # the worker makes the calls, so it needs the same key as the app
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     # the same generated session secret as the app
     volumes:
       - app-data:/app/data

@@ -6,6 +6,8 @@
  * whose. A settings change holds the instructions as two lengths. A review or
  * a gold edit names the task, not what was answered.
  */
+import { checkTitle } from './checks';
+import { describeCheckChanges, llmModelName } from './llm-check';
 import { centsToDecimal } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
@@ -17,6 +19,10 @@ export const ACTIVITY_ACTIONS = {
   'project.status': 'Project launched, paused or archived',
   'project.duplicated': 'Project copied',
   'project.prelabel': 'Suggestion rule changed',
+  'project.checks': 'Rule checks changed',
+  'project.llm_check': 'Language model check changed',
+  'project.llm_trial': 'Language model check tried',
+  'project.limits': 'Due date or budget changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
@@ -25,6 +31,8 @@ export const ACTIVITY_ACTIONS = {
   'batch.resumed': 'Batch resumed',
   'task.adjudicated': 'Task settled in adjudication',
   'task.escalated': 'Task sent to adjudication',
+  'task.moved': 'Tasks moved to another batch',
+  'view.shared': 'Shared view of the tasks changed',
   'assignment.released': 'Claim released by a manager',
   'member.added': 'Added to a project',
   'member.removed': 'Removed from a project',
@@ -38,6 +46,7 @@ export const ACTIVITY_ACTIONS = {
   'review.spot_checked': 'Spot check',
   'review.hold_released': 'Review reservation released',
   'dispute.resolved': 'Dispute settled',
+  'comment.removed': 'Comment removed',
   'person.added': 'Person added',
   'person.role': 'Role changed',
   'person.password': 'Password set by an admin',
@@ -56,6 +65,11 @@ export const ACTIVITY_ACTIONS = {
   'export.quality': 'Quality table downloaded',
   'export.payouts': 'Pay report downloaded',
   'payrun.closed': 'Pay period closed as paid',
+  'quality_audit.created': 'Quality audit made',
+  'quality_audit.asked': 'Reviewer asked to audit',
+  'quality_audit.unasked': 'Reviewer taken off an audit',
+  'quality_audit.closed': 'Quality audit closed',
+  'export.quality_audit': 'Quality audit downloaded',
 } as const;
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTIONS;
@@ -84,6 +98,8 @@ export type ProjectSettings = {
   qualificationPassPercent: number;
   payMode: string;
   rateCents: number;
+  workLayout: string;
+  workLayoutLocked: boolean;
 };
 
 const COMPARED = [
@@ -104,6 +120,8 @@ const COMPARED = [
   'qualificationPassPercent',
   'payMode',
   'rateCents',
+  'workLayout',
+  'workLayoutLocked',
 ] as const satisfies ReadonlyArray<keyof ProjectSettings>;
 
 export type SettingsChanges = Record<string, [unknown, unknown]>;
@@ -144,6 +162,8 @@ const FIELD_NAMES: Record<string, string> = {
   qualificationPassPercent: 'the pass mark',
   payMode: 'the pay mode',
   rateCents: 'the rate',
+  workLayout: 'the labeling layout',
+  workLayoutLocked: 'one layout for everyone',
 };
 
 function formatValue(field: string, value: unknown): string {
@@ -169,6 +189,7 @@ function formatValue(field: string, value: unknown): string {
     case 'payMode':
       return value === 'HOURLY' ? 'hourly' : 'per task';
     case 'queueOrder':
+    case 'workLayout':
       return String(value).toLowerCase();
     default:
       return `“${String(value)}”`;
@@ -232,6 +253,29 @@ export function describeActivity(action: string, detail: unknown): string {
       return typeof d.rule === 'string'
         ? `set the suggestion rule to ${d.rule} (${plural(d.terms, 'word or phrase', 'words and phrases')})`
         : 'turned the suggestion rule off';
+    case 'project.checks': {
+      const rules = Array.isArray(d.rules) ? d.rules.map((r) => checkTitle(String(r))) : [];
+      return rules.length
+        ? `set the rule checks: ${plural(d.blocks, 'block')} and ${plural(d.warnings, 'warning')} (${rules.join(', ')})`
+        : 'turned the rule checks off';
+    }
+    case 'project.llm_check':
+      return describeCheckChanges(d.changes);
+    case 'project.llm_trial':
+      return `tried the language model check, which sent ${plural(d.submissions, 'reviewed submission')} to an outside service (${llmModelName(String(d.model))})`;
+    case 'project.limits': {
+      const day = (value: unknown) => (typeof value === 'string' ? value : 'none');
+      const money = (value: unknown) =>
+        typeof value === 'number' ? `$${centsToDecimal(value)}` : 'none';
+      const parts: string[] = [];
+      if (Array.isArray(d.dueDate)) {
+        parts.push(`the due date from ${day(d.dueDate[0])} to ${day(d.dueDate[1])}`);
+      }
+      if (Array.isArray(d.budgetCents)) {
+        parts.push(`the budget from ${money(d.budgetCents[0])} to ${money(d.budgetCents[1])}`);
+      }
+      return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
+    }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
@@ -254,6 +298,21 @@ export function describeActivity(action: string, detail: unknown): string {
       })`;
     case 'task.escalated':
       return `sent task #${String(d.position)} to adjudication without waiting for an extra annotator`;
+    case 'task.moved': {
+      const from = Array.isArray(d.from)
+        ? (d.from as Array<{ name?: unknown; tasks?: unknown }>)
+        : [];
+      return `moved ${plural(d.tasks, 'task')} to “${String(d.to)}” from ${
+        from.map((b) => `“${String(b.name)}” (${String(b.tasks)})`).join(', ') || 'other batches'
+      }${typeof d.numbers === 'string' ? `: ${d.numbers}` : ''}`;
+    }
+    case 'view.shared': {
+      const name = `“${String(d.name)}”`;
+      if (d.change === 'deleted') return `deleted the shared task view ${name}`;
+      if (d.change === 'unshared') return `made the shared task view ${name} private`;
+      if (d.change === 'changed') return `changed the shared task view ${name}`;
+      return `shared the task view ${name} with the project`;
+    }
     case 'assignment.released':
       return `released the claim of ${who} on task #${String(d.position)}${
         typeof d.seconds === 'number' && d.seconds > 0
@@ -292,6 +351,8 @@ export function describeActivity(action: string, detail: unknown): string {
       return `released the reservation ${typeof d.holderName === 'string' ? d.holderName : 'a reviewer'} had on the work of ${who} on task #${String(d.position)}`;
     case 'dispute.resolved':
       return `${d.outcome === 'OVERTURNED' ? 'overturned' : 'upheld'} a review of the work of ${who} on task #${String(d.position)} after a dispute`;
+    case 'comment.removed':
+      return `removed a comment by ${who} on task #${String(d.position)}`;
     case 'person.added':
       return `added ${who} as ${String(d.role).toLowerCase().replace('_', ' ')}`;
     case 'person.role':
@@ -327,7 +388,7 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'auth.locked':
       return 'was locked out of signing in after too many failed attempts';
     case 'export.labels':
-      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
+      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
     case 'export.payouts':
@@ -339,6 +400,20 @@ export function describeActivity(action: string, detail: unknown): string {
         typeof d.totalCents === 'number' ? `$${centsToDecimal(d.totalCents)}` : 'an amount';
       return `closed ${String(d.from)} to ${String(d.to)} as paid: ${total} for ${plural(d.people, 'person', 'people')}`;
     }
+    case 'quality_audit.created':
+      return `made the quality audit “${String(d.name)}”: ${plural(d.items, 'item')} drawn from ${String(d.population)}`;
+    case 'quality_audit.asked':
+      return `asked ${who} to work on the quality audit “${String(d.name)}”`;
+    case 'quality_audit.unasked':
+      return `took ${who} off the quality audit “${String(d.name)}”`;
+    case 'quality_audit.closed':
+      return `closed the quality audit “${String(d.name)}”: ${String(d.wrong)} of ${plural(d.audited, 'audited item')} wrong${
+        typeof d.items === 'number' && typeof d.audited === 'number' && d.items > d.audited
+          ? `, ${d.items - d.audited} not audited`
+          : ''
+      }`;
+    case 'export.quality_audit':
+      return `downloaded the results of the quality audit “${String(d.name)}”${d.open === true ? ' while it was open' : ''}`;
     default:
       return action;
   }

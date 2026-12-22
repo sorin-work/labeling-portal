@@ -1,4 +1,4 @@
-import { Marked, type Tokens } from 'marked';
+import { Marked, type MarkedExtension, type Tokens } from 'marked';
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -20,7 +20,7 @@ export function isSafeUrl(href: string): boolean {
   return !/^[a-z][a-z0-9+.-]*:/i.test(value);
 }
 
-const marked = new Marked({
+const options: MarkedExtension = {
   gfm: true,
   breaks: false,
   renderer: {
@@ -35,10 +35,46 @@ const marked = new Marked({
       token.href = '#';
     }
   },
+};
+
+const marked = new Marked(options);
+
+/**
+ * For text that came in with a task. It is often written by somebody outside,
+ * a model or a customer, and a picture in it would make every annotator's
+ * browser call an address nobody checked. A picture is a link here.
+ */
+const markedRow = new Marked(options, {
+  renderer: {
+    image(token: Tokens.Image) {
+      return `<a href="${escapeHtml(token.href)}">${escapeHtml(token.text || token.href)}</a>`;
+    },
+  },
 });
 
 /** Renders project instructions (Markdown) to HTML for display. */
 export function renderMarkdown(source: string): string {
   if (!source.trim()) return '';
   return marked.parse(source, { async: false });
+}
+
+/** Renders a Markdown field of a task's row: the same rules, and pictures are links. */
+export function renderRowMarkdown(source: string): string {
+  if (!source.trim()) return '';
+  return markedRow.parse(source, { async: false });
+}
+
+/**
+ * Moves the headings of rendered Markdown so that its top one is `level`, for
+ * a text in the middle of a page that has headings of its own. Raw HTML in
+ * the source was escaped, so every tag found here is one the renderer wrote.
+ */
+export function withHeadingsFrom(html: string, level: number): string {
+  const depths = [...html.matchAll(/<h([1-6])>/g)].map((m) => Number(m[1]));
+  if (depths.length === 0) return html;
+  const shift = level - Math.min(...depths);
+  return html.replace(
+    /<(\/?)h([1-6])>/g,
+    (_, close: string, depth: string) => `<${close}h${Math.min(6, Number(depth) + shift)}>`,
+  );
 }

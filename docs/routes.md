@@ -4,7 +4,8 @@ All pages are server-rendered React Router routes. Pages that change data post
 a form back to the same URL (the route's `action`). Scripts use the JSON API
 under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
-pages, described at the end, is the other route that answers JSON. The table
+pages and their comment panel, described at the end, and `/layout-choice` are the other routes that
+answer JSON. The table
 lists who can open each page.
 
 | Path                                | What                                     | Who                                          |
@@ -15,24 +16,34 @@ lists who can open each page.
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
+| `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget | reviewers, managers; the money: managers     |
 | `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
 | `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
 | `/work/:assignmentId`               | Label, skip, release; take the last back | the annotator who claimed it                 |
-| `/projects/:id/review`              | Review queue, who holds each submission  | reviewers, managers                          |
+| `/projects/:id/review`              | Review queue, filters, who holds what    | reviewers, managers                          |
 | `/projects/:id/review` (POST)       | Reserve the next one; release a hold     | reviewers; releasing: admin, project manager |
-| `/review/:assignmentId`             | Reserve, decide, let go, or spot check   | reviewers, managers (not on their own work)  |
+| `/review/:assignmentId`             | Compare, reserve, decide, or spot check  | reviewers, managers (not on their own work)  |
 | `/projects/:id/disputes`            | Disputes on review decisions             | reviewers, managers                          |
 | `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision   | reviewers, managers (not who decided it)     |
+| `/projects/:id/comments`            | Comment threads, open and resolved       | reviewers, managers                          |
 | `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |
 | `/projects/:id/quality`             | Annotator stats, kappa, gold accuracy    | reviewers, managers                          |
+| `/projects/:id/audits`              | Quality audits, not the audit trail      | managers; reviewers see those they work on   |
+| `/projects/:id/audits/new`          | Count what matches and draw a sample     | admin, project manager                       |
+| `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
+| `.../audits/:auditId/items/:itemId` | One item, its history and its findings   | the same (not on work they had a hand in)    |
 | `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
+| `/projects/:id/tasks`               | Every task: filters, views, bulk actions | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
 | `/projects/:id/members`             | Add people, reset qualification          | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
+| `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
+| `/comments`                         | Threads on your own work                 | signed in                                    |
+| `/comments/:threadId`               | One thread; where notifications lead     | whoever may see the thread                   |
 | `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
 | `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
 | `/people`                           | Members, roles, passwords, sessions      | admin                                        |
@@ -40,9 +51,41 @@ lists who can open each page.
 | `/account`                          | Your password, sessions, API tokens      | signed in                                    |
 | `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
 
+The project's rule checks are saved on the settings page by a form of their
+own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
+`checkErrors` when a check is not right. Handing in work on
+`/work/:assignmentId` and `/my-work/:assignmentId` answers 422 with `refused`,
+the list of findings, when a check stops it; nothing about the work has
+changed then. `intent=submit-anyway` with `seenWarnings` (the keys of the
+warnings on the page) hands it in over exactly those.
+
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
 in [architecture](architecture.md#changing-the-schema-once-work-exists).
+The loader of the settings page also returns `previewTasks`, up to five rows
+of the project for the preview of the task builder. The preview itself posts
+nothing.
+
+`/projects/:id/llm-check` takes `intent=save` and `intent=try`. A try runs the
+rules in the form over up to ten reviewed submissions and saves none of the
+form. It answers 409 while the last try runs, without a key, and when nothing
+was reviewed yet. The verdicts themselves are on `/review/:assignmentId` and
+the task page, for reviewers and managers and never on their own work; no page
+or answer an annotator gets mentions them.
+
+The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
+`budget` (an amount), both optional; empty takes the limit away.
+
+`/projects/:id/progress` loads no amount, and not that there is a budget, for
+someone without the `viewPayouts` capability.
+
+`/projects/:id/audits/new` takes the filters `batch`, `annotator`,
+`reviewer`, `from` and `to` in the address and counts what matches. An
+audit takes `intent=ask` and `take-off` with a `userId`, and `intent=close`,
+which needs `partial=yes` while items are open. An item takes `intent=save`. A
+save that comes after the close, after somebody else's save or from an old
+form gets 409, and one on work the person had a hand in 403. A reviewer who
+was not asked gets 403 on the audit.
 
 `/audit` takes `person`, `action`, `project`, `from`, `to` (days in UTC,
 both included; no dates means all of them) and `page`. Every read names the
@@ -52,6 +95,19 @@ managers of the project.
 
 `/earnings` takes no person from the request. Whose earnings it shows comes
 from the session, so nobody can open someone else's.
+
+`/projects/:id/tasks` keeps all of its state in the address: `q`, `batch`,
+`status`, `purpose` (`regular`, `gold`, `retired`, `qualification`), `review`,
+`annotator` and `label` (each can be repeated), `min` and `max` agreement in
+percent, `date` (`changed`, `imported`, `submitted`, `completed`) with `from`
+and `to`, `field`/`op`/`value` for fields of the imported row, `sort`, `dir`,
+`col` for the columns, `after` or `before` for the page and `view` for the
+saved view it came from. Its POSTs are `view-create`, `view-update`,
+`view-details` and `view-delete` for saved views, for everyone who may open
+the page by the rules in [architecture](architecture.md#the-task-table);
+`plan-move`, `move`, `plan-gold` and `gold` for managers; and `plan-export`
+for those who may export. `move` and `gold` answer 409 with a new plan when it
+is not the one that was confirmed.
 
 The task page also takes what a manager does to a gold task as POSTs: change
 the expected answer, rescore, retire or bring back, and use a completed task
@@ -63,7 +119,7 @@ long the claim has run, whether a draft is lost and whether its time is paid.
 The annotator's open page then answers "This task is no longer yours" on
 submit, and its draft saves get 409 `not_active`.
 The search on the batch page also finds a task by the reference an annotator
-quotes from the work page.
+quotes from the work page, and so does the one on the task table.
 
 ## Downloads and probes
 
@@ -75,6 +131,7 @@ These are resource routes that return files or JSON instead of pages.
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                  | Example import file for the project's schema                             |
 | `GET /projects/:id/quality.csv`                                | Annotator quality table                                                  |
+| `GET /projects/:id/audits/:auditId/results.csv`                | Quality audit, one row per item (admins, project managers)               |
 | `GET /payouts/export?from=&to=`                                | Payout CSV, one row per person, project, rate                            |
 | `GET /payouts/runs/:runId/export`                              | The CSV of a closed pay run, read from its copied lines                  |
 | `GET /audit/export?person=&action=&project=&from=&to=`         | Audit CSV with the filters of `/audit`, oldest first (admins)            |
@@ -110,3 +167,45 @@ against the task schema, because an unfinished answer is not a valid one yet.
 Without a session the answer is the usual redirect to the sign-in page. The
 `Origin` header (or `Referer` without it) has to be this app's own origin, the
 same rule React Router applies to page actions.
+
+## Comment threads
+
+The comment panel of the work, revise, review and task pages and of
+`/comments/:threadId` talks to one route with `fetch`, so that a comment never
+submits or reloads the page it is written on.
+
+`GET /comment-threads` takes one of `assignmentId`, `taskId` or `threadId` and
+answers with the threads the signed-in person may see there. A `taskId` is
+for reviewers and managers. `POST /comment-threads` takes a form with `intent`:
+
+| `intent`            | Other fields                                                                     | Who                                                            |
+| ------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `open`              | `assignmentId` or `taskId`, `body`, `key`, `anchor` (JSON), `letGo=1` to release | the annotator on their work; reviewers on submissions or tasks |
+| `reply`             | `threadId`, `body`, `key`                                                        | whoever sees the thread                                        |
+| `edit`              | `commentId`, `body`                                                              | the author, for ten minutes                                    |
+| `resolve`, `reopen` | `threadId`                                                                       | reviewers, managers; annotators on what they asked             |
+| `remove`            | `commentId`                                                                      | admins, project managers                                       |
+
+`key` is made by the page for each comment, 16 to 64 letters, digits or
+hyphens. The same key from the same person again answers with the comment it
+made the first time. The answer holds the thread as it is now and `unknown`,
+the words after an `@` that named nobody who can see it.
+
+| Status | `error`                                        | When                                                                             |
+| ------ | ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| 400    | `invalid`, `unknown_intent`                    | an empty or long text, no `key`, an `anchor` that does not exist                 |
+| 403    | `forbidden`, `not_author`, `cross_origin`      | not theirs to do, or a request from another site                                 |
+| 404    | `not_found`                                    | no such thread, task or submission, or one the person may not see: the same body |
+| 409    | `too_late`, `removed`, `full`, `not_submitted` | see the message                                                                  |
+| 429    | `limited`, with `Retry-After`                  | more than 30 comments and edits in ten minutes                                   |
+
+## The view of the labeling page
+
+`POST /layout-choice` keeps how the signed-in person wants the labeling page
+to look for one labeling kind. It takes no person and no project: it is
+always their own choice. Fields: `kind` (as in the task schema), `layout`
+(`STANDARD`, `FOCUS`, `SPLIT`, `WIDE`, or empty to follow the project),
+`textSize` (`NORMAL`, `LARGE`, `LARGEST`) and `density` (`COMPACT`,
+`COMFORTABLE`, `SPACIOUS`). It answers `{"ok":true}`, or 400 with
+`{"ok":false,"error":"..."}` for a value it does not know, and has the same
+rule about the origin as the draft autosave.

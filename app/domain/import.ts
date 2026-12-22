@@ -1,8 +1,9 @@
 import type { Answer } from './answers';
 import { parseCsv, sniffDelimiter, unguardFormula, type Delimiter } from './csv';
+import { onlyFreeText } from './form-answer';
 import { parseGold } from './gold';
 import { parsePrediction } from './prelabel';
-import { isImageKind, requiredFields, type TaskSchema } from './task-schema';
+import { imageFields, requiredFields, type TaskSchema } from './task-schema';
 
 /**
  * Reading an uploaded file into tasks. Everything here is pure: bytes or text
@@ -125,6 +126,8 @@ type RawRecord = {
   data: Record<string, unknown>;
   /** where the gold answer came from, when that is another line (a re-imported CSV export) */
   goldLine?: number;
+  /** read from this app's own export, whose consensus stands for the gold answer */
+  exported?: boolean;
 };
 
 /** How deep a value of an imported row may nest, counting the row itself as 1. */
@@ -181,6 +184,12 @@ function fromExportRecord(record: Record<string, unknown>): Record<string, unkno
   };
 }
 
+/** The fields of a JSON row, which may be a line of this app's export. */
+function rowOf(value: Record<string, unknown>): Pick<RawRecord, 'data' | 'exported'> {
+  const exported = fromExportRecord(value);
+  return exported ? { data: exported, exported: true } : { data: value };
+}
+
 const NOT_JSON = 'Not valid JSON';
 const NOT_OBJECT = 'Each line must be a JSON object';
 
@@ -206,7 +215,7 @@ function readJsonLines(text: string, errors: ImportError[]): RawRecord[] {
         errors.push({ line, message: problem });
         continue;
       }
-      records.push({ line, data: fromExportRecord(value) ?? value });
+      records.push({ line, ...rowOf(value) });
     } catch {
       errors.push({ line, message: NOT_JSON });
     }
@@ -255,7 +264,7 @@ function readJsonArray(text: string, errors: ImportError[]): RawRecord[] {
       errors.push({ line: index + 1, message: problem });
       return;
     }
-    records.push({ line: index + 1, data: fromExportRecord(item) ?? item });
+    records.push({ line: index + 1, ...rowOf(item) });
   });
   return records;
 }
@@ -296,7 +305,11 @@ function readExportCsv(
         continue;
       }
       const externalId = unguardFormula(cell('external_id'));
-      record = { line: row.line, data: { _id: externalId === '' ? null : externalId, ...data } };
+      record = {
+        line: row.line,
+        data: { _id: externalId === '' ? null : externalId, ...data },
+        exported: true,
+      };
       tasks.set(taskId, record);
     }
     if (cell('annotator') !== 'consensus') continue;
@@ -435,8 +448,8 @@ export function isInternalHost(hostname: string): boolean {
 }
 
 /**
- * Where the image of an image task is (image classification and boxes, see
- * `isImageKind`). Either an absolute http or https URL, or a path on the
+ * Where an image of a task is (image classification, boxes and the image
+ * fields of a form, see `imageFields`). Either an absolute http or https URL, or a path on the
  * portal itself. The server never requests it: the address is
  * stored as text and only an annotator's browser loads it. Anything else
  * (`javascript:`, `data:`, `file:`, a `//host` address that borrows the
@@ -494,6 +507,7 @@ export function parseImport(
   const rows: ImportRow[] = [];
   const seenIds = new Map<string, number>();
   const required = requiredFields(schema);
+  const images = imageFields(schema);
 
   if (records.length > MAX_IMPORT_ROWS) {
     return {
@@ -519,10 +533,11 @@ export function parseImport(
       errors.push({ line: record.line, message: `Missing ${missing.join(', ')}` });
       continue;
     }
-    if (isImageKind(schema) && !isImageRef(data[schema.imageField], options.internalImageHosts)) {
+    const badImage = images.find((f) => !isImageRef(data[f], options.internalImageHosts));
+    if (badImage !== undefined) {
       errors.push({
         line: record.line,
-        message: `${schema.imageField} must be a public http(s) URL or a path starting with /`,
+        message: `${badImage} must be a public http(s) URL or a path starting with /`,
       });
       continue;
     }
@@ -553,7 +568,11 @@ export function parseImport(
       suggestion = prediction.answer;
     }
     const withSuggestion = suggestion === undefined ? {} : { suggestion };
-    const rawGold = record.data[GOLD_KEY];
+    // The consensus of a form can be nothing but free text, which cannot be
+    // scored. Such a task comes back without a gold answer.
+    const unscored =
+      record.exported && schema.kind === 'form' && onlyFreeText(schema, record.data[GOLD_KEY]);
+    const rawGold = unscored ? undefined : record.data[GOLD_KEY];
     if (!isBlank(rawGold) && suggestion !== undefined) {
       // a prediction written next to the answer could be the answer: gold
       // tasks only get the rule's suggestions, which come from the task alone

@@ -1,20 +1,32 @@
 import { Form, Link, redirect } from 'react-router';
 
-import { Alert, Button, EmptyState } from '~/components/ui';
+import { FlaggedByCheck } from '~/components/llm-check-panel';
+import { QueueFilters } from '~/components/review/queue-strip';
+import { Alert, Badge, Button, EmptyState } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { taskPreview } from '~/domain/preview';
 import { activeHold, REVIEW_HOLD_MINUTES } from '~/domain/review-hold';
+import {
+  isFiltered,
+  readReviewFilter,
+  SAMPLE_FILTERS,
+  sampleFilterOf,
+  withFilter,
+} from '~/domain/review-queue';
 import { Pagination } from '~/components/pagination';
 import { requireUser } from '~/lib/auth.server';
+import { prisma } from '~/lib/db.server';
 import { projectTitle } from '~/lib/meta';
 import { paginate, readPage } from '~/lib/pagination';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { formatDateTime } from '~/lib/format';
 import { can } from '~/lib/permissions';
+import { flaggedForSpotCheck } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
+import { queueFacets } from '~/models/review-view.server';
 import {
+  countPendingReviews,
   listPendingReviews,
-  pendingByAnnotator,
   releaseReviewHold,
   reserveNextReview,
 } from '~/models/reviews.server';
@@ -31,14 +43,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const now = new Date();
 
-  const annotator = url.searchParams.get('annotator') ?? '';
-  const annotators = await pendingByAnnotator(project.id);
-  const total = annotators
-    .filter((a) => !annotator || a.id === annotator)
-    .reduce((s, a) => s + a.count, 0);
+  const filter = readReviewFilter(url.searchParams);
+  const [facets, total] = await Promise.all([
+    queueFacets(project.id, filter),
+    countPendingReviews(project.id, filter),
+  ]);
   const page = paginate(total, readPage(url));
   const pending = await listPendingReviews(project.id, {
-    userId: annotator || undefined,
+    filter,
     skip: page.skip,
     take: page.take,
   });
@@ -47,9 +59,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     // managers can free a reservation a reviewer walked away from
     canRelease: can(current.membership.role, 'manageProjects'),
     done: url.searchParams.has('done'),
+    flagged: await flaggedForSpotCheck(project.id, current.user.id),
     page,
-    annotator,
-    annotators,
+    filter,
+    facets,
     pending: pending.map((a) => {
       const hold = activeHold(a, current.user.id, now);
       return {
@@ -60,6 +73,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         annotator: a.user.name,
         submittedAt: a.submittedAt,
         activeSeconds: a.activeSeconds,
+        // it was reviewed before and came back
+        revised: a._count.reviews > 0,
+        why: SAMPLE_FILTERS[sampleFilterOf(a.reviewSample)],
         externalId: a.task.externalId,
         preview: taskPreview(schema, a.task.data, 70),
       };
@@ -75,6 +91,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export async function action({ request, params }: Route.ActionArgs) {
   const current = await requireUser(request);
   const form = await request.formData();
+  // the filters of the queue go along to the review page
+  const filter = readReviewFilter(new URL(request.url).searchParams);
   if (form.get('intent') === 'release-hold') {
     const project = await requireProject(current, params.projectId, 'manageProjects');
     const released = await releaseReviewHold(
@@ -85,54 +103,49 @@ export async function action({ request, params }: Route.ActionArgs) {
     );
     return redirectWithFlash(
       request,
-      `/projects/${project.id}/review`,
+      withFilter(`/projects/${project.id}/review`, filter),
       released
         ? 'Released. Any reviewer can take that submission now.'
         : 'Nothing to release: that reviewer no longer holds the submission.',
     );
   }
   const project = await requireProject(current, params.projectId, 'review');
-  const next = await reserveNextReview(project.id, current.user.id);
-  return redirect(next ? `/review/${next.id}` : `/projects/${project.id}/review?done=1`);
+  const next = await reserveNextReview(project.id, current.user.id, new Date(), prisma, filter);
+  return redirect(
+    next
+      ? withFilter(`/review/${next.id}`, filter)
+      : withFilter(`/projects/${project.id}/review`, filter, { done: '1' }),
+  );
 }
 
 export default function ProjectReview({ loaderData }: Route.ComponentProps) {
-  const { pending, done, annotator, annotators, page, canRelease } = loaderData;
+  const { pending, done, filter, facets, page, canRelease, flagged } = loaderData;
+  const filtered = isFiltered(filter);
+  // worth a column only where work waits for different reasons
+  const showWhy = facets.samples.length > 1;
   return (
     <div className="space-y-4">
       {done && (
-        <Alert tone="success">You are all caught up. Nothing else is waiting for you.</Alert>
+        <Alert tone="success">
+          {filtered ? (
+            <>
+              Nothing else is waiting for you with these filters.{' '}
+              <Link to="?" className="font-medium underline">
+                Show everything
+              </Link>
+            </>
+          ) : (
+            'You are all caught up. Nothing else is waiting for you.'
+          )}
+        </Alert>
       )}
-      {annotators.length > 1 && (
-        <Form
-          className="flex items-center gap-2 text-sm"
-          onChange={(e) => e.currentTarget.requestSubmit()}
-        >
-          <label htmlFor="annotator" className="text-slate-600">
-            Annotator
-          </label>
-          <select
-            id="annotator"
-            name="annotator"
-            defaultValue={annotator}
-            className="rounded-md border-0 py-1.5 pl-2 pr-8 text-sm ring-1 ring-slate-300"
-          >
-            <option value="">Everyone</option>
-            {annotators.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name} ({a.count})
-              </option>
-            ))}
-          </select>
-          <noscript>
-            <Button type="submit" variant="secondary">
-              Filter
-            </Button>
-          </noscript>
-        </Form>
-      )}
+      <QueueFilters facets={facets} filter={filter} />
       {pending.length === 0 ? (
-        <EmptyState title="Nothing to review">New submissions will show up here.</EmptyState>
+        <EmptyState title="Nothing to review">
+          {filtered
+            ? 'Nothing waits for review with these filters.'
+            : 'New submissions will show up here.'}
+        </EmptyState>
       ) : (
         <>
           <div className="flex items-center justify-between">
@@ -148,11 +161,12 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
             </Form>
           </div>
           <div className="overflow-x-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
-            <table className="w-full min-w-[36rem] text-sm">
+            <table className="w-full min-w-[44rem] text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-4 py-2">Task</th>
+                  <th className="w-2/5 px-4 py-2">Task</th>
                   <th className="px-4 py-2">Annotator</th>
+                  {showWhy && <th className="px-4 py-2">Why it is here</th>}
                   <th className="px-4 py-2">Time</th>
                   <th className="px-4 py-2">Submitted</th>
                   <th className="px-4 py-2">Reviewer</th>
@@ -163,7 +177,7 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
                   <tr key={item.id} className="hover:bg-slate-50">
                     <td className="max-w-0 px-4 py-2">
                       <Link
-                        to={`/review/${item.id}`}
+                        to={withFilter(`/review/${item.id}`, filter)}
                         className="block truncate hover:text-indigo-700"
                       >
                         {item.externalId && (
@@ -171,10 +185,16 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
                             {item.externalId}
                           </span>
                         )}
+                        {item.revised && (
+                          <span className="mr-2">
+                            <Badge tone="amber">Revised</Badge>
+                          </span>
+                        )}
                         {item.preview}
                       </Link>
                     </td>
                     <td className="px-4 py-2">{item.annotator}</td>
+                    {showWhy && <td className="px-4 py-2 text-slate-500">{item.why}</td>}
                     <td className="px-4 py-2 text-slate-500">
                       {formatDuration(item.activeSeconds)}
                     </td>
@@ -206,6 +226,7 @@ export default function ProjectReview({ loaderData }: Route.ComponentProps) {
           <Pagination info={page} />
         </>
       )}
+      <FlaggedByCheck flagged={flagged} />
     </div>
   );
 }

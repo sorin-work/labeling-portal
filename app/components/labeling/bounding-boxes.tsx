@@ -48,6 +48,7 @@ import type { BboxSchema } from '~/domain/task-schema';
 import { cx } from '../ui';
 
 import type { LabelingProps } from './index';
+import { TaskAnswer, TaskPanes, TaskSource, TaskTools } from './panes';
 import { ImageFailed, useReportImageFailed } from './task-image';
 import { focusTarget, useInterfaceHotkeys } from './use-hotkeys';
 import { useRemembered } from './use-remembered';
@@ -595,12 +596,12 @@ export function BoundingBoxes({
     'rounded px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40';
 
   return (
-    <div
+    <TaskPanes
       // with several pictures on a page, the one that has the keys shows it
-      className="space-y-3 data-[keys=here]:rounded-lg data-[keys=here]:outline-2 data-[keys=here]:outline-offset-4 data-[keys=here]:outline-indigo-400"
+      className="[--pane-gap:0.75rem] [--split:minmax(0,2fr)_minmax(0,1fr)] data-[keys=here]:rounded-lg data-[keys=here]:outline-2 data-[keys=here]:outline-offset-4 data-[keys=here]:outline-indigo-400"
       {...inUse}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <TaskTools className="flex flex-wrap items-center gap-2">
         {!readOnly && (
           <>
             <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -626,7 +627,7 @@ export function BoundingBoxes({
             ))}
           </>
         )}
-        <div className="ml-auto flex items-center gap-1 text-xs text-slate-700">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1 text-xs text-slate-700">
           {!readOnly && (
             <>
               <button
@@ -668,7 +669,7 @@ export function BoundingBoxes({
           >
             −
           </button>
-          <span className="w-11 text-center tabular-nums" aria-label="Zoom">
+          <span className="min-w-11 text-center tabular-nums" aria-label="Zoom">
             {Math.round(shown.zoom * 100)}%
           </span>
           <button
@@ -691,214 +692,220 @@ export function BoundingBoxes({
             Fit
           </button>
         </div>
-      </div>
-      <div
-        ref={viewportRef}
-        data-viewport
-        tabIndex={-1}
-        className="relative inline-block max-w-full select-none overflow-hidden outline-none"
-        style={{
-          cursor: cursor ?? viewCursor,
-          // touch draws and moves here instead of scrolling the page; a
-          // read-only picture that is not zoomed leaves touch to the page
-          touchAction: readOnly && !zoomed ? 'auto' : 'none',
-        }}
-        // keeps focus where the pointer handlers put it, and text unselected
-        onMouseDown={(event) => event.preventDefault()}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={cancelDrag}
-        onLostPointerCapture={cancelDrag}
-        onPointerEnter={() => {
-          hovering.current = true;
-        }}
-        onPointerLeave={() => {
-          hovering.current = false;
-          pointer.current = null;
-          if (!drag.current) setCursor(null);
-        }}
-      >
+      </TaskTools>
+      <TaskSource label="Picture">
         <div
+          ref={viewportRef}
+          data-viewport
+          tabIndex={-1}
+          className="relative inline-block max-w-full select-none overflow-hidden outline-none"
           style={{
-            transform: size ? viewTransform(shown, size) : undefined,
-            transformOrigin: '0 0',
+            cursor: cursor ?? viewCursor,
+            // touch draws and moves here instead of scrolling the page; a
+            // read-only picture that is not zoomed leaves touch to the page
+            touchAction: readOnly && !zoomed ? 'auto' : 'none',
+          }}
+          // keeps focus where the pointer handlers put it, and text unselected
+          onMouseDown={(event) => event.preventDefault()}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
+          onPointerEnter={() => {
+            hovering.current = true;
+          }}
+          onPointerLeave={() => {
+            hovering.current = false;
+            pointer.current = null;
+            if (!drag.current) setCursor(null);
           }}
         >
-          <img
-            ref={imageRef}
-            src={src}
-            alt="Task to label"
-            className="block max-h-[70vh] max-w-full"
-            draggable={false}
-            onError={() => setFailedSrc(src)}
-            onLoad={(event) => {
-              const { naturalWidth, naturalHeight } = event.currentTarget;
-              setMeasured({ w: naturalWidth, h: naturalHeight });
-              onImageSize?.({ width: naturalWidth, height: naturalHeight });
+          <div
+            style={{
+              transform: size ? viewTransform(shown, size) : undefined,
+              transformOrigin: '0 0',
             }}
-          />
-          {size && (
-            <svg
-              viewBox={`0 0 ${size.w} ${size.h}`}
-              className="pointer-events-none absolute inset-0 h-full w-full"
-            >
-              {boxes.map((box, i) => {
-                const rect = preview?.box === i ? preview.rect : box;
-                return (
-                  <g
-                    key={i}
-                    ref={(element) => {
-                      if (element) boxRefs.current.set(i, element);
-                      else boxRefs.current.delete(i);
-                    }}
-                    data-box={i}
-                    tabIndex={readOnly ? undefined : 0}
-                    role={readOnly ? undefined : 'button'}
-                    aria-label={describeBox(box, i, boxes.length)}
-                    aria-pressed={readOnly ? undefined : selected === i}
-                    onFocus={() => {
-                      select(i);
-                      setFocused(i);
-                    }}
-                    onBlur={() => setFocused((f) => (f === i ? null : f))}
-                    className="outline-none"
-                  >
-                    {/* SVG shows no outline: the focus ring is drawn */}
-                    {focused === i && (
-                      <rect
-                        data-focus-ring
-                        x={rect.x - unit * 4}
-                        y={rect.y - unit * 4}
-                        width={rect.w + unit * 8}
-                        height={rect.h + unit * 8}
-                        fill="none"
-                        stroke="#4f46e5"
-                        strokeWidth={unit * 2}
-                        strokeDasharray={`${unit * 4} ${unit * 2}`}
-                      />
-                    )}
-                    <rect
-                      x={rect.x}
-                      y={rect.y}
-                      width={rect.w}
-                      height={rect.h}
-                      fill={`${colorOf(box.label)}22`}
-                      stroke={colorOf(box.label)}
-                      strokeWidth={selected === i ? unit * 3 : unit * 1.5}
-                    />
-                    <text
-                      x={rect.x + unit * 2}
-                      y={rect.y + unit * 12}
-                      fontSize={unit * 11}
-                      fill={colorOf(box.label)}
-                      fontWeight={600}
-                    >
-                      {box.label}
-                    </text>
-                  </g>
-                );
-              })}
-              {!readOnly &&
-                selected !== null &&
-                boxes[selected] &&
-                HANDLES.map((handle) => {
-                  const shownBox = preview?.box === selected ? preview.rect : boxes[selected];
-                  const at = handlePoint(shownBox, handle);
+          >
+            <img
+              ref={imageRef}
+              src={src}
+              alt="Task to label"
+              className="task-picture block max-h-[70vh] max-w-full"
+              draggable={false}
+              onError={() => setFailedSrc(src)}
+              onLoad={(event) => {
+                const { naturalWidth, naturalHeight } = event.currentTarget;
+                setMeasured({ w: naturalWidth, h: naturalHeight });
+                onImageSize?.({ width: naturalWidth, height: naturalHeight });
+              }}
+            />
+            {size && (
+              <svg
+                viewBox={`0 0 ${size.w} ${size.h}`}
+                className="pointer-events-none absolute inset-0 h-full w-full"
+              >
+                {boxes.map((box, i) => {
+                  const rect = preview?.box === i ? preview.rect : box;
                   return (
-                    <rect
-                      key={handle}
-                      data-handle={handle}
-                      x={at.x - unit * 3}
-                      y={at.y - unit * 3}
-                      width={unit * 6}
-                      height={unit * 6}
-                      fill="#ffffff"
-                      stroke={colorOf(boxes[selected].label)}
-                      strokeWidth={unit * 1.5}
-                    />
+                    <g
+                      key={i}
+                      ref={(element) => {
+                        if (element) boxRefs.current.set(i, element);
+                        else boxRefs.current.delete(i);
+                      }}
+                      data-box={i}
+                      tabIndex={readOnly ? undefined : 0}
+                      role={readOnly ? undefined : 'button'}
+                      aria-label={describeBox(box, i, boxes.length)}
+                      aria-pressed={readOnly ? undefined : selected === i}
+                      onFocus={() => {
+                        select(i);
+                        setFocused(i);
+                      }}
+                      onBlur={() => setFocused((f) => (f === i ? null : f))}
+                      className="outline-none"
+                    >
+                      {/* SVG shows no outline: the focus ring is drawn */}
+                      {focused === i && (
+                        <rect
+                          data-focus-ring
+                          x={rect.x - unit * 4}
+                          y={rect.y - unit * 4}
+                          width={rect.w + unit * 8}
+                          height={rect.h + unit * 8}
+                          fill="none"
+                          stroke="#4f46e5"
+                          strokeWidth={unit * 2}
+                          strokeDasharray={`${unit * 4} ${unit * 2}`}
+                        />
+                      )}
+                      <rect
+                        x={rect.x}
+                        y={rect.y}
+                        width={rect.w}
+                        height={rect.h}
+                        fill={`${colorOf(box.label)}22`}
+                        stroke={colorOf(box.label)}
+                        strokeWidth={selected === i ? unit * 3 : unit * 1.5}
+                      />
+                      <text
+                        x={rect.x + unit * 2}
+                        y={rect.y + unit * 12}
+                        fontSize={unit * 11}
+                        fill={colorOf(box.label)}
+                        fontWeight={600}
+                      >
+                        {box.label}
+                      </text>
+                    </g>
                   );
                 })}
-              {preview?.box === -1 && (
-                <rect
-                  data-drawing
-                  x={preview.rect.x}
-                  y={preview.rect.y}
-                  width={preview.rect.w}
-                  height={preview.rect.h}
-                  fill="none"
-                  stroke={colorOf(active)}
-                  strokeDasharray={`${unit * 4} ${unit * 3}`}
-                  strokeWidth={unit * 1.5}
-                />
-              )}
-            </svg>
+                {!readOnly &&
+                  selected !== null &&
+                  boxes[selected] &&
+                  HANDLES.map((handle) => {
+                    const shownBox = preview?.box === selected ? preview.rect : boxes[selected];
+                    const at = handlePoint(shownBox, handle);
+                    return (
+                      <rect
+                        key={handle}
+                        data-handle={handle}
+                        x={at.x - unit * 3}
+                        y={at.y - unit * 3}
+                        width={unit * 6}
+                        height={unit * 6}
+                        fill="#ffffff"
+                        stroke={colorOf(boxes[selected].label)}
+                        strokeWidth={unit * 1.5}
+                      />
+                    );
+                  })}
+                {preview?.box === -1 && (
+                  <rect
+                    data-drawing
+                    x={preview.rect.x}
+                    y={preview.rect.y}
+                    width={preview.rect.w}
+                    height={preview.rect.h}
+                    fill="none"
+                    stroke={colorOf(active)}
+                    strokeDasharray={`${unit * 4} ${unit * 3}`}
+                    strokeWidth={unit * 1.5}
+                  />
+                )}
+              </svg>
+            )}
+          </div>
+        </div>
+        {failed && <ImageFailed src={src} readOnly={givenReadOnly} />}
+      </TaskSource>
+      <TaskAnswer>
+        <div className="task-stack">
+          <p className="text-sm text-slate-500">{hint}</p>
+          <p role="status" className="sr-only">
+            {said}
+          </p>
+          {boxes.length > 0 && (
+            // The picture in words: every box with its label and position. A box
+            // picked here takes focus on the picture, where the keys move, resize,
+            // relabel and remove it.
+            <ul aria-label="Boxes" className="flex flex-wrap gap-2 text-sm">
+              {boxes.map((box, i) => (
+                <li
+                  key={i}
+                  className={cx(
+                    'flex items-center gap-2 rounded-md bg-white px-2 py-1 ring-1',
+                    selected === i ? 'ring-2 ring-slate-800' : 'ring-slate-200',
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className="h-3 w-3 rounded-sm"
+                    style={{ backgroundColor: colorOf(box.label) }}
+                  />
+                  {readOnly ? (
+                    <span>{describeBox(box, i, boxes.length)}</span>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => focusBox(i)}
+                        aria-label={`Go to ${describeBox(box, i, boxes.length)}`}
+                        className="flex items-center gap-1.5"
+                      >
+                        {box.label}
+                        <span className="text-xs text-slate-500">
+                          {Math.round(box.x)}, {Math.round(box.y)} · {Math.round(box.w)}×
+                          {Math.round(box.h)}
+                        </span>
+                      </button>
+                      <select
+                        aria-label={`Label of box ${i + 1}`}
+                        value={box.label}
+                        onChange={(event) => relabel(i, event.target.value)}
+                        className="rounded border-0 py-0 pl-1 pr-6 text-xs ring-1 ring-slate-300"
+                      >
+                        {schema.labels.map((label) => (
+                          <option key={label}>{label}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        aria-label={`Remove box ${i + 1}, ${box.label}`}
+                        onClick={() => removeBox(i)}
+                        className="min-h-6 min-w-6 text-slate-500 hover:text-rose-700"
+                      >
+                        ×
+                      </button>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
-      </div>
-      {failed && <ImageFailed src={src} readOnly={givenReadOnly} />}
-      <p className="text-sm text-slate-500">{hint}</p>
-      <p role="status" className="sr-only">
-        {said}
-      </p>
-      {boxes.length > 0 && (
-        // The picture in words: every box with its label and position. A box
-        // picked here takes focus on the picture, where the keys move, resize,
-        // relabel and remove it.
-        <ul aria-label="Boxes" className="flex flex-wrap gap-2 text-sm">
-          {boxes.map((box, i) => (
-            <li
-              key={i}
-              className={cx(
-                'flex items-center gap-2 rounded-md bg-white px-2 py-1 ring-1',
-                selected === i ? 'ring-2 ring-slate-800' : 'ring-slate-200',
-              )}
-            >
-              <span
-                aria-hidden
-                className="h-3 w-3 rounded-sm"
-                style={{ backgroundColor: colorOf(box.label) }}
-              />
-              {readOnly ? (
-                <span>{describeBox(box, i, boxes.length)}</span>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => focusBox(i)}
-                    aria-label={`Go to ${describeBox(box, i, boxes.length)}`}
-                    className="flex items-center gap-1.5"
-                  >
-                    {box.label}
-                    <span className="text-xs text-slate-500">
-                      {Math.round(box.x)}, {Math.round(box.y)} · {Math.round(box.w)}×
-                      {Math.round(box.h)}
-                    </span>
-                  </button>
-                  <select
-                    aria-label={`Label of box ${i + 1}`}
-                    value={box.label}
-                    onChange={(event) => relabel(i, event.target.value)}
-                    className="rounded border-0 py-0 pl-1 pr-6 text-xs ring-1 ring-slate-300"
-                  >
-                    {schema.labels.map((label) => (
-                      <option key={label}>{label}</option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    aria-label={`Remove box ${i + 1}, ${box.label}`}
-                    onClick={() => removeBox(i)}
-                    className="text-slate-500 hover:text-rose-700"
-                  >
-                    ×
-                  </button>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+      </TaskAnswer>
+    </TaskPanes>
   );
 }

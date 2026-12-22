@@ -6,6 +6,8 @@ import type {
   PairwiseAnswer,
 } from './answers';
 import { toCsvLine, type CsvCell } from './csv';
+import { formInputs, valueOf } from './form-answer';
+import type { FormAnswer, FormValue } from './form-schema';
 import { spanText } from './spans';
 import type { SchemaKind, TaskSchema } from './task-schema';
 import { bioTags } from './tokenize';
@@ -150,7 +152,18 @@ function answerColumns(schema: TaskSchema): string[] {
       ];
     case 'bbox':
       return ['boxes'];
+    // the prefix keeps an input called `answer` or `batch` apart from the fixed columns
+    case 'form':
+      return formInputs(schema).map((input) => `input_${input.id}`);
   }
+}
+
+/** Choices by their value, as they are stored. An input without an answer is an empty cell. */
+function formCell(value: FormValue | undefined): CsvCell {
+  if (value === undefined) return '';
+  if (Array.isArray(value)) return value.join('|');
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  return value;
 }
 
 function answerCells(
@@ -178,6 +191,10 @@ function answerCells(
     }
     case 'bbox':
       return [JSON.stringify((answer as BboxAnswer).boxes)];
+    case 'form':
+      return formInputs(schema).map((input) =>
+        formCell(valueOf((answer as FormAnswer).values, input.id)),
+      );
   }
 }
 
