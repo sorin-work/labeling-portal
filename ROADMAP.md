@@ -70,7 +70,7 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 | 27  | Undo and redo for entity spans                        | Shipped | labeling      | S    | -          |
 | 28  | Two-step sign-in                                      | Shipped | security      | M    | 20         |
 | 29  | Ranking several responses                             | Later   | labeling      | L    | -          |
-| 30  | Webhooks                                              | Next    | api           | L    | 26         |
+| 30  | Webhooks                                              | Shipped | api           | L    | 26         |
 | 31  | Rate limits shared between processes                  | Shipped | security      | S    | -          |
 | 32  | Keeping the audit trail for a set time                | Maybe   | ops           | M    | 26         |
 | 33  | Custom form tasks                                     | Shipped | labeling      | L    | -          |
@@ -81,16 +81,16 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 | 38  | Audits and an audit view                              | Shipped | quality       | L    | -          |
 | 39  | Layouts for the labeling view                         | Shipped | labeling      | M    | -          |
 | 40  | A table of all tasks                                  | Shipped | projects      | L    | -          |
-| 41  | Board and gallery views of tasks                      | Next    | projects      | M    | 40         |
+| 41  | Board and gallery views of tasks                      | Shipped | projects      | M    | 40         |
 | 42  | Comments on tasks                                     | Shipped | labeling      | M    | -          |
-| 43  | Categories for what was wrong                         | Next    | review        | S    | -          |
-| 44  | Automations                                           | Next    | ops           | L    | 30         |
-| 45  | Stages a project can define                           | Next    | review        | L    | 37, 38     |
-| 46  | Giving work to people and teams                       | Next    | queue         | M    | -          |
-| 47  | Versions of the instructions, with a confirmation     | Next    | projects      | M    | -          |
-| 48  | Suggestions from a language model                     | Next    | labeling      | M    | 36         |
-| 49  | Project templates                                     | Next    | projects      | S    | -          |
-| 50  | Rating conversations                                  | Next    | labeling      | L    | -          |
+| 43  | Categories for what was wrong                         | Shipped | review        | S    | -          |
+| 44  | Automations                                           | Shipped | ops           | L    | 30         |
+| 45  | Stages a project can define                           | Shipped | review        | L    | 37, 38     |
+| 46  | Giving work to people and teams                       | Shipped | queue         | M    | -          |
+| 47  | Versions of the instructions, with a confirmation     | Shipped | projects      | M    | -          |
+| 48  | Suggestions from a language model                     | Shipped | labeling      | M    | 36         |
+| 49  | Project templates                                     | Shipped | projects      | S    | -          |
+| 50  | Rating conversations                                  | Shipped | labeling      | L    | -          |
 | 51  | Polygons and outlines                                 | Maybe   | labeling      | L    | -          |
 | 52  | Progress, forecast and cost                           | Shipped | projects      | M    | -          |
 | 53  | Mail for notices, invitations and forgotten passwords | Next    | ui            | M    | -          |
@@ -115,174 +115,6 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 | 72  | An API that can write                                 | Next    | api           | L    | -          |
 
 ## Next
-
-### 30. Webhooks
-
-Improves item 16, whose notes leave webhooks open. A script that wants new
-labels has to poll the export or the task lookup. A webhook tells it when a
-task is complete or a batch is done.
-
-- Data: `Webhook` (project, address, secret, events, on or off, who made it)
-  and the deliveries as jobs of item 26, with a `WebhookDelivery` row per
-  attempt (status code, time, error) shown on a project settings tab for
-  admins and project managers.
-- Events: `task.completed` (with the consensus answer and how it was
-  reached) and `batch.completed`. Payloads hold ids, the answer and links to
-  the JSON API, never annotator addresses.
-- Each request is signed: a header with a time and the HMAC-SHA256 of time
-  and body under the webhook's secret, which is shown once like a token.
-- Tricky: the server now sends requests to addresses that managers type. Item
-  14 kept the server from ever fetching image addresses for this reason.
-  Refuse loopback, private and link-local addresses after resolving the name,
-  connect to the address that was checked (so a second lookup cannot point
-  elsewhere), follow no redirects, and allow internal hosts only through a
-  variable like `INTERNAL_IMAGE_HOSTS`.
-- Tricky: the job is written in the transaction of the event (an outbox), so
-  a rolled-back change sends nothing and a crash after the commit loses
-  nothing.
-- Retries with a growing delay, a webhook turned off after a day of failures
-  with a notice to the person who made it, and a "Send a test" button.
-- Undecided: one webhook per project or per organisation. I lean towards per
-  project, which follows the permissions that exist.
-- Tests: integration tests with a local HTTP server in the test: signature,
-  retry, turned off after failures, refused addresses, no delivery from a
-  rolled-back transaction.
-
-### 41. Board and gallery views of tasks
-
-Two more ways to look at the rows of item 40: a board with a column per stage
-(open, in progress, in review, sent back, adjudication, complete), and cards
-with the picture for image projects.
-
-- They read the same filters and saved views as the table.
-- The board shows where work piles up: a count and the age of the oldest task
-  per column. It is read-only, since a task moves by being worked on.
-- Tricky: a task with three annotators can be in two stages. It is shown at
-  the stage that holds it up, with a mark for the rest.
-- Tests: unit tests for the stage of a task; integration tests for counts.
-
-### 43. Categories for what was wrong
-
-Feedback on a send-back is free text, so nobody can count what goes wrong. The
-project gets a list of categories ("missed entity", "wrong label", "weak
-rationale") that reviewers pick from.
-
-- `errorCategories Json` on `Project`, and the picked ones on `Review`. The
-  audits of item 38 use the same list once it is there.
-- The quality page shows categories by annotator and by week, and the
-  annotator sees their own on `/my-work`.
-- Tricky: a renamed category keeps its key, so old counts stay right.
-- Undecided: required or optional on a send-back. I lean towards a setting.
-- Tests: unit tests for the list; integration tests for storing and counting.
-
-### 44. Automations
-
-"When a batch is done, tell the client manager." "When someone's gold accuracy
-drops under 70%, review all their work and stop giving them tasks." Today a
-person has to notice. SuperAnnotate's Orchestrate and AITable's automations do
-this with a trigger, conditions and actions.
-
-- Data: `Automation` (project, trigger, conditions, actions, on or off) and an
-  `AutomationRun` per firing, with what it did or why it failed.
-- Triggers: batch complete, task sent to adjudication, submission sent back,
-  gold accuracy under a value, queue nearly empty, a time of day. Actions:
-  notify, call a webhook (item 30), change a batch's priority, pause a batch,
-  review all of a person's work, take a person off the queue.
-- Runs as jobs written in the transaction of the event.
-- Tricky: loops. An action never fires another automation.
-- Undecided: whether an automation may act on people without a person
-  confirming. I lean towards a proposal that a manager accepts.
-- Tests: integration tests per trigger and action, and for a rolled-back event.
-
-### 45. Stages a project can define
-
-The path of a task is fixed: label, review, adjudicate. Some work needs two
-reviews, an expert after the first pass, or no review for one label.
-
-- `stages Json` on `Project`: an ordered list with who works on each (role or
-  team), the view it uses (items 37 to 39) and where approve and send back lead.
-- Today's behaviour becomes the default list, so existing projects do not
-  change.
-- Tricky: `reviewStatus` and `payableAt` are read almost everywhere. Work is
-  payable when it leaves the last stage, and everything that asks "is this
-  accepted" has to go through one function first. That is its own change.
-- Undecided: branching on the answer. I lean towards leaving it out at first.
-- Tests: the existing review and pay tests must pass unchanged on the default.
-
-### 46. Giving work to people and teams
-
-Every annotator on a project can get every task. A medical batch for the two
-nurses, or French for French speakers, needs a project of its own today.
-
-- Data: `Team` with members, tags on `ProjectMember` ("french", "medical"),
-  and on a batch who it is for: everyone, teams, tags or named people.
-- `eligibleFor` in `models/queue.server.ts` gets one more condition, so the
-  claim, the dashboard count and the tests all follow it.
-- A manager sees which batches nobody can work on, and why.
-- Tricky: the claim is the busiest statement. Measure it again on the large
-  fixture of item 17.
-- Tests: integration tests for claims by team, tag and person, and for changes
-  while a claim is held.
-
-### 47. Versions of the instructions, with a confirmation
-
-`instructionsUpdatedAt` shows a note when the text changed. Nobody can see
-what changed, who has read it, or which rules an answer was made under.
-
-- Data: `InstructionVersion` (number, text, a line on what changed, who, when),
-  the version on each `Assignment`, and `InstructionRead` (person, version).
-- Saving asks whether annotators must confirm. If so, the next claim waits
-  until they have read the change and pressed "I have read this". A claim they
-  hold is not touched.
-- The project overview shows the versions with a comparison by line, and the
-  members page shows who has confirmed.
-- The export can carry the version, and the quality page can be read by it.
-- Tricky: fixing a typo must not stop fifty people, so a confirmation is off
-  unless the manager asks for it.
-- Tests: unit tests for the comparison; integration tests for the wait, held
-  claims and old versions.
-
-### 48. Suggestions from a language model
-
-Item 18 suggests answers from word lists or an import column. With the provider
-of item 36, a model can suggest them, and a person takes them or not.
-
-- One more rule in `domain/prelabel.ts`, with a prompt, that runs over a batch
-  as the job there does. The answer must pass `validateAnswer`.
-- The quality page already counts suggestions that were handed in unchanged.
-- Tricky: people agree with a suggestion too easily. A share of tasks gets
-  none, and the two groups are compared.
-- Tricky: pre-filling a batch of 10,000 costs money. Show an estimate, ask,
-  and stop at a limit.
-- Tests: with the fake provider of item 36.
-
-### 49. Project templates
-
-"Duplicate" in the settings copies one project. A team that starts the same
-kind of project every month wants a list to pick from.
-
-- `ProjectTemplate` per organisation: name, description, the project's
-  settings and schema without people or tasks. "Save as template", and a
-  gallery on `/projects/new` with a few that come with the app (chat rating,
-  model comparison, content moderation, invoice fields, image quality).
-- Export and import as a JSON file, checked like any other schema.
-- Tests: integration tests that a template makes the same project, that rates
-  are left out on export, and that a bad file is refused.
-
-### 50. Rating conversations
-
-A new labeling kind for chats of several turns. Teams that label model output
-rate each answer in a conversation, mark the turn where it went wrong and
-sometimes write a better one.
-
-- Schema: the field with the turns (role and text), ratings per assistant
-  turn, ratings for the whole, tags per turn, and an optional rewrite.
-- It goes through every step of "Adding a labeling kind".
-- Tricky: imports. JSON Lines hold an array of turns; a CSV cell holds it as
-  JSON text.
-- Tricky: agreement per turn. The conversations must have the same turns, so
-  it is measured per turn and averaged.
-- Tests: as for item 29.
 
 ### 53. Mail for notices, invitations and forgotten passwords
 
@@ -1352,6 +1184,24 @@ it on or off asks for the password, and compose publishes the app on
 127.0.0.1 only and has no default `TOTP_KEY`. Still open: passkeys, and new
 recovery codes without a reset.
 
+### 30. Webhooks
+
+`Webhook`, `WebhookMessage` (one event for one webhook, with its body) and
+`WebhookDelivery` (one attempt), and a page linked from the settings. Decided:
+a webhook belongs to one project. Every transaction that changes the result of
+a task calls `taskChanged`, which writes the message and its job in that
+transaction; gold and qualification tasks stop there and are in no count.
+Beyond the design: `task.reopened` when a complete task is open again,
+`corrected` when its answer changes, `batch.completed` also when the last open
+tasks move away, and an advisory lock per batch so that two people finishing
+it at once send one event. The sender looks a name up once, refuses it when
+any answer is not public and connects to what it checked;
+`WEBHOOK_INTERNAL_HOSTS` lists the exceptions. Secrets are encrypted with
+`TOTP_KEY`, and without it production makes no webhook. A failure holds the
+whole webhook back, so a dead address does not fill the job loop. Still open:
+what happened while a webhook was off is not recorded, and one that turns
+itself off has no audit entry.
+
 ### 31. Rate limits shared between processes
 
 `RateLimiter` counts in the UNLOGGED table `RateLimitHit` with one `INSERT
@@ -1501,6 +1351,18 @@ address read by `domain/task-filters.ts`, which item 41 can use as it is.
 Open: sorting by fields of the row, reordering columns, an index for text
 search.
 
+### 41. Board and gallery views of tasks
+
+The Tasks tab has a switch between the table, a board and, for projects with
+pictures, a gallery. They read the same filters, and saved views remember
+which one they were. The board has a column per stage with a count, the
+longest wait and the tasks that wait longest; a task with several annotators
+is at the stage that holds it up the most, with a mark for the rest. The
+gallery draws the boxes of the result and has the bulk actions of the table.
+The stage is a pure function and one SQL expression, compared by a test, and
+is a filter and a column of the table too. Open: thumbnails, so that a card
+does not load the whole picture.
+
 ### 42. Comments on tasks
 
 `CommentThread` and `Comment`; the rules are in `domain/comments.ts`, the
@@ -1513,6 +1375,128 @@ without a mention is counted on the tab but sends no notice. A question shows
 next to a gold copy as next to its source, so its absence says nothing. Asking
 adds no time to a claim. Open: comments in the export and API, and pointing at
 a mark by clicking it.
+
+### 43. Categories for what was wrong
+
+`Project.errorCategories` (null is the standard list for the kind),
+`Project.errorCategoryRequired`, `Review.categories` and a copy of the list on
+`QualityAudit`. The rules are in `domain/error-categories.ts`, the saves and
+counts in `error-categories.server.ts`. A record stores the key: a rename
+keeps it, a removed category stays in the list as `removed`, and a new one
+with the name of a removed one is that one. A save names the list it started
+from and is refused when that changed; the same form twice is one save.
+Reviewers pick on a send-back, a fix and a spot check that found something, in
+a mode of its own on the review page (`picking`), so the digits still score
+and approving is as short as it was. Decided: required is a project setting,
+off by default; an approval stores none; overturned decisions do not count,
+spot checks do. Audits read the copy from their draw, and those from before
+read the standard list, so its keys and words must stay. Not done: proposals
+from the language model check (the picks are objects so that they can say
+where they came from) and categories in the audit timeline. With review stages
+(item 45), an annotator sees the categories of a correction only once it is
+final.
+
+### 44. Automations
+
+`Automation`, `AutomationRun`, `AutomationMark` (who is past a threshold),
+`AutomationProposal` and `AnnotatorHold`, and a page linked from the settings.
+Decided: what is about a person is a proposal with its numbers that a manager
+accepts or declines; batches and notifications need nobody. Runs are jobs
+written in the transaction of the event, with a key per event so that none
+fires twice. Finished batches and adjudication are noticed in the same place
+as for webhooks (item 30). A threshold fires on crossing it, with a minimum of
+scored tasks, and the accuracy is the one of the quality page. Actions start
+no other automation and never touch pay or a decision. Three failures in a row
+turn a rule off and tell who made it. The webhook action is not offered for
+gold accuracy, and its body names no person. Still open: expired claims are
+noticed only at the next change of the queue, and duplicating a project copies
+no automations. A return between review stages (item 45) starts nothing.
+
+### 45. Stages a project can define
+
+One to three review stages in order, each with a name, who works on it, a
+share, and a send-back to the annotator or to the stage before. Work is
+payable when it leaves the last stage, and nobody reviews the same work in
+two. Changing the stages shows first what happens to work in the middle. Left
+out: branching on the answer, and stages other than reviews. A template (item 49) takes the stages along without the people named in them: managers work on
+such a stage until somebody is named. Open: a stage for a team (item 46).
+
+### 46. Giving work to people and teams
+
+A batch is for everyone, or for teams, tags or named people, and any of them
+is enough. Teams belong to the organisation and are managed on `/teams` by
+admins and project managers; tags are per project member. `eligibleFor` has
+one more condition, so the claim, the dashboard count and extra annotators
+follow it, and nothing that was started looks at it again: held claims and
+sent-back work are finished and paid. The lookup is a database function that
+only batches with an audience call, because as subqueries it cost every claim
+0.2 to 0.3 ms of planning; now projects without one pay nothing that can be
+measured on the large fixture. The batch page and needs attention say which
+batches the people they are for cannot finish, and why. The audience can be
+set at import and through the API too. Left out: the forecast does not know
+about stuck batches.
+
+### 47. Versions of the instructions, with a confirmation
+
+`InstructionVersion` and `InstructionRead`; the rules are in
+`domain/instructions.ts`, the comparison in `domain/text-diff.ts`, the queries
+in `models/instructions.server.ts`. A save that changes the text writes the
+next version under the lock on the project row. An assignment keeps two
+numbers, the version at the claim and the one at the last hand-in; work from
+before has neither. A confirmation is asked per save and off by default, and
+the claim itself refuses until the person has confirmed that version or a
+later one. Held claims and revisions go on. Decided: a typo fixed later
+neither lifts nor restarts the wait, newcomers confirm too, and a manager can
+stop asking. The comparison works on the Markdown source and is shown as text,
+never rendered. Open: an open page is not told that the text changed, and
+agreement is not split by version. With review stages (item 45), the decisions
+on one answer count as one outcome in the table by version.
+
+### 48. Suggestions from a language model
+
+`LlmSuggester` holds a project's settings, `LlmSuggestionRun` one run over a
+batch and `LlmSuggestionResult` how each task ended in it. `suggesterFor` in
+`domain/llm-suggest.ts` says for each kind what is asked and how the reply
+becomes an answer, which then has to pass `validateAnswer`; entity offsets are
+found in the text by `placeQuotes`. A run is a chain of `llm-suggest` jobs of
+15 seconds, numbered so that one delivered twice does nothing. The batch is
+paused meanwhile. Different from the design: it is not a rule in
+`domain/prelabel.ts`, since it costs money and starts only after an estimate;
+and suggestions have a daily limit apart from the checks. The estimate comes
+from the size of the tasks and sends nothing; prices are in
+`domain/llm-prices.ts` with their date. `Task.suggestionHeldOut` marks the two
+groups that the quality page compares. Still open: the call to the real API
+was never exercised for lack of a key; pictures; the Message Batches API at
+half the price; a notification at the end of a run.
+
+### 49. Project templates
+
+`ProjectTemplate` keeps the setup of a project for the next one. "Save as
+template" is in the settings, the gallery on `/projects/new` fills the form
+and creates nothing, and `/templates` is where managers rename, remove,
+download and import. Nine templates come with the app as data in
+`domain/builtin-templates.ts`. What a copy of a project gets is one typed
+list, `PROJECT_PARTS` in `domain/project-setup.ts`, which "Duplicate project"
+and the files use too: a new column of `Project` does not compile without a
+decision there. Decided: a template of the organisation keeps its rate, a file
+never holds one; an unknown key in a file is an error, not dropped; settings
+without a field in the project form go along with it and can be unticked; the
+language model check arrives switched off. Open: updating a template in place,
+example rows for an organisation's own templates. The categories (43), the
+review stages without names (45) and the settings for a model's suggestions,
+switched off (48), go along too. Teams, webhooks and automations do not.
+
+### 50. Rating conversations
+
+The kind is `conversation`. Each answer of the assistant gets ratings on named
+dimensions, tags and an optional rewrite; the conversation gets the turn where
+it went wrong and ratings of its own. Every part can be left out. Turns come
+as a list in JSON Lines or as JSON text in a CSV cell, and a malformed one
+stops the import with its line and turn. Consensus takes medians and
+majorities per turn and never merges rewrites. Agreement is measured per turn
+and averaged; kappa reads whether the conversation went wrong at all. Left
+out: turns made of several parts such as pictures, and a CSV with one row per
+turn. A language model does not suggest answers for this kind (item 48).
 
 ### 52. Progress, forecast and cost
 

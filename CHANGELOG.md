@@ -4,6 +4,39 @@
 
 ### Projects and setup
 
+- The Tasks tab can show a board: a column per stage with the number of
+  tasks, the longest wait and the tasks that wait longest
+- Projects with pictures have a gallery of their tasks, with the boxes of
+  the result drawn in and the bulk actions of the table
+- The stage of a task (open, in progress, in review, sent back,
+  adjudication, complete) is a filter and a column of the task table
+- Batches can be for certain teams, people with a tag, or people by name.
+  Teams are on a new page, tags on the Members tab
+- The batch page, the batch list and needs attention name batches the people
+  they are for cannot finish, with the reason
+- The import page and `POST /api/v1/projects/:id/batches` (`team`, `tag`)
+  take who a batch is for
+- People see the names of their own teams on their account page
+- Every change to a project's instructions is kept as a version, with who,
+  when and a line on what changed; any two can be compared on the overview
+- A manager can ask annotators to confirm a change. They get no new task
+  before they have; tasks they hold and work that was sent back go on. The
+  members page shows who has confirmed
+- The notice about changed instructions leads to a page that shows what is
+  new next to the full text
+- Every submission keeps the version of the instructions it was made under.
+  Reviewers see when that is an older one, the export can carry it, and the
+  quality page has a table by version
+- Project templates: save the setup of a project and start the next one from
+  it. A gallery on the new project page fills the form, and nothing is
+  created before it is saved
+- Nine templates come with the app, each with instructions, review settings
+  and example tasks
+- Templates can be downloaded and imported as a JSON file, which never holds
+  rates, people, dates or budgets. A file with an unknown or wrong setting
+  is refused with all of its problems listed
+- Saving, importing, renaming, removing and downloading a template are in
+  the audit trail
 - A visual builder for the task page of a project, with a preview that can
   be tried out, undo and redo, and the JSON as a second tab
 - The settings and the new project page show the schema as controls first;
@@ -40,6 +73,22 @@
 
 ### Importing and labeling
 
+- A language model can suggest answers for a batch (Settings, off by
+  default). Before a run a manager sees the number of tasks, the tokens and
+  the price, and sets a limit at which it stops. It can be stopped and
+  continued
+- What the model suggests has to be a valid answer; what is not is counted
+  with its reason. Projects with pictures cannot use it, since pictures are
+  not sent
+- A batch is paused while a model runs over it
+- A new labeling kind for rating conversations: ratings, tags and a better
+  answer for each turn of the assistant, the turn where it went wrong, and
+  ratings for the whole
+- Comments can point at a turn of a conversation
+- The batch search and the task table find a conversation by what is said in
+  it
+- The quality page says what kappa is about, or why a project has none
+- The demo data has a project with assistant conversations
 - Custom forms: a new kind of project whose page is put together from texts,
   pictures and questions, with questions that wait for an earlier answer.
   Works with review, consensus, gold tasks, kappa on one main question,
@@ -212,6 +261,27 @@
 
 ### Review and quality
 
+- Reviewers can pick what was wrong from a list when they send work back,
+  fix it or find something in a spot check, with keys (`w`, then the
+  numbers)
+- Each project has its own list of categories (Settings, What was wrong) and
+  can require one. Renaming keeps the counts, removing hides a category and
+  keeps old records readable. Changes are in the audit trail
+- Annotators see the categories with the feedback, and what reviewers found
+  in the last 90 days on "My work"
+- The quality page counts categories by annotator and by week; its CSV has a
+  new last column, `what_was_wrong`
+- Quality audits use the project's list and keep the one they were made with
+- Projects can have up to three review stages, each with its own people,
+  share and way of sending work back
+- The review page, the queue and the Review tab show and count the stages
+- Changing the stages shows what happens to unfinished work before it is
+  saved
+- A share of the tasks (10% by default) gets no suggestion from the model on
+  purpose, and the quality page compares agreement, gold accuracy, time and
+  corrections of the two groups
+- A gold task made from a consensus takes over the model's suggestion of its
+  original, and is not made where it would stand out
 - Language model check, off by default: a manager's rules in plain words are
   held against each submission or a share of them, and reviewers see a
   verdict and a reason per rule. It never approves, sends back or changes
@@ -350,6 +420,20 @@ the period of its approval.
 
 ### Operations
 
+- Webhooks per project: a signed request when a task is complete, is opened
+  again or a batch is done, tried again for a day, with every attempt on a
+  page and a test button
+- The task lookup of the JSON API also takes `?id=`
+- New variables `WEBHOOK_INTERNAL_HOSTS` and `PUBLIC_URL`. `TOTP_KEY` now
+  also encrypts the secrets of webhooks, and the `worker` service needs it
+- Automations per project: when a batch is done, a task goes to
+  adjudication, work is sent back, gold accuracy or the queue falls under a
+  value, or at a time of day, tell people, call a webhook, or change the
+  priority of a batch or pause it. Every run is listed with what it did or
+  why it failed
+- An automation can propose to review all of a person's work or to take them
+  off the queue. A manager decides, and can end it on the automations page
+- The audit trail shows what an automation did under its name
 - `ANTHROPIC_API_KEY`, passed to the app and the worker by the compose file.
   New dependency: `@anthropic-ai/sdk`
 - Jobs that wait for another service run beside the others
@@ -445,6 +529,10 @@ the period of its approval.
 
 ### Fixes
 
+- A key pressed the moment a page appears is no longer lost
+- The quality page, the members page and the results of a quality audit fit
+  on a phone
+- Reviewers no longer get a link to a batch page that is closed to them
 - Deleting a batch waits for tasks that are being moved into it
 - With gold spacing on, annotators claiming at the same moment could get a
   gold task as their first task of a session, while a regular task they could
