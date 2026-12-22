@@ -386,7 +386,8 @@ export async function resolveDispute(
     const sentBack = dispute.review.decision === 'SEND_BACK';
     const stages = await lockStages(tx, dispute.assignmentId);
     const next = stages && sentBack ? await stageAfterOverturn(tx, dispute, stages, random) : null;
-    if (stages) await takeBackFixes(tx, dispute.assignmentId, now);
+    // also without stages: they may have been taken away while the dispute was open
+    await takeBackFixes(tx, dispute.assignmentId, now);
     const undone = await tx.assignment.updateMany({
       where: {
         id: dispute.assignmentId,
@@ -438,7 +439,11 @@ async function stageAfterOverturn(
   return stageAt(stages, reviewStage);
 }
 
-/** Marks the corrections that stand as overturned, so the annotator's answer is what counts. */
+/**
+ * Marks the corrections that stand as overturned, so the annotator's answer is
+ * what counts. With one review there is none left here: a corrected
+ * submission is reviewed once, and the disputed decision is marked already.
+ */
 async function takeBackFixes(tx: Prisma.TransactionClient, assignmentId: string, now: Date) {
   const reviews = await tx.review.findMany({ where: { assignmentId } });
   for (let fix = standingFix(reviews); fix; fix = standingFix(reviews)) {

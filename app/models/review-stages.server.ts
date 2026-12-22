@@ -128,6 +128,8 @@ function inStage(stages: ReviewStage[], stage: ReviewStage): Prisma.AssignmentWh
 export function takeableWhere(access: StageAccess | null): Prisma.AssignmentWhereInput {
   if (!access) return {};
   const { stages, mine, reviewerId } = access;
+  // nothing, said outright: an empty OR inside an AND is dropped and matches all
+  if (mine.length === 0) return { AND: [{ id: { in: [] } }] };
   return {
     AND: [
       {

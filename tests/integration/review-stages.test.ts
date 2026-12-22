@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { readStages, type ReviewStage } from '~/domain/review-stages';
@@ -8,8 +9,9 @@ import { payoutReport } from '~/models/payouts.server';
 import { duplicateProject } from '~/models/projects.server';
 import { projectQuality } from '~/models/quality.server';
 import { resubmitAssignment, takeBackSubmission } from '~/models/queue.server';
-import { stagesBase } from '~/models/review-stages.server';
+import { stageAccess, stagesBase } from '~/models/review-stages.server';
 import {
+  countPendingReviews,
   holdReview,
   recordReview,
   recordSpotCheck,
@@ -207,6 +209,10 @@ describe('work goes through the stages', () => {
       },
     });
     expect(await reserveNextReview(s.project.id, s.rita.id, day(2))).toBeNull();
+    const forRita = await stageAccess(s.project.id, s.rita.id);
+    expect(await countPendingReviews(s.project.id, {}, s.rita.id, forRita)).toBe(0);
+    expect(await holdReview(s.id, s.rita.id, day(2))).toEqual({ ok: false, error: 'other_stage' });
+    expect((await stored(s.id)).reviewHeldById).toBeNull();
     expect(await holdReview(s.id, s.sam.id, day(2))).toEqual({ ok: false, error: 'other_stage' });
     expect(await recordReview(s.id, s.sam.id, approve, day(2))).toEqual({
       ok: false,
@@ -518,6 +524,29 @@ describe('disputes', () => {
       reviewStage: null,
       payableAt: day(4),
     });
+    expect(done.task.consensus).toEqual({ labels: ['positive'] });
+  });
+
+  it("keeps the annotator's answer when the stages were taken away in the meantime", async () => {
+    const s = await setup();
+    await recordReview(s.id, s.rita.id, fix, day(2));
+    await recordReview(s.id, s.sam.id, sendBack('Neither.'), day(3));
+    const opened = await openDispute(s.id, s.ann.id, 'It is right.', day(3));
+    if (!opened.ok) throw new Error(opened.error);
+    await prisma.project.update({
+      where: { id: s.project.id },
+      data: { reviewStages: Prisma.DbNull },
+    });
+    await prisma.assignment.update({ where: { id: s.id }, data: { reviewStage: null } });
+    const settled = await resolveDispute(
+      opened.dispute.id,
+      s.pm.id,
+      { outcome: 'OVERTURNED', resolution: 'Right.' },
+      day(4),
+    );
+    expect(settled).toEqual({ ok: true });
+    const done = await stored(s.id);
+    expect(done).toMatchObject({ reviewStatus: 'APPROVED', payableAt: day(4) });
     expect(done.task.consensus).toEqual({ labels: ['positive'] });
   });
 
