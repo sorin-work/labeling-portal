@@ -2,8 +2,9 @@
 node_modules/
 
 # react router
-/.react-router/
+.react-router/
 /build/
+/site/build/
 
 # testing
 coverage/

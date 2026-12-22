@@ -290,6 +290,13 @@ npm run dev              # http://localhost:4421
 | `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks                   |
 | `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
 
+## Product site
+
+`site/` is the page that introduces the portal to people who do not know it: one
+page of plain files, apart from the app, with the app's own labeling
+interfaces to try. `npm run site:dev` shows it on http://localhost:4422. How
+to change and publish it is in [docs/site.md](docs/site.md).
+
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule or the language
