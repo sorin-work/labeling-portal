@@ -4,7 +4,8 @@ All pages are server-rendered React Router routes. Pages that change data post
 a form back to the same URL (the route's `action`). Scripts use the JSON API
 under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
-pages, described at the end, is the other route that answers JSON. The table
+pages and their comment panel, described at the end, are the other routes that
+answer JSON. The table
 lists who can open each page.
 
 | Path                                | What                                     | Who                                          |
@@ -23,6 +24,7 @@ lists who can open each page.
 | `/review/:assignmentId`             | Reserve, decide, let go, or spot check   | reviewers, managers (not on their own work)  |
 | `/projects/:id/disputes`            | Disputes on review decisions             | reviewers, managers                          |
 | `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision   | reviewers, managers (not who decided it)     |
+| `/projects/:id/comments`            | Comment threads, open and resolved       | reviewers, managers                          |
 | `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |
 | `/projects/:id/quality`             | Annotator stats, kappa, gold accuracy    | reviewers, managers                          |
 | `/projects/:id/batches[/new\|/:id]` | Import, browse, gold, priority and pause | admin, project manager                       |
@@ -33,6 +35,8 @@ lists who can open each page.
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
+| `/comments`                         | Threads on your own work                 | signed in                                    |
+| `/comments/:threadId`               | One thread; where notifications lead     | whoever may see the thread                   |
 | `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
 | `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
 | `/people`                           | Members, roles, passwords, sessions      | admin                                        |
@@ -110,3 +114,34 @@ against the task schema, because an unfinished answer is not a valid one yet.
 Without a session the answer is the usual redirect to the sign-in page. The
 `Origin` header (or `Referer` without it) has to be this app's own origin, the
 same rule React Router applies to page actions.
+
+## Comment threads
+
+The comment panel of the work, revise, review and task pages and of
+`/comments/:threadId` talks to one route with `fetch`, so that a comment never
+submits or reloads the page it is written on.
+
+`GET /comment-threads` takes one of `assignmentId`, `taskId` or `threadId` and
+answers with the threads the signed-in person may see there. A `taskId` is
+for reviewers and managers. `POST /comment-threads` takes a form with `intent`:
+
+| `intent`            | Other fields                                                                     | Who                                                            |
+| ------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `open`              | `assignmentId` or `taskId`, `body`, `key`, `anchor` (JSON), `letGo=1` to release | the annotator on their work; reviewers on submissions or tasks |
+| `reply`             | `threadId`, `body`, `key`                                                        | whoever sees the thread                                        |
+| `edit`              | `commentId`, `body`                                                              | the author, for ten minutes                                    |
+| `resolve`, `reopen` | `threadId`                                                                       | reviewers, managers; annotators on what they asked             |
+| `remove`            | `commentId`                                                                      | admins, project managers                                       |
+
+`key` is made by the page for each comment, 16 to 64 letters, digits or
+hyphens. The same key from the same person again answers with the comment it
+made the first time. The answer holds the thread as it is now and `unknown`,
+the words after an `@` that named nobody who can see it.
+
+| Status | `error`                                        | When                                                                             |
+| ------ | ---------------------------------------------- | -------------------------------------------------------------------------------- |
+| 400    | `invalid`, `unknown_intent`                    | an empty or long text, no `key`, an `anchor` that does not exist                 |
+| 403    | `forbidden`, `not_author`, `cross_origin`      | not theirs to do, or a request from another site                                 |
+| 404    | `not_found`                                    | no such thread, task or submission, or one the person may not see: the same body |
+| 409    | `too_late`, `removed`, `full`, `not_submitted` | see the message                                                                  |
+| 429    | `limited`, with `Retry-After`                  | more than 30 comments and edits in ten minutes                                   |

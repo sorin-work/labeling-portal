@@ -58,6 +58,11 @@ or fix the work.
   time limit set on the project. Someone other than the reviewer upholds or
   overturns the decision, and an overturned decision is undone everywhere it
   counted
+- **Comments on tasks**: an annotator who is stuck asks right next to the
+  task, about the whole of it, a field, an entity or a box, and keeps the task
+  or lets it go. Reviewers and managers answer there, comment on submissions
+  or talk among themselves; `@name` tells someone. Annotators only see threads
+  on their own work, and open threads are listed on the project's Comments tab
 - **Low agreement**: with an agreement threshold set on the project, a task
   whose answers agree less gets extra annotators (up to three), then goes to
   an adjudication list where a reviewer who did not label it picks or gives
@@ -83,8 +88,8 @@ or fix the work.
   with pseudonyms in place of annotator addresses
 - **Notifications** inside the app (no mail): send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
-  on, a claim a manager released and changed instructions, with an unread
-  count in the header
+  on, a claim a manager released, changed instructions, and comments that
+  answer or name someone, with an unread count in the header
 - **Audit trail**: every change managers, reviewers and admins make to
   projects, pay, schema, members, people, gold tasks, reviews and disputes,
   plus sign-ins, lockouts and downloads, on a project's activity tab and on
