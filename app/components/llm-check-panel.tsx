@@ -122,7 +122,8 @@ export function FlaggedByCheck({
         </h2>
         <p className="text-sm text-slate-600">
           No reviewer saw this work, and a language model says a rule does not hold. It stays
-          accepted and paid. A spot check records what you think of it and takes it off this list.
+          accepted and its pay does not change. A spot check records what you think of it and takes
+          it off this list.
         </p>
         <ul className="divide-y divide-slate-100 text-sm">
           {flagged.items.map((item) => (

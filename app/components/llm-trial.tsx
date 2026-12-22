@@ -16,6 +16,7 @@ type Row = {
   taskId: string;
   position: number;
   preview: string;
+  answer: string | null;
   reviewer: 'APPROVE' | 'SEND_BACK' | 'FIX';
   feedback: string;
   check: {
@@ -84,6 +85,9 @@ export function LlmTrialResults({
                   >
                     #{row.position} {row.preview}
                   </Link>
+                  {row.answer && (
+                    <p className="line-clamp-3 break-words text-slate-600">Answer: {row.answer}</p>
+                  )}
                   <p className="break-words text-slate-600">
                     Reviewer: <Badge tone={decision.tone}>{decision.label}</Badge>{' '}
                     {row.feedback && `“${row.feedback}”`}

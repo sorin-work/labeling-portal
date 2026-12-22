@@ -104,27 +104,22 @@ export function LlmCheckFields({
           columns can be decided; for the rest it answers “could not tell”.
         </p>
       )}
+      <Field label="Model" htmlFor="llm-model" error={errors.model}>
+        <select id="llm-model" name="model" defaultValue={values.model} className={selectStyle}>
+          {LLM_MODELS.map((model) => (
+            <option key={model.id} value={model.id}>
+              {model.label}: {model.hint}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="When a rule fails" htmlFor="llm-on-fail">
+        <select id="llm-on-fail" name="onFail" defaultValue={values.onFail} className={selectStyle}>
+          <option value="SHOW">Only show it to reviewers</option>
+          <option value="SPOT_CHECK">Also list work accepted unseen for a spot check</option>
+        </select>
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Model" htmlFor="llm-model" error={errors.model}>
-          <select id="llm-model" name="model" defaultValue={values.model} className={selectStyle}>
-            {LLM_MODELS.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.label}: {model.hint}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="When a rule fails" htmlFor="llm-on-fail">
-          <select
-            id="llm-on-fail"
-            name="onFail"
-            defaultValue={values.onFail}
-            className={selectStyle}
-          >
-            <option value="SHOW">Only show it to reviewers</option>
-            <option value="SPOT_CHECK">Also list work accepted unseen for a spot check</option>
-          </select>
-        </Field>
         <Field
           label="Share of submissions to check (%)"
           htmlFor="llm-share"

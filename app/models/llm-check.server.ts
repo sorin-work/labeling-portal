@@ -28,6 +28,7 @@ import {
   type LlmErrorCode,
   type RuleVerdict,
 } from '~/domain/llm-check';
+import { describeGoldAnswer } from '~/domain/gold';
 import { taskPreview } from '~/domain/preview';
 import { parseTaskSchema } from '~/domain/task-schema';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
@@ -560,6 +561,8 @@ export async function trialView(project: Pick<Project, 'id' | 'schema'>) {
         include: {
           assignment: {
             select: {
+              answer: true,
+              submittedAt: true,
               task: { select: { id: true, position: true, data: true } },
               reviews: {
                 where: { spotCheck: false },
@@ -587,6 +590,11 @@ export async function trialView(project: Pick<Project, 'id' | 'schema'>) {
         taskId: r.assignment.task.id,
         position: r.assignment.task.position,
         preview: schema.ok ? taskPreview(schema.schema, r.assignment.task.data, 80) : '',
+        // what the check read, unless it was changed since
+        answer:
+          schema.ok && r.assignment.submittedAt?.getTime() === r.submittedAt.getTime()
+            ? describeGoldAnswer(schema.schema, r.assignment.answer)
+            : null,
         reviewer: (review?.decision ?? 'APPROVE') satisfies ReviewDecision,
         feedback: review?.feedback ?? '',
         check: viewOf(r),
