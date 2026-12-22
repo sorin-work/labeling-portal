@@ -10,6 +10,8 @@ import { loader as qualityLoader } from '~/routes/project-quality';
 import { loader as tasksLoader } from '~/routes/project-tasks';
 import { action as settingsAction } from '~/routes/project-settings';
 import { action as claimAction } from '~/routes/project-work';
+import { action as reviewAction, loader as reviewLoader } from '~/routes/review';
+import { action as taskAction } from '~/routes/task-detail';
 import { action as workAction, loader as workLoader } from '~/routes/work';
 import { action as draftAction } from '~/routes/work-draft';
 
@@ -332,5 +334,66 @@ describe('a conversation project', () => {
     expect(payload(await save({ ...schema, tags: ['rude', 'vague'] }))).toMatchObject({
       saved: true,
     });
+  });
+
+  it('takes a correction from a reviewer, and refuses one that leaves a turn open', async () => {
+    const { org, ann, project } = await world(1);
+    await prisma.project.update({ where: { id: project.id }, data: { reviewRequired: true } });
+    const reviewer = await createMember(org.id, 'REVIEWER');
+    await addToProject(project.id, reviewer);
+    await createTasks(project.id, [{ chat: chat('tea') }]);
+    const work = await submitWork(project, ann.id, rated(5, 5));
+    expect(work.reviewStatus).toBe('PENDING');
+    const cookie = await cookieFor(reviewer, org.id);
+    const params = { assignmentId: work.id };
+    const fix = (corrected: object) =>
+      run(
+        reviewAction,
+        makeRequest(`/review/${work.id}`, {
+          cookie,
+          form: { intent: 'fix', corrected: JSON.stringify(corrected), qaScore: '3' },
+        }),
+        params,
+      );
+    await run(reviewLoader, makeRequest(`/review/${work.id}`, { cookie }), params);
+    const right = rated(5, 1, { tags: ['made up'], wrongTurn: 4 });
+    expect(statusOf(await fix({ ...right, turns: right.turns.slice(0, 1) }))).toBe(400);
+    expect(statusOf(await fix(right))).toBe(302);
+    const task = await prisma.task.findUniqueOrThrow({ where: { id: work.taskId } });
+    expect(task).toMatchObject({ status: 'COMPLETE', consensus: right });
+  });
+
+  it('goes to adjudication when people disagree, and is settled there', async () => {
+    const { org, ann, ben, project } = await world();
+    await prisma.project.update({
+      where: { id: project.id },
+      data: { agreementThreshold: 0.9, maxExtraAnnotators: 0 },
+    });
+    const reviewer = await createMember(org.id, 'REVIEWER');
+    await addToProject(project.id, reviewer);
+    const [task] = await createTasks(project.id, [{ chat: chat('tea') }]);
+    await submitWork(project, ann.id, rated(5, 5));
+    await submitWork(project, ben.id, rated(5, 1, { wrongTurn: 4 }));
+    const state = () => prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    // turn 4 and where it went wrong pull it under the threshold
+    expect(await state()).toMatchObject({ status: 'ADJUDICATION', consensus: null });
+
+    const cookie = await cookieFor(reviewer, org.id);
+    const settled = rated(5, 2, { wrongTurn: 4 });
+    const done = await run(
+      taskAction,
+      makeRequest(`/projects/${project.id}/tasks/${task.id}`, {
+        cookie,
+        form: {
+          intent: 'adjudicate',
+          kind: 'own',
+          answer: JSON.stringify(settled),
+          note: 'The last answer is no answer.',
+        },
+      }),
+      { projectId: project.id, taskId: task.id },
+    );
+    expect(statusOf(done)).toBe(302);
+    expect(await state()).toMatchObject({ status: 'COMPLETE', consensus: settled });
   });
 });
