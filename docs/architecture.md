@@ -16,6 +16,7 @@ app/
 prisma/        schema, migrations and the demo seed
 tests/unit/         domain logic, no database
 tests/integration/  loaders and actions against a real PostgreSQL
+tests/browser/      the main path and every page in Chromium (browser-tests.md)
 ```
 
 ## Core objects
@@ -3109,6 +3110,8 @@ schema union:
    does not (`suggesterFor`).
 10. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
     (`app/lib/format.ts`), which is keyed by that enum.
+11. `tests/browser/kinds.ts`: how it is labeled and revised by hand, for the
+    browser test that takes a task of each kind to the export.
 
 TypeScript finds the places above. It does not find these, which compare
 the kind with `===` or ask for one field and have to be checked by hand:

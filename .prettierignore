@@ -3,6 +3,8 @@ build
 .react-router
 site/public/fonts
 coverage
+test-results
+playwright-report
 package-lock.json
 prisma/migrations
 tests/fixtures

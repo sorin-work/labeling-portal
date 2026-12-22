@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ALWAYS_REVIEW_FIRST } from '~/domain/review-sampling';
-import { claimNextTask, submitAssignment } from '~/models/queue.server';
+import { exportTasks } from '~/models/export.server';
+import { claimNextTask, resubmitAssignment, submitAssignment } from '~/models/queue.server';
 import { recordReview, renewReviewHold, reserveNextReview } from '~/models/reviews.server';
 import { action as reviseDraftAction } from '~/routes/my-work-draft';
 import { action as reviseAction, loader as reviseLoader } from '~/routes/my-work-revise';
@@ -151,6 +152,33 @@ describe('review', () => {
     );
     expect(statusOf(stolen)).toBe(404);
     expect(ann.id).toBeTruthy();
+  });
+
+  it('keeps the order of the decisions when the clock was set back between them', async () => {
+    const { project, reviewer, ann, submission } = await setup();
+    const first = new Date('2026-03-10T09:00:04Z');
+    const setBack = new Date('2026-03-10T09:00:00Z');
+    await recordReview(
+      submission.id,
+      reviewer.id,
+      { decision: 'SEND_BACK', qaScore: 2, feedback: 'Look again.', categories: [] },
+      first,
+    );
+    const revised = { answer: { labels: ['negative'] }, activeSeconds: 5 };
+    await resubmitAssignment(submission.id, ann.id, revised, setBack);
+    await recordReview(
+      submission.id,
+      reviewer.id,
+      { decision: 'APPROVE', qaScore: 5, feedback: '', categories: [] },
+      setBack,
+    );
+
+    const reviews = await prisma.review.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(reviews.map((r) => r.decision)).toEqual(['SEND_BACK', 'APPROVE']);
+    const exported = [];
+    const options = { scope: 'all', annotators: 'email', needs: 'annotations' } as const;
+    for await (const task of exportTasks(project, options)) exported.push(...task.annotations);
+    expect(exported).toMatchObject([{ reviewStatus: 'APPROVED', qaScore: 5 }]);
   });
 
   it('keeps a draft of a revision until it is resubmitted', async () => {

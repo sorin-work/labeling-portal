@@ -5,7 +5,15 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['build/**', 'site/build/**', '**/.react-router/**', 'node_modules/**', 'coverage/**'],
+    ignores: [
+      'build/**',
+      'site/build/**',
+      '**/.react-router/**',
+      'node_modules/**',
+      'coverage/**',
+      'test-results/**',
+      'playwright-report/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

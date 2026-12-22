@@ -318,6 +318,7 @@ npm run dev              # http://localhost:4421
 | `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page                              |
 | `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
 | `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
+| `E2E_DATABASE_URL`       | local `labeling_e2e`  | Database for the browser tests (it is emptied at every run)             |
 | `WEB_PORT`               | `4421`                | Host port for the compose setup                                         |
 | `TOTP_KEY`               | dev-only value        | Encrypts two-step and webhook secrets; both need it (16+) in production |
 | `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
@@ -590,7 +591,8 @@ Good to know:
 npm test                 # unit + integration (needs TEST_DATABASE_URL)
 npm run test:unit        # domain logic only, no database
 npm run test:dom         # components and pages in jsdom, with axe
-npm run check            # lint, format, typecheck and tests, like CI
+npm run test:browser     # builds, then the main path and every page in Chromium
+npm run check            # lint, format, typecheck and tests without a browser, like CI
 npm run build
 ```
 
@@ -602,10 +604,19 @@ through `createRoutesStub`, inside the real app layout) and fail on any axe
 violation. Colour contrast is checked from the stylesheet in a unit test,
 since jsdom has no colours.
 
-CI also proves that a backup restores: it puts the demo data into the test
-database, dumps it with `docker/backup.sh`, restores the dump into a scratch
-database and compares the row count of every table
-(`docker/check-backup.sh`). The same script runs the daily loop and the
+Browser tests run Playwright against the production build. They take one task of
+each labeling kind from the import through review to the export, drag boxes and
+form parts with the pointer, and open every kind of page each role can reach on
+a phone and on a desktop: an error in the console, a failed request or sideways
+scrolling fails them. `npx playwright install --only-shell chromium` gets the
+browser once. They empty their database at every run, so they have one of their
+own, `labeling_e2e` or what `E2E_DATABASE_URL` names, and refuse any other. See
+[docs/browser-tests.md](docs/browser-tests.md).
+
+CI runs them in a job of their own. It also proves that a backup restores: it
+puts the demo data into the test database, dumps it with `docker/backup.sh`,
+restores the dump into a scratch database and compares the row count of every
+table (`docker/check-backup.sh`). The same script runs the daily loop and the
 pruning against made-up clocks first (`docker/check-backup-loop.sh`).
 
 ## Project layout
@@ -623,7 +634,9 @@ docker/          container entrypoint, backup script and its checks
 tests/unit/      domain tests
 tests/integration/  loader/action tests against PostgreSQL
 tests/dom/       components and pages in jsdom, with axe
-docs/            architecture, routes, import/export formats, quality metrics
+tests/browser/   the main path and every page in a real browser
+docs/            architecture, routes, import/export formats, quality metrics,
+                 browser tests
 ```
 
 More detail: [architecture](docs/architecture.md),

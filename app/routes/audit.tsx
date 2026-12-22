@@ -61,7 +61,8 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
-const selectClass = 'block rounded-md border-0 py-2 pl-2 pr-8 text-sm ring-1 ring-slate-300';
+const selectClass =
+  'max-w-full block rounded-md border-0 py-2 pl-2 pr-8 text-sm ring-1 ring-slate-300';
 
 export default function Audit({ loaderData }: Route.ComponentProps) {
   const { entries, page, filter, people, projects, actions, query } = loaderData;
@@ -77,7 +78,7 @@ export default function Audit({ loaderData }: Route.ComponentProps) {
         }
       />
       <Form className="flex flex-wrap items-end gap-3">
-        <label className="text-sm">
+        <label className="max-w-full text-sm">
           <span className="mb-1 block text-slate-600">Person</span>
           <select name="person" defaultValue={filter.person} className={selectClass}>
             <option value="">Everyone</option>
@@ -88,7 +89,7 @@ export default function Audit({ loaderData }: Route.ComponentProps) {
             ))}
           </select>
         </label>
-        <label className="text-sm">
+        <label className="max-w-full text-sm">
           <span className="mb-1 block text-slate-600">Action</span>
           <select name="action" defaultValue={filter.action} className={selectClass}>
             <option value="">Any action</option>
@@ -99,7 +100,7 @@ export default function Audit({ loaderData }: Route.ComponentProps) {
             ))}
           </select>
         </label>
-        <label className="text-sm">
+        <label className="max-w-full text-sm">
           <span className="mb-1 block text-slate-600">Project</span>
           <select name="project" defaultValue={filter.project} className={selectClass}>
             <option value="">All projects</option>
