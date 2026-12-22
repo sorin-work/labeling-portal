@@ -32,12 +32,12 @@ async function setup(role: 'PROJECT_MANAGER' | 'REVIEWER' | 'ANNOTATOR' = 'PROJE
   const project = await createTestProject(org.id, { name: 'Sentiment' });
   const write = await createApiToken(org.id, person.id, {
     name: 'nightly',
-    readOnly: false,
+    scopes: ['READ', 'IMPORT'],
     expiresInDays: null,
   });
   const read = await createApiToken(org.id, person.id, {
     name: 'reader',
-    readOnly: true,
+    scopes: ['READ'],
     expiresInDays: 30,
   });
   return { org, person, project, write: write.token, read: read.token, readId: read.id };
@@ -90,7 +90,12 @@ describe('tokens', () => {
         accountAction,
         makeRequest('/account', {
           cookie,
-          form: { intent: 'token-create', name: 'Pipeline', write: 'on', expiresInDays: '90' },
+          form: {
+            intent: 'token-create',
+            name: 'Pipeline',
+            scope: ['read', 'import'],
+            expiresInDays: '90',
+          },
         }),
       ),
     );
@@ -99,7 +104,7 @@ describe('tokens', () => {
       await run(accountLoader, makeRequest('/account', { cookie })),
     );
     expect(page.tokens).toEqual([
-      expect.objectContaining({ name: 'Pipeline', readOnly: false, revokedAt: null }),
+      expect.objectContaining({ name: 'Pipeline', scopes: ['READ', 'IMPORT'], revokedAt: null }),
     ]);
     // the list never gives the token or its hash back
     expect(JSON.stringify(page)).not.toContain(token);
@@ -117,6 +122,25 @@ describe('tokens', () => {
     expect(
       (await prisma.activity.findMany({ orderBy: { createdAt: 'asc' } })).map((a) => a.action),
     ).toEqual(['token.created', 'token.revoked']);
+  });
+
+  it('are not made without a scope, or with one there is not', async () => {
+    const org = await createOrg();
+    const pat = await createMember(org.id, 'PROJECT_MANAGER');
+    const cookie = await cookieFor(pat, org.id);
+    const make = (scope: string[]) =>
+      run(
+        accountAction,
+        makeRequest('/account', {
+          cookie,
+          form: { intent: 'token-create', name: 'Pipeline', scope, expiresInDays: '90' },
+        }),
+      );
+    expect(payload(await make([]))).toMatchObject({
+      tokenError: 'Tick at least one thing the token may do.',
+    });
+    expect(payload(await make(['label']))).toHaveProperty('tokenError');
+    expect(await prisma.apiToken.count()).toBe(0);
   });
 
   it('cannot be revoked by someone else', async () => {
@@ -160,7 +184,7 @@ describe('the api refuses', () => {
 
     const other = await createApiToken(org.id, person.id, {
       name: 'x',
-      readOnly: true,
+      scopes: ['READ'],
       expiresInDays: null,
     });
     await prisma.membership.deleteMany({ where: { userId: person.id } });

@@ -665,7 +665,7 @@ describe('the pages', () => {
     await s.team('Nurses', s.ann);
     const { token } = await createApiToken(s.org.id, s.pm.id, {
       name: 'Pipeline',
-      readOnly: false,
+      scopes: ['READ', 'IMPORT'],
       expiresInDays: null,
     });
     const send = (query: string) =>

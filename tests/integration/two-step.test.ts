@@ -317,7 +317,7 @@ describe('two-step sign-in', () => {
     // a token made before the rule
     const old = await createApiToken(org.id, pm.id, {
       name: 'Nightly',
-      readOnly: true,
+      scopes: ['READ'],
       expiresInDays: null,
     });
     await withTwoStep(admin.id);

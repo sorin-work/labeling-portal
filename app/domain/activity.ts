@@ -6,6 +6,9 @@
  * whose. A settings change holds the instructions as two lengths. A review or
  * a gold edit names the task, not what was answered.
  */
+import type { ApiScope } from '@prisma/client';
+
+import { describeScopes } from './api-scopes';
 import { describeAudience, joinNames, readAudienceNames } from './audience';
 import { describeProposal, isPersonAction } from './automations';
 import { checkTitle } from './checks';
@@ -40,6 +43,7 @@ export const ACTIVITY_ACTIONS = {
   'batch.llm_suggest': 'Language model run over a batch',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
+  'batch.suggestions': 'Suggested answers handed in',
   'batch.priority': 'Batch priority changed',
   'batch.paused': 'Batch paused',
   'batch.resumed': 'Batch resumed',
@@ -53,6 +57,7 @@ export const ACTIVITY_ACTIONS = {
   'member.removed': 'Removed from a project',
   'member.tags': 'Tags on a project changed',
   'qualification.reset': 'Qualification reset',
+  'gold.marked': 'Tasks made into gold',
   'gold.created': 'Gold tasks made',
   'gold.edited': 'Gold answer changed',
   'gold.retired': 'Gold task retired',
@@ -271,6 +276,14 @@ function plural(n: unknown, one: string, many = `${one}s`): string {
  */
 export function describeActivity(action: string, detail: unknown): string {
   const d: Detail = typeof detail === 'object' && detail !== null ? (detail as Detail) : {};
+  const token = d.apiToken as { name?: unknown } | null | undefined;
+  const said = sentenceOf(action, d);
+  if (!token) return said;
+  // two sentences say already that it was done through the API
+  return `${said}${d.via === 'api' ? '' : ', through the API'} with the token “${String(token.name)}”`;
+}
+
+function sentenceOf(action: string, d: Detail): string {
   const who = typeof d.userName === 'string' ? d.userName : 'someone';
   const project = typeof d.projectName === 'string' ? ` “${d.projectName}”` : '';
   switch (action as ActivityAction) {
@@ -476,7 +489,9 @@ export function describeActivity(action: string, detail: unknown): string {
         ? 'stopped requiring two-step sign-in for admins and project managers'
         : 'required two-step sign-in for admins and project managers';
     case 'token.created':
-      return `made the ${d.readOnly === false ? 'read and write' : 'read-only'} API token “${String(d.name)}” (${String(d.prefix)}…)`;
+      return Array.isArray(d.scopes)
+        ? `made the API token “${String(d.name)}” (${String(d.prefix)}…), which may ${describeScopes(d.scopes as ApiScope[])}`
+        : `made the ${d.readOnly === false ? 'read and write' : 'read-only'} API token “${String(d.name)}” (${String(d.prefix)}…)`;
     case 'token.revoked':
       return `revoked the API token “${String(d.name)}” (${String(d.prefix)}…)${typeof d.userName === 'string' ? ` of ${who}` : ''}`;
     case 'auth.signed_in':
@@ -493,6 +508,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
+    case 'batch.suggestions':
+      return `handed in suggested answers for ${plural(d.tasks, 'task')} of “${String(d.name)}”`;
+    case 'gold.marked':
+      return `made ${plural(d.tasks, 'task')} into gold: ${String(d.reason)}`;
     case 'export.template':
       return `downloaded the project template “${String(d.name)}”`;
     case 'export.payouts':
