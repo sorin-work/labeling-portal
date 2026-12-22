@@ -1,10 +1,12 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type Task } from '@prisma/client';
 
 import type { Answer } from '~/domain/answers';
 import { decideCompletion } from '~/domain/adjudication';
 import { consensus } from '~/domain/consensus';
 import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
 import { parseTaskSchema } from '~/domain/task-schema';
+
+import { taskChanged } from './task-events.server';
 
 /**
  * A task is complete once `overlap` submissions (plus any extra slots) have
@@ -29,14 +31,24 @@ export async function refreshTaskStatus(
   now = new Date(),
 ) {
   await db.$queryRaw`SELECT id FROM "Task" WHERE id = ${taskId} FOR NO KEY UPDATE`;
-  const task = await db.task.findUniqueOrThrow({
-    where: { id: taskId },
-    include: {
-      project: {
-        select: { overlap: true, schema: true, agreementThreshold: true, maxExtraAnnotators: true },
-      },
-    },
-  });
+  const task = await db.task.findUniqueOrThrow({ where: { id: taskId }, include: WITH_RULE });
+  const after = await applyRule(task, db, now);
+  await taskChanged(db, task, after, now);
+  return after;
+}
+
+const WITH_RULE = {
+  project: {
+    select: { overlap: true, schema: true, agreementThreshold: true, maxExtraAnnotators: true },
+  },
+} satisfies Prisma.TaskInclude;
+
+async function applyRule(
+  task: Prisma.TaskGetPayload<{ include: typeof WITH_RULE }>,
+  db: Prisma.TransactionClient,
+  now: Date,
+): Promise<Task> {
+  const taskId = task.id;
   // settled by a person: their answer is the result, later reviews or not
   if (task.adjudicatedAt) return task;
 
