@@ -85,6 +85,7 @@ describe('rating a conversation with the keyboard', () => {
     );
     key('j');
     key('b');
+    expect(within(turn(7)).getByText('tagged made up · Not rated yet')).toBeTruthy();
     key('x');
     expect(last()).toMatchObject({
       wrongTurn: 7,

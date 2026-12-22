@@ -155,6 +155,22 @@ const ROLE_LOOK = {
   tool: 'border-amber-500 bg-amber-50/60',
 } as const;
 
+/** A turn that only has a tag or a rewrite so far still has to be rated, and says so. */
+function ratingsLeft(schema: ConversationSchema, entry: TurnAnswer | undefined): string {
+  const left = openRatings(schema.dimensions, entry?.ratings);
+  if (left.length === 0) return '';
+  return left.length === schema.dimensions.length
+    ? 'Not rated yet'
+    : `${left.map((d) => d.label).join(', ')} not rated yet`;
+}
+
+/** Moves the focus, and the page only as far as it takes to see it. */
+function focusQuietly(element: HTMLElement | null | undefined, whole = element) {
+  // the browser would put it in the middle, and the conversation above it out of sight
+  element?.focus({ preventScroll: true });
+  whole?.scrollIntoView?.({ block: 'nearest' });
+}
+
 type TurnItemProps = {
   schema: ConversationSchema;
   turn: Turn;
@@ -217,10 +233,7 @@ const TurnItem = memo(function TurnItem({
       {judged && (said || wentWrong || onRate) && (
         <p className="border-t border-slate-200 pt-2 text-xs text-slate-700">
           {wentWrong && <strong className="mr-2 text-rose-700">Went wrong here</strong>}
-          {said ||
-            (onRate && schema.dimensions.length > 0 && (
-              <span className="text-slate-600">Not rated yet</span>
-            ))}
+          {[said, onRate && ratingsLeft(schema, entry)].filter(Boolean).join(' · ')}
         </p>
       )}
       {readOnly && entry?.rewrite && (
@@ -392,16 +405,13 @@ export function ConversationRating({
     );
     const inputs = [...(group?.querySelectorAll<HTMLInputElement>('input') ?? [])];
     const input = inputs.find((i) => Number(i.value) === chosen) ?? inputs[0];
-    // only as far as it takes: the browser would put it in the middle, and the
-    // conversation above it out of sight
-    input?.focus({ preventScroll: true });
-    group?.scrollIntoView?.({ block: 'nearest' });
+    focusQuietly(input, group);
   };
 
   useEffect(() => {
     const want = goal.current;
     goal.current = null;
-    if (want === 'whole') whole.current?.focus();
+    if (want === 'whole') focusQuietly(whole.current);
     if (want !== 'ratings') return;
     const first = openRatings(schema.dimensions, entry?.ratings)[0] ?? schema.dimensions[0];
     if (first) focusRating('turn', first.key, ratingOf(entry?.ratings, first.key));
@@ -494,7 +504,7 @@ export function ConversationRating({
   const startWriting = (turn: number) => {
     setWriting(turn);
     // open already: the box that is there takes the focus
-    root.current?.querySelector<HTMLElement>('[data-rewrite]')?.focus();
+    focusQuietly(root.current?.querySelector<HTMLElement>('[data-rewrite]'));
   };
 
   const inUse = useInterfaceHotkeys(schema, readOnly, (hit) => {
@@ -851,7 +861,7 @@ function Rewrite({
   const [text, setText] = useState(value ?? original);
   const [takeFocus] = useState(focused && value === undefined);
   useEffect(() => {
-    if (takeFocus) box.current?.focus();
+    if (takeFocus) focusQuietly(box.current);
   }, [takeFocus]);
   // what a colleague or another tab stored wins over what was typed before it
   const shown = value === undefined || value === text ? text : value;
@@ -874,7 +884,7 @@ function Rewrite({
           setText(next);
           onWrite(next.trim() === '' || next === original ? undefined : next);
         }}
-        className="mt-1 block w-full rounded-md px-3 py-2 text-sm leading-6 ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600"
+        className="mt-1 block w-full scroll-mb-12 rounded-md px-3 py-2 text-sm leading-6 ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600"
       />
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <p id={`${id}-hint`} className="text-xs text-slate-600">
