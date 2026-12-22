@@ -250,6 +250,8 @@ const settings: Data<typeof settingsLoader> = {
     ties: {},
     scored: {},
     dimensions: new Map(),
+    inputs: new Map(),
+    options: new Map(),
   },
   prelabel: {
     text: '{"rule":"phrases","entities":{"PERSON":["Ada"]}}',

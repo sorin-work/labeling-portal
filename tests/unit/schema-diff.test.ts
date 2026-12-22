@@ -13,6 +13,7 @@ import {
 import {
   SCHEMA_TEMPLATES,
   type BboxSchema,
+  type FormSchema,
   type NerSchema,
   type PairwiseSchema,
   type TextClassificationSchema,
@@ -40,6 +41,8 @@ function usage(
     ties?: Count;
     scored?: Count;
     dimensions?: Record<string, Count>;
+    inputs?: Record<string, Count>;
+    options?: Record<string, Count>;
   } = {},
 ): SchemaUsage {
   const byName = (record: Record<string, Count> = {}) =>
@@ -52,6 +55,8 @@ function usage(
     ties: counts(parts.ties),
     scored: counts(parts.scored),
     dimensions: byName(parts.dimensions),
+    inputs: byName(parts.inputs),
+    options: byName(parts.options),
   };
 }
 
@@ -502,5 +507,154 @@ describe('describeSchemaChange', () => {
     expect(describeSchemaChange(undefined)).toEqual([]);
     expect(describeSchemaChange([classification])).toEqual([]);
     expect(describeSchemaChange([classification, { kind: 'audio' }])).toEqual([]);
+  });
+});
+
+describe('custom forms', () => {
+  const form = SCHEMA_TEMPLATES.form;
+  type Component = FormSchema['components'][number];
+  const edit = (id: string, patch: object): FormSchema => ({
+    ...form,
+    components: form.components.map((c) => (c.id === id ? ({ ...c, ...patch } as Component) : c)),
+  });
+  const without = (id: string): FormSchema => ({
+    ...form,
+    components: form.components.filter((c) => c.id !== id),
+  });
+  const plus = (component: object): FormSchema => ({
+    ...form,
+    components: [...form.components, component as Component],
+  });
+  const yesNo = { id: 'safe', type: 'yes_no', label: 'Is it safe?' };
+
+  it('takes any edit while nothing is stored, and always says something', () => {
+    const edits: FormSchema[] = [
+      edit('verdict', { label: 'New words' }),
+      edit('verdict', { hint: 'Think twice' }),
+      edit('verdict', { choices: [...choicesOf('verdict')].reverse() }),
+      edit('quality', { max: 3 }),
+      edit('quality', { type: 'yes_no' }),
+      edit('quality', { lowLabel: undefined }),
+      edit('comment', { type: 'short_text' }),
+      edit('missing', { showWhen: undefined }),
+      edit('missing', { minLength: 1 }),
+      edit('questions', { columns: 2 }),
+      edit('answer', { field: 'reply' }),
+      edit('answer', { format: 'text' }),
+      edit('answer', { label: 'Reply' }),
+      without('comment'),
+      without('prompt'),
+      plus({ ...yesNo, required: true }),
+      { ...form, mainInput: undefined },
+      {
+        ...form,
+        components: [form.components[1], form.components[0], ...form.components.slice(2)],
+      },
+    ];
+    for (const after of edits) {
+      const changes = diffSchema(form, after);
+      expect(changes.length, JSON.stringify(after)).toBeGreaterThan(0);
+      expect(changes.every((c) => c.impact === 'safe')).toBe(true);
+    }
+  });
+  function choicesOf(id: string) {
+    const found = form.components.find((c) => c.id === id);
+    return found?.type === 'single_choice' ? found.choices : [];
+  }
+
+  it('keeps a question or a choice that answers use', () => {
+    const used = usage({
+      tasks: 3,
+      answers: 3,
+      inputs: { verdict: 3, comment: 2, quality: 3 },
+      options: { 'verdict:yes': { submission: 1, gold: 1 }, 'quality:5': 1 },
+    });
+    expect(diffSchema(form, without('comment'), used)).toEqual([
+      {
+        field: 'components',
+        component: 'comment',
+        impact: 'breaking',
+        summary: 'removed the question “Anything else?”',
+        reason:
+          'the question “Anything else?” cannot be removed, or get another id, while 2 stored answers have a value for it (2 submissions)',
+        affected: 2,
+      },
+    ]);
+    const lessChoice = diffSchema(
+      form,
+      edit('verdict', { choices: choicesOf('verdict').slice(1) }),
+      used,
+    );
+    expect(lessChoice).toMatchObject([{ impact: 'breaking', affected: 2, component: 'verdict' }]);
+    // nobody chose "partly"
+    const unused = choicesOf('verdict').filter((c) => c.value !== 'partly');
+    expect(impacts(diffSchema(form, edit('verdict', { choices: unused }), used))).toEqual([
+      ['safe', 'removed the choice “In part” of “Does the answer do what was asked?”'],
+    ]);
+    expect(diffSchema(form, edit('quality', { max: 4 }), used)[0].impact).toBe('breaking');
+    expect(diffSchema(form, edit('quality', { max: 10 }), used)[0].impact).toBe('safe');
+    expect(diffSchema(form, edit('quality', { type: 'number' }), used)[0].impact).toBe('breaking');
+    // both are text, so the values stay good
+    expect(diffSchema(form, edit('comment', { type: 'short_text' }), used)[0].impact).toBe('safe');
+    expect(diffSchema(form, edit('verdict', { label: 'New words' }), used)[0].impact).toBe('safe');
+  });
+
+  it('lets an optional question in, and a required one only where nobody lacks it', () => {
+    const used = usage({ tasks: 3, answers: { submission: 2, gold: 1 }, inputs: { comment: 1 } });
+    const optional = diffSchema(form, plus({ ...yesNo, required: false }), used);
+    expect(impacts(optional)).toEqual([['safe', 'added the optional question “Is it safe?”']]);
+    expect(diffSchema(form, plus({ ...yesNo, required: true }), used)).toMatchObject([
+      { impact: 'breaking', affected: 2, component: 'safe' },
+    ]);
+    // gold answers may leave questions open
+    const onlyGold = usage({ tasks: 1, answers: { gold: 1 } });
+    expect(diffSchema(form, plus({ ...yesNo, required: true }), onlyGold)[0].impact).toBe('safe');
+    // asked in some cases only: an answer without it may be right
+    const some = plus({
+      ...yesNo,
+      required: true,
+      showWhen: { input: 'verdict', equals: 'no' },
+    });
+    expect(diffSchema(form, some, used)[0].impact).toBe('warning');
+    expect(diffSchema(form, edit('comment', { required: true }), used)[0]).toMatchObject({
+      impact: 'breaking',
+      affected: 1,
+    });
+    expect(diffSchema(form, edit('verdict', { required: false }), used)[0].impact).toBe('safe');
+  });
+
+  it('does not hide a value that is stored, by a condition of its own or of its section', () => {
+    const used = usage({ tasks: 3, answers: 2, inputs: { missing: 1, comment: 2 } });
+    const showWhen = { input: 'verdict', equals: 'no' };
+    expect(diffSchema(form, edit('comment', { showWhen }), used)[0]).toMatchObject({
+      impact: 'breaking',
+      component: 'comment',
+    });
+    expect(diffSchema(form, edit('missing', { showWhen }), used)[0].impact).toBe('breaking');
+    // without its condition every stored value is still shown, but one answer now lacks it
+    expect(impacts(diffSchema(form, edit('missing', { showWhen: undefined }), used))).toEqual([
+      ['safe', 'changed when “What is missing?” is asked'],
+      ['breaking', 'asks the required question “What is missing?” in other cases'],
+    ]);
+    const section = { id: 'late', type: 'section', title: 'Late', columns: 1, showWhen } as const;
+    const grouped = {
+      ...form,
+      components: [...form.components.slice(0, -1), section, ...form.components.slice(-1)],
+    };
+    expect(diffSchema(form, grouped, used).filter((c) => c.impact === 'breaking')).toMatchObject([
+      { component: 'comment' },
+    ]);
+  });
+
+  it('knows which fields the imported tasks were checked for', () => {
+    const used = usage({ tasks: 4 });
+    expect(diffSchema(form, edit('answer', { field: 'reply' }), used)[0].impact).toBe('breaking');
+    expect(diffSchema(form, edit('answer', { field: 'prompt' }), used)[0].impact).toBe('safe');
+    expect(diffSchema(form, edit('answer', { format: 'code' }), used)[0].impact).toBe('safe');
+    // nobody looked at the address in it
+    expect(diffSchema(form, edit('answer', { format: 'image' }), used)[0].impact).toBe('breaking');
+    const extra = { id: 'source', type: 'field', field: 'source', format: 'text' };
+    expect(diffSchema(form, plus(extra), used)[0].impact).toBe('warning');
+    expect(diffSchema(form, plus({ ...extra, format: 'image' }), used)[0].impact).toBe('breaking');
   });
 });
