@@ -7,11 +7,17 @@ or fix the work.
 
 - **Organisations and roles**: admin, project manager, reviewer and annotator,
   with every project scoped to its organisation
-- **Projects**: Markdown instructions with live preview, a JSON task schema,
+- **Projects**: Markdown instructions with live preview, a task schema,
   annotators per task (overlap), time limit, review of everything, of a
   sampled share or of nothing, pay rate. The schema can still be edited once
   work exists: edits that would break stored answers are refused, and the
   form says why before the save
+- **Visual task builder**: put the page annotators work on together without
+  JSON. For custom forms a palette, a page and the properties of each part,
+  by drag and drop, buttons or keys; for the other kinds lists of labels,
+  entity types with colours and rubric dimensions. A preview beside it can be
+  tried out on an example or on a task of the project, with undo and redo and
+  the JSON one tab away
 - **Six labeling interfaces**: text and image classification (single or multi-label),
   named-entity span highlighting, pairwise response comparison with a rubric
   (A vs B preference, 1-5 scores per dimension for both sides, written

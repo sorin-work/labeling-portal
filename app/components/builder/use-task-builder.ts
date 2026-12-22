@@ -62,8 +62,12 @@ export function useTaskBuilder(initial: string, usage?: SchemaUsage): TaskBuilde
   const { text, picked } = steps.present;
 
   const read = useMemo(() => readDraft(text), [text]);
-  const problems = useMemo(() => (read.ok ? draftProblems(read.draft) : []), [read]);
   const checked = useMemo(() => parseTaskSchema(text), [text]);
+  // a schema that passed is not checked a second time for what is wrong with it
+  const problems = useMemo(
+    () => (read.ok && !checked.ok ? draftProblems(read.draft) : []),
+    [read, checked.ok],
+  );
   const saved = useMemo(() => {
     const before = readDraft(initial);
     return usage && before.ok ? { draft: before.draft, usage } : null;

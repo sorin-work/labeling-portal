@@ -43,6 +43,9 @@ lists who can open each page.
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
 in [architecture](architecture.md#changing-the-schema-once-work-exists).
+The loader of the settings page also returns `previewTasks`, up to five rows
+of the project for the preview of the task builder. The preview itself posts
+nothing.
 
 `/audit` takes `person`, `action`, `project`, `from`, `to` (days in UTC,
 both included; no dates means all of them) and `page`. Every read names the

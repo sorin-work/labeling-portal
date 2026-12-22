@@ -555,6 +555,12 @@ one tab stop each, the arrows choose, and a typed digit scores the row that
 has focus (or the first empty one) and moves to the next, A then B for each
 dimension.
 
+- **The task builder** has its keys in the same file, in `BUILDER_KEYS`. They
+  are no page keys: they act while the focus is in the builder, most of them
+  only on a component of its canvas, and `builderAction` decides that.
+  `useKeyNeighbour` keeps the label keys out of the preview until somebody
+  uses it.
+
 ## Suggested answers
 
 A task can carry a suggested answer (`Task.suggestion`, with
@@ -711,6 +717,12 @@ What a keyboard or screen reader user gets, and where it is checked.
   gone (2.6:1 on white); hints and meta text use `text-slate-500`, and red
   text is `rose-700`. The chart on the quality page and the gold flag are
   also there in words.
+- **The task builder** needs no drag and drop. The palette and the canvas are
+  one tab stop each, the arrows walk them, and every move has a button and a
+  key (Shift with an arrow). The focus stays on what was moved, and a live
+  region says the new place (`placeOf` in `domain/task-builder.ts`), what was
+  removed and what an undo took back. Controls that have nothing to do are
+  `aria-disabled` and keep the focus.
 - **Checked by tests.** `tests/dom` runs in jsdom with Testing Library and
   `vitest-axe` (the `dom` project in `vitest.config.ts`): all
   interfaces, editable and read-only; the work page for every kind; review,
@@ -1425,6 +1437,47 @@ About the other kinds:
   and claims, imports and activity entries, which only point at the row, do
   not wait for a save.
 
+## The task builder
+
+`app/components/builder/` edits the schema on the project form, for new
+projects and in the settings. The edits are pure code in
+`app/domain/task-builder.ts`; the components only call them.
+
+- **One state.** The schema text is the state, with its history from
+  `domain/history.ts` (`use-task-builder.ts`). The JSON tab edits the text.
+  The builder reads it as a draft (`readDraft`), changes the draft and writes
+  it back, so there are never two versions to bring together, and undo goes
+  over edits of both. Text that is no JSON, or that names a kind or a
+  component there is not, keeps the builder shut and stays as it is.
+- **A draft is a schema without its rules.** An empty label or a page without
+  a question is a step on the way. `draftProblems` runs the real schema and
+  gives each message its path, so it is shown on the component it is about.
+  Properties the builder does not know are kept.
+- **References follow.** Changing an id or a stored value changes the
+  conditions and the main question that point at it. They change when the
+  typing is done (Enter or leaving the box): half a word could be the id of
+  another component. An id is made from its question and follows it until
+  stored answers use the schema. Removing an input or a choice takes the
+  conditions on it away and says so. Moving something above what it waits for
+  keeps the condition and reports it, because a move passes through such
+  orders.
+- **Outside the `<form>`.** The preview is full of boxes that must not be
+  posted and an Enter that must not save the project, and a form cannot hold
+  another one. So the builder stands before the project's `<form>`, which
+  posts the text from a hidden `schema` field. The name and the description
+  above it belong to the form through their `form` attribute. The server
+  checks the post as it always did and knows nothing of the builder.
+- **The preview** is `LabelingInterface` with the draft, on an example or one
+  of `previewTasks`. What is tried lives in the component: no draft is saved,
+  nothing is posted, and choices an interface keeps for the next task are not
+  kept (`RememberChoices`). A form shows every component that is right and
+  leaves the others out; the kinds with a fixed page show the last version
+  without mistakes. It renders deferred, after the typing.
+- **Edits that work forbids** are the changes of `diffSchema` above, the same
+  the server refuses. `SchemaChange.component` and `field` say where they
+  belong, and a label or question that answers use can be put back from the
+  message.
+
 ## Adding a labeling kind
 
 Everything kind-specific goes through a `switch (schema.kind)`, so TypeScript
@@ -1443,9 +1496,12 @@ schema union:
    answers name labels in a new place, `schemaUsage` in
    `app/models/projects.server.ts` has to count them.
 6. `app/components/labeling/`: the interface, wired up in `index.tsx`.
-7. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
+7. `app/domain/task-builder.ts` and `app/components/builder/kind-editor.tsx`:
+   its shape in `draftShape`, its controls, and an example row for the
+   preview.
+8. `app/domain/hotkeys.ts`: its keys in `INTERFACE_KEYS`, and how many label
    keys it needs.
-8. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
+9. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
    (`app/lib/format.ts`), which is keyed by that enum.
 
 TypeScript finds the places above. It does not find these, which compare
