@@ -11,7 +11,7 @@ app/
                agreement (kappa), gold scoring, payouts, import/export
   models/      *.server.ts data access on top of Prisma, one file per area
   lib/         sessions, auth, permissions, formatting, small helpers
-  components/  shared UI and the four labeling interfaces
+  components/  shared UI and the labeling interfaces
   routes/      route modules (loader + action + component)
 prisma/        schema, migrations and the demo seed
 tests/unit/         domain logic, no database
@@ -712,7 +712,7 @@ What a keyboard or screen reader user gets, and where it is checked.
   text is `rose-700`. The chart on the quality page and the gold flag are
   also there in words.
 - **Checked by tests.** `tests/dom` runs in jsdom with Testing Library and
-  `vitest-axe` (the `dom` project in `vitest.config.ts`): the four
+  `vitest-axe` (the `dom` project in `vitest.config.ts`): all
   interfaces, editable and read-only; the work page for every kind; review,
   revise (both modes), qualification test and task page for every kind;
   project settings, quality, payouts and earnings; the list of shortcuts and the skip
@@ -1361,6 +1361,30 @@ only those count.
 | Remove a rubric dimension                          | Saved, with a warning when stored answers have its scores |
 | Anything else                                      | Saved                                                     |
 
+For a custom form, by the id of each component:
+
+| Edit                                                          | Outcome                                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Remove a question, change its id or its type                  | Refused while a stored answer has a value for it (short and long text may swap) |
+| Remove a choice or change its value, lower the highest rating | Refused while a stored answer uses it                                           |
+| Add an optional question                                      | Saved                                                                           |
+| Add a required question, or make one required                 | Refused while a full answer has no value for it                                 |
+| The same for a question with a condition                      | Saved, with a warning: whoever was not asked rightly has none                   |
+| Add or change a condition, on the question or its section     | Refused while a stored answer has a value for the question                      |
+| Show another field in place of one                            | Refused once the project has a task, unless the form showed that field before   |
+| Add a field                                                   | Saved, with a warning once the project has a task                               |
+| Show a field as a picture that was not one                    | Refused once the project has a task: nobody checked the addresses               |
+| Labels, hints, order, limits, the main question               | Saved                                                                           |
+
+"Full" answers are submissions, corrections, disputed answers and
+qualification answers. Gold answers and the consensus of a form may leave
+questions open. Each `SchemaChange` of a form names its `component`.
+`schemaUsage` counts, per question of the saved schema, the answers with a
+value (`inputs`) and per choice or rating the answers that gave it (`options`);
+texts and numbers are not listed, as they can all be different.
+
+About the other kinds:
+
 - The field names are `textField`, `promptField`, `responseAField`,
   `responseBField` and `imageField`. The imported rows only have the field
   they were imported with.
@@ -1427,9 +1451,10 @@ schema union:
 TypeScript finds the places above. It does not find these, which compare
 the kind with `===` or ask for one field and have to be checked by hand:
 
-- `mainField` and `isImageKind` in `app/domain/task-schema.ts`: which field
-  stands for a task in lists, the preview and the batch search, and whether
-  the import checks it as an image address (`parseImport`).
+- `mainField`, `isImageKind` and `imageFields` in
+  `app/domain/task-schema.ts`: which field stands for a task in lists, the
+  preview and the batch search, and which fields the import checks as image
+  addresses (`parseImport`).
 - `TaskContext` hides `width` and `height` only for box tasks, which read
   them themselves.
 - An image kind reports a picture that did not load (`onImageFailed`).
@@ -1443,6 +1468,41 @@ the kind with `===` or ask for one field and have to be checked by hand:
 default, so a new kind does not compile until it is decided whether it gets
 kappa. The quality page asks `isCategorical`, which is derived from
 `categoricalValue` and is not a second list.
+
+## Custom forms
+
+The `form` kind has its schema in `app/domain/form-schema.ts`, what an answer
+may be in `form-answer.ts` and its interface in
+`app/components/labeling/form.tsx`. Merging and scoring are in `consensus.ts`
+and `gold.ts` with the other kinds; [quality](quality.md) says how they count.
+
+- **What is shown** is decided in one place, `shownIds`, in one pass, since a
+  condition only names an earlier question. A hidden question has no value, so
+  what waits for it is hidden too. Validation, drafts, consensus, gold scores
+  and the interface all ask it.
+- **Nothing entered yet** is a missing key, never a value: not `false`, 0, an
+  empty text or an empty list. Yes/no is therefore two radio buttons and not a
+  checkbox, whose empty state could mean both. An optional question that was
+  answered can be cleared, which removes the key. An optional multiple choice
+  with nothing ticked is the same as one that was not answered.
+- **Hidden values.** The interface only passes on the values of questions that
+  are shown and keeps the others to itself, so changing an answer and changing
+  it back loses nothing. The server drops hidden values as well, whatever was
+  posted. In a gold answer or a prediction they are an error, because nobody
+  would ever see them.
+- **Unfinished numbers.** What is typed into a number box and is not a number
+  stays in the draft as text. It is shown again after a reload, and a submit
+  refuses it. Dropping it would hand in an empty optional question in silence.
+- **Keys.** The label keys answer the question that has focus, or the first
+  open one, and move on to the next. Focus stays where it is before a text or
+  number box, where the next digit would be typed, on a multiple choice, and on
+  a rating up to 10, so that "10" does not rate two questions.
+- **Pictures.** A picture that did not load locks the form like the other image
+  kinds. One that an answer brought up does not: the answer can be changed. The
+  page hands nothing in either way.
+- **Texts.** Row fields shown as Markdown go through the sanitiser of the
+  instructions, and pictures in them become links (`renderRowMarkdown`).
+  Headings are moved below those of the page.
 
 ## Conventions
 
