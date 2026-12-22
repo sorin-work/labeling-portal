@@ -15,6 +15,7 @@ lists who can open each page.
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
+| `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget | reviewers, managers; the money: managers     |
 | `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
 | `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
 | `/work/:assignmentId`               | Label, skip, release; take the last back | the annotator who claimed it                 |
@@ -43,6 +44,12 @@ lists who can open each page.
 Saving the settings form answers 400 with `errors.schema` when the schema
 edit would break stored work, and saves nothing from that post. The rules are
 in [architecture](architecture.md#changing-the-schema-once-work-exists).
+
+The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
+`budget` (an amount), both optional; empty takes the limit away.
+
+`/projects/:id/progress` loads no amount, and not that there is a budget, for
+someone without the `viewPayouts` capability.
 
 `/audit` takes `person`, `action`, `project`, `from`, `to` (days in UTC,
 both included; no dates means all of them) and `page`. Every read names the

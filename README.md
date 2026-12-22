@@ -65,6 +65,12 @@ or fix the work.
 - **Quality**: per-annotator reviewed share, approval rate, QA score, gold
   accuracy, speed and throughput; Cohen's and Fleiss' kappa; consensus answers
   per task
+- **Progress, forecast and cost**: answers per day, what is left by stage, how
+  long work waits for review, the median time per task, and a range of dates
+  for the end from the pace of the last two weeks, or the reason why there is
+  none. Managers also see the cost so far, which is what the pay report says,
+  and an estimate of the total. An optional due date and budget per project
+  send the managers one notification when the forecast passes them
 - **Gold tasks** scored automatically and a **qualification test** before an
   annotator may work on a project. Managers can correct a gold answer (with a
   history of who changed it and why), rescore the stored answers against it
@@ -83,8 +89,8 @@ or fix the work.
   with pseudonyms in place of annotator addresses
 - **Notifications** inside the app (no mail): send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
-  on, a claim a manager released and changed instructions, with an unread
-  count in the header
+  on, a claim a manager released, changed instructions and a forecast past
+  the due date or the budget, with an unread count in the header
 - **Audit trail**: every change managers, reviewers and admins make to
   projects, pay, schema, members, people, gold tasks, reviews and disputes,
   plus sign-ins, lockouts and downloads, on a project's activity tab and on
@@ -125,7 +131,8 @@ docker compose up --build
 Open http://localhost:4421. On first start the database is migrated and a demo
 organisation, _Harbor Data Labs_, is created with five projects (one per
 labeling kind), a few weeks of reviewed work, gold tasks and a qualification
-test. Every demo account uses the password `labeling-demo`:
+test, and a sixth, _Support ticket topics_, in the middle of its run for the
+Progress tab. Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |

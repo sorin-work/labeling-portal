@@ -621,8 +621,8 @@ instead of starting from nothing.
 it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
-`JOB_HANDLERS` in `app/models/jobs.server.ts`. Today there is one,
-`prelabel`.
+`JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, and `forecast`,
+which runs once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -667,11 +667,21 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   the loop takes no more jobs; the one it runs finishes, or the process is
   killed and its lease runs out. A reload in development starts a new loop
   with the current handlers and stops the old one.
+- **Daily jobs.** A handler with `daily: true` runs once per UTC day by
+  itself. There is no scheduler and no job that adds the next one, since such
+  a chain ends for good with the first link that is lost. Instead every loop
+  calls `addDailyJobs` at its first look of each day, also right after it
+  starts, and adds the job `<kind>:<day>` with `once`: under the key's
+  advisory lock, any job with that key, finished ones too, makes it a no-op.
+  So several processes and restarts leave one job per day, a day on which
+  nothing ran is skipped, and the next day does not depend on this one. The
+  process that adds a day's job removes the finished ones of that kind after
+  30 days.
 - **Tests** call `runDueJobs(now)` instead of waiting for timers.
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
-- **Not here**: done and failed jobs are never removed (one per import), and
-  there is no page that lists jobs.
+- **Not here**: done and failed jobs other than daily ones are never removed
+  (one per import), and there is no page that lists jobs.
 
 ## Accessibility
 
@@ -813,6 +823,61 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
   whole organisation. See "Audit trail" below.
 - Sign-in attempts are rate limited per email (ten failures per fifteen
   minutes). See "Rate limits".
+
+## Progress and forecast
+
+`/projects/:id/progress` is for reviewers and managers. The numbers come from
+`app/models/forecast.server.ts`, counted in SQL, with days in UTC. On a
+project with 40,000 tasks and 72,000 submissions the loader takes about a
+tenth of a second.
+
+- **The unit is an answer**, not a task: a task needs its overlap plus its
+  extra slots in accepted answers. Gold tasks and test questions are not part
+  of what has to get done; gold tasks are paid, so they are in the cost.
+- **The forecast** is `forecast` in `app/domain/forecast.ts`, a pure function
+  of the daily counts and what is left. There are two stages, handing in and
+  accepting, each with its own pace, and the later one decides. The pace is
+  from the last 14 full days. The first date keeps up the best seven days in
+  a row, the last date the slowest seven, each with 10% of room (25% while
+  there are less than two weeks), so even a steady project gets a range.
+
+| What                    | How the forecast treats it                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A day without work      | counts as a day with nothing done; seven of them in a row leave no last date, the last seven no forecast     |
+| Weekends                | every seven days hold one; weekdays without work in both weeks are days off, and no date falls on one        |
+| A pause                 | days the project was not running from start to end (audit trail) are left out; it looks back at most 28 days |
+| Before the first answer | not looked at                                                                                                |
+| Today                   | not in the pace, since it is not over                                                                        |
+| Extra annotators        | those that tasks have are in what is left; the last date adds more, as often as tasks needed them so far     |
+| Work sent back          | still to be accepted; handed in again, it counts on that day and no longer on the first                      |
+| Tasks in adjudication   | shown, not forecast: they wait for one person's decision                                                     |
+| Too little to go on     | under 7 full days, 3 days with work or 10 answers in a stage; paused, draft or archived; over two years away |
+
+- **Its limits.** A queue that ran empty for a while looks like days without
+  work, and a task that everybody has skipped is still in what is left.
+- **The cost so far** is `projectCost` in `app/models/payouts.server.ts`: the
+  rows of the pay report for all time, added up per block by the database and
+  priced by the same `computePayouts`. An hourly project closed month by month
+  can differ from it by a cent per block and month, as each is rounded alone.
+- **The cost to finish** (`app/domain/cost-forecast.ts`) is an estimate and
+  the page says so. The low end pays for the answers still needed at the
+  project's rate of today, plus what is handed in at its frozen rates. The
+  high end adds the extra annotators to expect and gold tasks at their share
+  of the last four weeks. An hourly project takes the time per answer from
+  the same days as the forecast.
+- **Who sees what.** Money and the budget need `viewPayouts` and are not even
+  loaded for a reviewer, who sees the work, the range and the due date.
+- **Due date and budget** (`Project.dueDate`, `budgetCents`) have a form of
+  their own on the settings page and are not copied to a duplicate. They stop
+  nothing. The daily `forecast` job compares them with the forecast of every
+  active or paused project. A limit is passed when more than half of the
+  range is beyond it, or when it has been passed already. Then
+  `dueNoticeAt` or `budgetNoticeAt` is set, by a write that expects it empty
+  and the limit unchanged, in the transaction that writes the notices, so no
+  second run tells anybody again. It is emptied when the whole range is
+  inside again or the limit is changed. In between nothing happens, so a
+  range that wavers around the limit is one crossing. The budget notice names
+  no amount.
 
 ## Rate limits
 
@@ -993,6 +1058,7 @@ after the settings save has committed and do not hold the project row.
 | A gold rescore changed a score (`applyRescore`) | that annotator, only with gold feedback on |
 | A claim released by a manager (`releaseClaim`)  | the annotator                              |
 | Changed instructions (settings save)            | the project's members                      |
+| The forecast passes the due date or the budget  | the organisation's admins and managers     |
 
 A notification holds what its sentence needs (a task number, an outcome,
 two scores, who acted), never an answer, feedback or a reason. A rescore
