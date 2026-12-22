@@ -1,9 +1,10 @@
-import { apiRoute } from '~/lib/api.server';
+import { ENDPOINTS } from '~/domain/api-endpoints';
+import { apiRoute, otherMethods } from '~/lib/api.server';
 import { projectProgress } from '~/models/progress.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
 /** GET /api/v1/projects/:projectId: one project with its schema and the numbers of its overview. */
-export const loader = apiRoute('read', async ({ current, params }) => {
+export const loader = apiRoute(ENDPOINTS.getProject, async ({ current, params }) => {
   const project = await requireProject(current, params.projectId ?? '');
   return {
     project: {
@@ -19,3 +20,5 @@ export const loader = apiRoute('read', async ({ current, params }) => {
     progress: await projectProgress(project.id),
   };
 });
+
+export const action = otherMethods(ENDPOINTS.getProject.path);

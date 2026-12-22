@@ -1,5 +1,6 @@
+import { ENDPOINTS } from '~/domain/api-endpoints';
+import { apiRoute, otherMethods } from '~/lib/api.server';
 import { apiError } from '~/lib/auth.server';
-import { apiRoute } from '~/lib/api.server';
 import { prisma } from '~/lib/db.server';
 import { requireTaskViewer } from '~/models/projects.server';
 
@@ -8,11 +9,9 @@ import { requireTaskViewer } from '~/models/projects.server';
  * and agreement of the task with that external id or id. The same people as on the
  * task page may ask (managers and reviewers).
  */
-export const loader = apiRoute('read', async ({ current, params, request }) => {
+export const loader = apiRoute(ENDPOINTS.findTasks, async ({ current, params, query }) => {
   const project = await requireTaskViewer(current, params.projectId ?? '');
-  const query = new URL(request.url).searchParams;
-  const externalId = query.get('externalId');
-  const id = query.get('id');
+  const { externalId, id } = query;
   if (!externalId && !id) return apiError(400, 'Say which task: ?externalId= or ?id=');
   // ids are unique within a file, not within a project: every match is listed
   const tasks = await prisma.task.findMany({
@@ -33,6 +32,12 @@ export const loader = apiRoute('read', async ({ current, params, request }) => {
     return apiError(404, `No task has that ${externalId ? 'external id' : 'id'} in this project.`);
   }
   return {
-    tasks: tasks.map((t) => ({ ...t, completedAt: t.completedAt?.toISOString() ?? null })),
+    tasks: tasks.map((t) => ({
+      ...t,
+      consensus: t.consensus as Record<string, unknown> | null,
+      completedAt: t.completedAt?.toISOString() ?? null,
+    })),
   };
 });
+
+export const action = otherMethods(ENDPOINTS.findTasks.path);
