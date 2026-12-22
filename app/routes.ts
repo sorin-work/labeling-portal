@@ -56,6 +56,8 @@ export default [
       route('llm-check', 'routes/project-llm-check.tsx'),
       route('instructions', 'routes/project-instructions.tsx'),
       route('llm-suggestions', 'routes/project-llm-suggest.tsx'),
+      route('webhooks', 'routes/project-webhooks.tsx'),
+      route('webhooks/:webhookId', 'routes/project-webhook.tsx'),
       route('work', 'routes/project-work.tsx'),
       route('qualification', 'routes/project-qualification.tsx'),
       route('review', 'routes/project-review.tsx'),

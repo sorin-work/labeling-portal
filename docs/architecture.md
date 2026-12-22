@@ -50,6 +50,7 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `LlmSuggester`         | A project's settings for a language model's suggestions              |
 | `LlmSuggestionRun`     | One run over a batch: state, model, limit, tokens                    |
 | `LlmSuggestionResult`  | How one task ended in one run, which also keeps it from coming twice |
+| `Webhook`              | An address a project tells about events, with its messages, attempts |
 | `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
 
 ## Task lifecycle
@@ -1166,6 +1167,65 @@ from an answer to what is wrong with it. A new rule needs nothing else.
 - **After a schema edit** a check that names a label the schema lost does not
   run, and the settings page says so.
 
+## Webhooks
+
+What a receiver sees is in [api](api.md#webhooks). The code: `domain/webhooks.ts`
+(events, addresses, the form), `lib/webhook-sender.server.ts` (the request and
+the signature), `models/webhooks.server.ts` (queue, job, settings) and
+`models/task-events.server.ts` (what happened to a task).
+
+- **One place for task results.** Every transaction that can complete a task,
+  open it again or change its answer calls `taskChanged` with the task before
+  and after. There are two: `refreshTaskStatus`, which every submission,
+  resubmission, review and overturned dispute goes through, and
+  `adjudicateTask`. A take-back needs none, since it is refused on a complete
+  task. `moveTasks` calls `tasksLeftBatches`, because a batch is also done when
+  its last open tasks move away.
+- **No longer complete.** That sends `task.reopened`. Saying nothing would
+  leave the receiver with an answer that does not hold. A complete task whose
+  answer changes sends `task.completed` with `corrected`; the same answer
+  counted again sends nothing.
+- **Gold** and qualification tasks return at the top of `taskChanged` and are
+  left out of the count in `batch.completed`. A payload has no task number
+  either: gaps in the numbers would show where gold rows were.
+- **The last two tasks at once.** Two transactions that complete the last two
+  tasks of a batch would each see the other's as open. An advisory lock per
+  batch, taken after the task row, lets the second one count after the first
+  has committed.
+- **Outbox.** `queueWebhook(tx, ...)` queues one delivery to one webhook and
+  `tellWebhooks(tx, ...)` one to every webhook that is on and subscribed. Both
+  write a `WebhookMessage` with its body and a job in the caller's
+  transaction. The webhook row is held `FOR KEY SHARE`, so deleting it cannot
+  make a submission fail. A new event is a line in `WEBHOOK_EVENTS`.
+- **The job** sends one message and writes a `WebhookDelivery` per attempt. It
+  counts tries on the message, not on the job, and puts itself back with
+  `JobLater`; the attempts of the job only count runs that broke. A job names
+  the time its message was queued, so a message that is queued again leaves the
+  old job with nothing to do. Lock order: job, webhook, message; none is held
+  during the request.
+- **Hold.** A failure holds the whole webhook back (`holdUntil`, 30 seconds
+  doubling to an hour), and its other jobs are put back without a request.
+  Otherwise a dead address with a thousand messages would keep the job loop
+  busy with timeouts. Any request that arrives ends the hold. A message is
+  given up a day after it was queued, and the webhook is turned off when
+  `failingSince` is a day old.
+- **Where a request can go.** The server sends to an address someone typed, so
+  the sender looks the name up itself, refuses it when any answer is not public
+  (`isPublicAddress`, which fails closed), and hands the checked addresses to
+  the socket, which never looks the name up again. TLS still checks the
+  certificate against the name. No redirects, no kept connections, ten seconds
+  for everything, and at most 16 KB of the answer is read and dropped. The page
+  shows the status code and words of our own, never text from the other side.
+- **Secrets** are sealed like the two-step secrets, under a key of their own
+  made from `TOTP_KEY`. Without the variable, production refuses to make a
+  webhook; plain text is not a fallback. A secret that cannot be read (another
+  key) counts as a failure and nothing is sent unsigned.
+- **Audit.** Made, changed, new secret and deleted are in the trail with the
+  host only, since a path or a query can hold a key. A webhook that turns itself
+  off has no actor and so no entry; the notification and the page say it.
+- **Cleaning up.** `webhook-cleanup` runs daily and removes finished messages,
+  their attempts and their jobs after 30 days.
+
 ## Background jobs
 
 `Job` rows hold work that runs off the request: a kind, a JSON payload, when
@@ -1173,7 +1233,8 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`llm-suggest`, and `forecast`, which runs once a day.
+`llm-suggest`, `webhook`, and `forecast` and `webhook-cleanup`, which run once a
+day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -1204,7 +1265,8 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   an hour); after the last attempt it sets `failedAt` and calls the
   handler's `giveUp` (for `prelabel`: the batch becomes `FAILED`). Both
   writes name the attempt they belong to, so a run whose lease ran out
-  cannot undo what a newer run of the same job wrote.
+  cannot undo what a newer run of the same job wrote. A handler that throws
+  `JobLater(at)` is put back until then without the run being counted.
 - **Twice.** While a handler works, its lease is renewed every
   `HEARTBEAT_MS` (20 seconds) through the attempt fence, so only a run that
   hangs or whose process stopped loses its job. A lease that runs out while
@@ -1237,9 +1299,9 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Tests** call `runDueJobs(now)` instead of waiting for timers.
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
-- **Not here**: done and failed jobs other than daily ones are never removed
-  (one per import and one per checked submission; a run over a batch removes
-  its own), and there is no page that
+- **Not here**: done and failed jobs other than daily ones and webhooks are
+  never removed (one per import and one per checked submission; a run over a
+  batch removes its own), and there is no page that
   lists jobs.
 
 ## Language model checks
@@ -1908,6 +1970,7 @@ after the settings save has committed and do not hold the project row.
 | Changed instructions (settings save)            | the project's members, once per change     |
 | The forecast passes the due date or the budget  | the organisation's admins and managers     |
 | A reviewer asked to work on a quality audit     | that reviewer                              |
+| A webhook turned off after a day of failures    | who made it, or else admins and managers   |
 | A comment                                       | see "Comments on tasks"                    |
 
 A notification holds what its sentence needs (a task number, an outcome,

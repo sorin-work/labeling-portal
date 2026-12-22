@@ -226,6 +226,7 @@ model User {
   teams                 TeamMember[]
   batchesFor            BatchPerson[]
   suggestionRuns        LlmSuggestionRun[]     @relation("SuggestionRuns")
+  webhooksMade          Webhook[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -353,6 +354,7 @@ model Project {
   taskViews                TaskView[]
   commentThreads           CommentThread[]
   instructionVersions      InstructionVersion[]
+  webhooks                 Webhook[]
 
   @@index([orgId])
 }
@@ -924,6 +926,87 @@ model Notification {
   project   Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+}
+
+/// Where the message of a webhook stands.
+enum WebhookState {
+  WAITING
+  DELIVERED
+  /// tried until the time was up, or a test that did not arrive
+  FAILED
+  /// never sent, or not again: the webhook was off when its turn came
+  SKIPPED
+}
+
+/// An address of the project's managers that is told about events (see
+/// domain/webhooks.ts for the events and models/webhooks.server.ts for the rest).
+model Webhook {
+  id           String           @id @default(cuid())
+  projectId    String
+  url          String
+  /// signs every request; encrypted with TOTP_KEY (lib/secret-box.server.ts), shown once
+  secret       String
+  /// names of WEBHOOK_EVENTS it is told about
+  events       String[]
+  enabled      Boolean          @default(true)
+  /// when it was turned off by itself, after a day of failures
+  gaveUpAt     DateTime?
+  /// the first failure since the last request that arrived; empty while it works
+  failingSince DateTime?
+  /// failures in a row, which the next wait is counted from
+  failures     Int              @default(0)
+  /// after a failure nothing is sent before this
+  holdUntil    DateTime?
+  createdById  String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy    User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  messages     WebhookMessage[]
+
+  @@index([projectId])
+  @@index([createdById])
+}
+
+/// One event for one webhook, written in the transaction of the event with a
+/// job that sends it. Its id goes along, so a receiver can tell a repeat.
+model WebhookMessage {
+  id            String            @id @default(cuid())
+  webhookId     String
+  event         String
+  /// the body as it is sent, the same at every attempt
+  payload       Json
+  state         WebhookState      @default(WAITING)
+  attempts      Int               @default(0)
+  createdAt     DateTime          @default(now())
+  /// the day it is tried for counts from here; "Send again" moves it
+  queuedAt      DateTime          @default(now())
+  /// when the next attempt is due, after one that failed
+  nextAttemptAt DateTime?
+  finishedAt    DateTime?
+  webhook       Webhook           @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  deliveries    WebhookDelivery[]
+
+  @@index([webhookId, createdAt])
+  @@index([webhookId, state])
+  @@index([finishedAt])
+}
+
+/// One attempt at sending a message.
+model WebhookDelivery {
+  id         String         @id @default(cuid())
+  messageId  String
+  attempt    Int
+  at         DateTime
+  ok         Boolean
+  /// the status the address answered with; empty when it did not answer
+  statusCode Int?
+  /// why it did not arrive, a key of WEBHOOK_ERRORS in domain/webhooks.ts
+  error      String?
+  ms         Int
+  message    WebhookMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, at])
 }
 
 /// Work that runs later, off the request: the loop in `lib/jobs.server.ts`

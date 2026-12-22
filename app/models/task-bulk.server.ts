@@ -12,6 +12,7 @@ import { audiencesOf } from './audience.server';
 import { countExportSelection } from './export.server';
 import { openBatches, promoteToGold, type PromoteOutcome } from './gold.server';
 import { projectSchema } from './projects.server';
+import { batchesLosingOpenTasks, tasksLeftBatches } from './task-events.server';
 import { countTasks, selectionWhere } from './task-query.server';
 
 /**
@@ -292,6 +293,7 @@ export async function moveTasks(
           return { ok: false, error: 'changed', plan: locked.plan };
         }
         const { plan } = locked;
+        const losing = await batchesLosingOpenTasks(tx, project.id, plan.ids, targetId);
         await tx.$executeRaw`
           UPDATE "Task" SET "batchId" = ${targetId}
           WHERE id = ANY(${plan.ids}::text[]) AND "projectId" = ${project.id}`;
@@ -309,6 +311,8 @@ export async function moveTasks(
           },
           createdAt: now,
         });
+        // a batch whose last open tasks went elsewhere is done
+        await tasksLeftBatches(tx, losing, now);
         return { ok: true, plan };
       },
       { timeout: 30_000 },

@@ -42,7 +42,20 @@ export type JobRun = {
    * owns. Lock order: the job row first, then what the handler writes.
    */
   holds: (tx: Prisma.TransactionClient) => Promise<boolean>;
+  /** the time as the loop sees it; the tests set it */
+  now: () => Date;
 };
+
+/**
+ * Thrown by a handler that keeps its own count of tries: the job is put back
+ * until `at` and the take is not counted as an attempt, so `maxAttempts` only
+ * counts runs that broke or were cut short.
+ */
+export class JobLater extends Error {
+  constructor(readonly at: Date) {
+    super('later');
+  }
+}
 
 export type JobHandler = {
   /**
@@ -214,7 +227,7 @@ async function runJob(
   };
   try {
     if (!handler) throw new Error(`No handler for jobs of kind "${job.kind}".`);
-    await handler.run(job.payload, { job, holds });
+    await handler.run(job.payload, { job, holds, now });
     clearInterval(heartbeat);
     await prisma.job.updateMany({
       where: mine,
@@ -223,6 +236,18 @@ async function runJob(
     return true;
   } catch (error) {
     clearInterval(heartbeat);
+    if (error instanceof JobLater) {
+      await prisma.job.updateMany({
+        where: mine,
+        data: {
+          runAt: error.at,
+          attempts: { decrement: 1 },
+          lockedUntil: null,
+          lockedBy: null,
+        },
+      });
+      return false;
+    }
     const message = errorText(error);
     const last = job.attempts >= job.maxAttempts;
     const at = now();

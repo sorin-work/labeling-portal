@@ -44,6 +44,7 @@ lists who can open each page.
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
 | `/projects/:id/llm-suggestions`     | Model suggestions: settings, use         | admin, project manager                       |
+| `/projects/:id/webhooks[/:hookId]`  | Webhooks: add, test, follow, turn off    | admin, project manager                       |
 | `/my-work`                          | Your submissions, feedback, corrections  | annotators                                   |
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/comments`                         | Threads on your own work                 | signed in                                    |
@@ -105,6 +106,13 @@ unfinished work or leave a stage without people: the same form with `agree`
 set to the plan's saves it. 409 with `stages.stale` means that someone else
 saved first. The review queue takes `?stage=`, a stage's key, and a decision
 posts `stage` and `sendBack` as the page showed them.
+
+`/projects/:id/webhooks` takes a POST with `url` and `events` and answers with
+`made`, which holds the secret, once. It answers 400 for an address or events
+that are not right, 409 at ten webhooks and 503 without `TOTP_KEY`. The page of
+one webhook takes `intent=save`, `on`, `off`, `test`, `secret`, `delete`, and
+`again` with a `messageId`, which answers 409 when that message is waiting or
+has arrived.
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.
