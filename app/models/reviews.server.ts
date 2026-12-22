@@ -294,6 +294,8 @@ export async function recordReview(
         qaScore: input.qaScore,
         feedback: input.feedback,
         correctedAnswer: input.decision === 'FIX' ? input.correctedAnswer : undefined,
+        // what was decided on: a resubmission replaces the answer on the submission
+        answer: assignment.answer ?? undefined,
         createdAt: now,
       },
     });
@@ -381,6 +383,7 @@ export async function recordSpotCheck(
         qaScore: input.qaScore,
         feedback: input.feedback,
         spotCheck: true,
+        answer: assignment.answer ?? undefined,
         createdAt: now,
       },
     });
