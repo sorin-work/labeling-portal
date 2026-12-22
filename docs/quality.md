@@ -308,6 +308,61 @@ right. How it works is in [architecture](architecture.md#quality-audits).
 - The rate is about the work that matched when the sample was drawn: not about
   work accepted later, and not about gold tasks or disputed work.
 
+## Signs of careless work
+
+Managers see these on a person's page and in "needs attention". A sign is
+something odd in the numbers, not a finding of guilt. Read the tasks behind it
+first. How they are worked out is in
+[architecture](architecture.md#signs-of-careless-work).
+
+| Sign                                          | What was seen                                                      | What else it can be                                             |
+| --------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------- |
+| One answer far more often than others give it | A label on far more tasks than others give it, on 40 tasks or more | Another reading of the instructions; being the one who is right |
+| One answer many times in a row                | 40 or more in a row where others give several answers              | Tasks of one sort in a row; a rule taken too literally          |
+| Faster than the text can be read              | Half or more of 30 long texts at over 100 characters a second      | Texts they know; the answer is in the first lines               |
+| The same wrong answers as someone else        | Two people who repeat 80% of each other's errors, 12 or more each  | They learned the task together and share a misreading           |
+
+Which signs a labeling kind has:
+
+| Kind                 | One answer, rows      | Pace              | Same wrong answers        |
+| -------------------- | --------------------- | ----------------- | ------------------------- |
+| Text classification  | the label             | the text          | the labels                |
+| Image classification | the label             | no                | the labels                |
+| Named entities       | nothing marked        | the text          | all entities              |
+| Bounding boxes       | nothing marked        | no                | all boxes                 |
+| Pairwise comparison  | A, B or tie           | prompt, responses | the choice and the scores |
+| Custom form          | the main question     | the texts shown   | everything but free text  |
+| Conversation rating  | whether it went wrong | the turns         | ratings, tags, the turn   |
+
+Pictures have no pace: they are seen at once. Texts under 400 characters have
+none either. Where no time was measured, the time since the claim is used, which
+can only make somebody look slower.
+
+**How often it is wrong.** In simulations with made-up people, none of the honest
+ones got a sign: 3,000 teams of 5, 800 teams of 20 and 100 teams of 100, with
+one to three answers to a task, sorted files, batches per team, few tasks, no
+gold, and people with strong opinions or a quick eye. Made-up people are not
+real ones, so expect a wrong sign now and then. The one honest person who got
+one was in a team of five where three pressed one key and there was no gold.
+
+**What it misses**, on purpose or because it cannot know:
+
+- Of made-up people who press one key on 80% of their 300 tasks or more, or any
+  key within seconds of a long text, all were found. Of those who press one on
+  half of their tasks, a third with one answer to a task and two thirds with
+  two. A stretch of 60 tasks in a row was found 9 times out of 10.
+- Two accounts are found only through errors on tasks with a right answer or a
+  result. With gold on every fifth task a fourth to a half of the pairs in teams
+  of 5 and 20 were found and none in a team of 100; with gold on every
+  fifteenth, none.
+- No sign is possible for somebody who is alone on their batch, with one other
+  person, for an answer that others give nearly always as well, or for two people who
+  share errors where only two answers exist.
+- When most of a team is careless and there is no gold, nobody can say from the
+  numbers who is.
+
+Gold tasks and a small share of reviews make every one of these better.
+
 ## Suggested answers
 
 When tasks carry suggestions (see `docs/architecture.md`), the quality page

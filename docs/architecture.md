@@ -54,6 +54,7 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `Automation`           | "When ..., if ..., then ..." for a project, with its runs            |
 | `AutomationProposal`   | What an automation wants to do about a person; a manager decides     |
 | `AnnotatorHold`        | A manager's decision: review all of their work, give them no tasks   |
+| `WorkSign`             | Something odd in the work of a person, and what a manager decided    |
 | `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
 
 ## Task lifecycle
@@ -1299,8 +1300,9 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`llm-suggest`, `webhook`, `automation`, `automation-time`, and `forecast`,
-`webhook-cleanup` and `automation-day`, which run once a day.
+`llm-suggest`, `webhook`, `automation`, `automation-time`, `work-signs`, and
+`forecast`, `webhook-cleanup`, `automation-day` and `work-signs-day`, which run
+once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -1788,12 +1790,76 @@ its own pages say "audit" for short.
   downloaded the CSV. Single findings are not in it: the items hold them, with
   the auditor and the time.
 
+## Signs of careless work
+
+Gold tasks catch wrong answers. They miss somebody who always presses 1 on
+tasks without a known answer, or two accounts that hand in the same thing. A
+daily job looks for that. The code: `domain/sign-statistics.ts` (what is odd;
+pure), `domain/work-signs.ts` (what each labeling kind brings, and the words),
+`models/work-signs.server.ts` (reading, the job, what managers do) and
+`components/work-signs.tsx`. What each sign means is in
+[quality](quality.md#signs-of-careless-work).
+
+- **False alarms are the danger**, since people are judged by this. When in
+  doubt there is no sign, and careless work that cannot be told from honest work
+  is missed. The unit tests make up teams of honest and careless people
+  (`tests/unit/made-up-people.ts`) and count who is found.
+- **Against others, on comparable work.** On the same tasks when a person shares
+  at least 40 with others, otherwise on blocks of 25 tasks next to theirs in the
+  same batch. A batch with another mix, a batch for one team or a file sorted
+  by label is then no difference. With fewer than two others there is no sign.
+- **Three hurdles.** The difference has to be larger than honest people differ
+  (`MARGIN`: 15 points for labels and rows, 30 for pace and pairs, 10 more when
+  compared with tasks nearby). It has to be there on enough tasks (`MIN_TASKS`).
+  And the chance of it, by Chernoff's bound and with the others counted as a
+  sample too, has to be under `FALSE_ALARMS` (0.001) divided by the number of
+  comparisons made in the project that day. A sign that is open stays while
+  it is under 0.001 undivided, so that it does not come and go.
+- **What takes a sign back.** Somebody who gives a label a lot, but not where
+  the known answer is another one; who takes one label for another and gets the
+  rest right; who is fast and right on known answers; who stands apart from
+  some of the others only.
+- **Pairs** are compared by wrong answers, never by equal ones: two people who
+  are both right agree all the time. Wrong is measured against the gold answer,
+  the adjudicated answer, a reviewer's correction or the result of the task.
+  What is expected is how often others gave that same wrong answer to that task,
+  so a task that misleads everybody links nobody. Tasks with a suggestion are left
+  out: two people who both kept a wrong one did not copy.
+- **The job.** `work-signs-day` adds one `work-signs` job per active project and
+  day. It reads the last 400 tasks of each person from the last 90 days, 250
+  tasks at a time; texts are measured in the database and stay there. The
+  comparison hands the event loop back every few milliseconds. On the fixture of
+  20,000 tasks and 20 people the whole job took about 1.5 seconds on a busy
+  machine, for 8,000 answers.
+- **What is kept** is the sign: the numbers of its sentence and the ids of the
+  tasks behind it. Nobody else's numbers are written down, and there is no score
+  or profile of a person. An open sign gets today's numbers each day and is
+  removed when it holds no longer or the person has left. A decided one is
+  removed after 180 days; the trail keeps the decision.
+- **Nothing happens by itself.** No pay is held, nobody is taken off, nobody gets
+  a notice. "Have all further work reviewed" sets `AnnotatorHold.reviewAllAt`
+  (see "Automations", where it is ended too), for both people of a pair.
+  Work that was handed in, its reviews and its pay stay as they are.
+- **Put aside means aside.** `WorkSign.until` is the claim of the newest work that
+  was looked at. After a decision, either one, work up to there counts for no
+  further sign of that sort, and a new sign needs at least as much new work as
+  the old one had. Labels and rows are one sort. A revision does not make work new.
+- **Who sees them.** Admins and project managers. Annotators never do, and no page
+  or message tells them that there are signs. Reviewers do not either: somebody
+  who knows of a sign reviews by it, and their decisions are what the manager
+  needs to judge it. Nobody is shown a sign about themselves, a manager who
+  labels included, and deciding one is "not found" for them; the trail, which
+  managers read, does name it once somebody has decided.
+- **Reviewers' own decisions** are not looked at. Spot checks and quality audits
+  are for that.
+
 ## Keeping an eye on things
 
 - The dashboard shows managers a **needs attention** list: submissions waiting
   for review for more than a day, annotators whose gold accuracy is below
-  80% after at least three gold tasks, and batches the people they are for
-  cannot finish (see "Who a batch is for").
+  80% after at least three gold tasks, batches the people they are for
+  cannot finish (see "Who a batch is for"), and people whose work has a sign to
+  look at (see "Signs of careless work").
 - Every project has an **activity** tab, and admins have `/audit` for the
   whole organisation. See "Audit trail" below.
 - Sign-in attempts are rate limited per email (ten failures per fifteen
@@ -2076,7 +2142,8 @@ turns an entry into the sentence both pages show, and covers every action.
   saved, imported, renamed, removed and downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and
-  what managers decided about their proposals. An automation has no account:
+  what managers decided about their proposals; and what a manager did with a
+  sign of careless work, with the reason when it was put aside. An automation has no account:
   its entries have no `actorId` and name it in `actorName`.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
@@ -2622,6 +2689,10 @@ schema union:
    does not (`suggesterFor`).
 10. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
     (`app/lib/format.ts`), which is keyed by that enum.
+
+11. `app/domain/work-signs.ts`: which signs of careless work make sense for it:
+    what counts as one answer, what has to be read, and when two wrong answers
+    are the same. The table at the top of the file says so for every kind.
 
 TypeScript finds the places above. It does not find these, which compare
 the kind with `===` or ask for one field and have to be checked by hand:

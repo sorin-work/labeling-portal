@@ -206,6 +206,12 @@ or fix the work.
   a batch or change its priority. What is about a person (review all of their
   work, give them no new tasks) is only proposed: a manager sees the numbers
   and decides
+- **Signs of careless work**: a daily job compares what each person hands in
+  with what others say to the same or neighbouring tasks, and tells managers
+  what is far off: one answer nearly all the time or in a long row, long texts
+  handed in faster than they can be read, two people with the same wrong
+  answers. A sign is no proof and does nothing by itself; a manager looks at
+  the tasks, has further work reviewed, or puts it aside with a reason
 - **Two-step sign-in** with an authenticator app (six-digit codes) and ten
   one-time recovery codes, set up on the account page. An admin can require
   it for admins and project managers (their API tokens too), and reset
@@ -239,8 +245,9 @@ Open http://localhost:4421. On first start the database is migrated and a demo
 organisation, _Harbor Data Labs_, is created with six projects (one per
 labeling kind), a few weeks of reviewed work, gold tasks and a qualification
 test, a seventh, _Support ticket topics_, in the middle of its run for the
-Progress tab, and an eighth, _Incident report severity_, with two review
-stages. Every demo account uses the password `labeling-demo`:
+Progress tab, an eighth, _Incident report severity_, with two review
+stages, and _Reasons for returns_, where the work of one annotator has a sign
+to look at. Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -249,7 +256,7 @@ stages. Every demo account uses the password `labeling-demo`:
 | `reviewer@example.com`   | Reviewer        | Review queue of _Product review sentiment_ (a 50% sample); revised work in every project         |
 | `annotator@example.com`  | Annotator       | Label tasks; take the qualification test for the pairwise project                                |
 | `annotator2@example.com` | Annotator       | Qualified for the pairwise project, has returned work, and Earnings shows a project at two rates |
-| `annotator3@example.com` | Annotator       | Lower gold accuracy, shows up in "needs attention"                                               |
+| `annotator3@example.com` | Annotator       | Lower gold accuracy and a sign in _Reasons for returns_, both in "needs attention"               |
 
 Change the port with `WEB_PORT=8080 docker compose up`. The app is published
 on 127.0.0.1 only; to serve it to others, put a proxy in front and set
