@@ -7,6 +7,7 @@ import { numberRanges, type TaskSelection } from '~/domain/task-filters';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
+import { batchesLeftDone, queueMoved } from './automation-events.server';
 import { countExportSelection } from './export.server';
 import { openBatches, promoteToGold, type PromoteOutcome } from './gold.server';
 import { projectSchema } from './projects.server';
@@ -253,6 +254,12 @@ export async function moveTasks(
           return { ok: false, error: 'changed', plan: locked.plan };
         }
         const { plan } = locked;
+        // batches that lose unfinished tasks, which can leave them done
+        const unfinished = await tx.task.findMany({
+          where: { id: { in: plan.ids }, status: { not: 'COMPLETE' }, isGold: false },
+          distinct: ['batchId'],
+          select: { batchId: true },
+        });
         await tx.$executeRaw`
           UPDATE "Task" SET "batchId" = ${targetId}
           WHERE id = ANY(${plan.ids}::text[]) AND "projectId" = ${project.id}`;
@@ -270,6 +277,13 @@ export async function moveTasks(
           },
           createdAt: now,
         });
+        await batchesLeftDone(
+          tx,
+          project.id,
+          unfinished.map((t) => t.batchId),
+          now,
+        );
+        await queueMoved(tx, project.id, now);
         return { ok: true, plan };
       },
       { timeout: 30_000 },

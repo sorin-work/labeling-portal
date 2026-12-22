@@ -276,6 +276,37 @@ export async function projectQuality(project: Project) {
 }
 
 /**
+ * The gold accuracy of these people (of everyone when null) in the project,
+ * as the `goldAccuracy` and `goldAttempts` columns above have it: the mean
+ * score of submitted gold tasks that are not retired, to four places. People
+ * without a score are left out. In id order.
+ */
+export async function goldStandings(
+  db: Prisma.TransactionClient,
+  projectId: string,
+  userIds: string[] | null,
+): Promise<Array<{ userId: string; accuracy: number; scored: number }>> {
+  const groups = await db.assignment.groupBy({
+    by: ['userId'],
+    where: {
+      projectId,
+      ...(userIds ? { userId: { in: userIds } } : {}),
+      status: 'SUBMITTED',
+      goldScore: { not: null },
+      task: { isGold: true, goldRetiredAt: null },
+    },
+    _avg: { goldScore: true },
+    _count: { _all: true },
+    orderBy: { userId: 'asc' },
+  });
+  return groups.map((g) => ({
+    userId: g.userId,
+    accuracy: round(g._avg.goldScore ?? 0, 4),
+    scored: g._count._all,
+  }));
+}
+
+/**
  * Whether the annotator is flagged in the project right now, by the same rule
  * as the `flagged` column above. Sampling sends all work of a flagged
  * annotator to review.

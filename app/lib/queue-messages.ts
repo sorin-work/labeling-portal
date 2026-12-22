@@ -7,6 +7,7 @@ import { limitReachedMessage } from '~/domain/daily-limit';
 const MESSAGES: Record<string, string> = {
   empty: 'There are no more tasks for you in this project right now.',
   inactive: 'This project is not taking work at the moment.',
+  held: 'You get no new tasks in this project for now. Your project manager can tell you more. What you have started can still be handed in.',
   expired: 'Your time on that task ran out, so it went back to the queue.',
   qualified: 'You passed the qualification test. Welcome aboard!',
 };

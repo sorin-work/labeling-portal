@@ -1,5 +1,13 @@
 import { processDueJobs, startJobLoop, type JobHandlers, type JobLoop } from '~/lib/jobs.server';
 
+import {
+  AUTOMATION_DAY_JOB,
+  AUTOMATION_TIME_JOB,
+  automationDayJob,
+  automationJob,
+  automationTimeJob,
+} from './automations.server';
+import { AUTOMATION_JOB } from './automation-events.server';
 import { LLM_CHECK_JOB, llmCheckJob } from './llm-check.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
@@ -9,6 +17,9 @@ export const JOB_HANDLERS: JobHandlers = {
   [PRELABEL_JOB]: prelabelJob,
   [LLM_CHECK_JOB]: llmCheckJob,
   [FORECAST_JOB]: forecastJob,
+  [AUTOMATION_JOB]: automationJob,
+  [AUTOMATION_DAY_JOB]: automationDayJob,
+  [AUTOMATION_TIME_JOB]: automationTimeJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

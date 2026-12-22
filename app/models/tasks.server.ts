@@ -6,6 +6,8 @@ import { consensus } from '~/domain/consensus';
 import { ACCEPTED_STATUSES, finalAnswer } from '~/domain/outcome';
 import { parseTaskSchema } from '~/domain/task-schema';
 
+import { taskCompleted, taskEscalated } from './automation-events.server';
+
 /**
  * A task is complete once `overlap` submissions (plus any extra slots) have
  * been accepted; the accepted answers are then merged into a consensus. With
@@ -77,8 +79,8 @@ export async function refreshTaskStatus(
         where: { id: taskId },
         data: { extraSlots: { increment: 1 }, agreement: merged.agreement },
       });
-    case 'adjudicate':
-      return db.task.update({
+    case 'adjudicate': {
+      const escalated = await db.task.update({
         where: { id: taskId },
         data: {
           status: 'ADJUDICATION',
@@ -88,11 +90,17 @@ export async function refreshTaskStatus(
           consensus: Prisma.DbNull,
         },
       });
-    default:
-      return db.task.update({
+      await taskEscalated(db, escalated, now);
+      return escalated;
+    }
+    default: {
+      const done = await db.task.update({
         where: { id: taskId },
         data: { status: 'COMPLETE', completedAt: task.completedAt ?? now, ...merged },
       });
+      await taskCompleted(db, done, now);
+      return done;
+    }
   }
 }
 

@@ -14,6 +14,7 @@ import { spotCheckRefusal, type SpotCheckForm, type SpotCheckRefusal } from '~/d
 import { lockTaskOfAssignment, prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
+import { submissionSentBack } from './automation-events.server';
 import { notify } from './notifications.server';
 import { refreshTaskStatus } from './tasks.server';
 
@@ -340,6 +341,7 @@ export async function recordReview(
     });
     await refreshTaskStatus(assignment.taskId, tx, now);
     await logDecision(tx, assignment, reviewerId, input, now);
+    if (input.decision === 'SEND_BACK') await submissionSentBack(tx, assignment, review, now);
     // the annotator hears of work that came back or was corrected; an
     // approval needs nothing from them
     if (input.decision !== 'APPROVE') {

@@ -30,6 +30,8 @@ import {
 import { wakeJobs } from '~/lib/jobs.server';
 
 import { logActivity } from './activity.server';
+import { goldScoresChanged, queueMoved } from './automation-events.server';
+import { heldOffQueue, reviewsAllOf } from './annotator-holds.server';
 import { checkBeforeStoring } from './checks.server';
 import { notify } from './notifications.server';
 import { blockedByDispute } from './disputes.server';
@@ -40,7 +42,7 @@ import { refreshTaskStatus } from './tasks.server';
 
 export type ClaimResult =
   | { ok: true; assignment: Assignment; resumed: boolean }
-  | { ok: false; reason: 'inactive' | 'empty' | 'unqualified' | 'limit' };
+  | { ok: false; reason: 'inactive' | 'empty' | 'unqualified' | 'limit' | 'held' };
 
 const MAX_CLAIM_ATTEMPTS = 5;
 
@@ -363,7 +365,7 @@ export async function countAvailable(
   if (projectIds.length === 0) return new Map();
   // the slot counter counts a claim past its limit until it is marked expired
   await expireClaims(projectIds, now);
-  const [rows, atLimit] = await Promise.all([
+  const [rows, atLimit, held] = await Promise.all([
     prisma.$queryRaw<Array<{ projectId: string; count: bigint }>>`
       SELECT t."projectId", count(*) AS count
       FROM "Task" t
@@ -372,9 +374,11 @@ export async function countAvailable(
         AND ${eligibleFor(userId, Prisma.sql`p.overlap`)}
       GROUP BY t."projectId"`,
     projectsAtLimit(projectIds, userId, now),
+    heldOffQueue(projectIds, userId),
   ]);
-  // a claim refuses someone at the daily limit, so the dashboard offers nothing there
-  return new Map(rows.map((r) => [r.projectId, atLimit.has(r.projectId) ? 0 : Number(r.count)]));
+  // a claim refuses someone at the daily limit or off the queue, so the dashboard offers nothing there
+  const none = (id: string) => atLimit.has(id) || held.has(id);
+  return new Map(rows.map((r) => [r.projectId, none(r.projectId) ? 0 : Number(r.count)]));
 }
 
 /**
@@ -449,6 +453,9 @@ export async function claimNextTask(
   const existing = await findActiveAssignment(project.id, userId, now);
   if (existing) return { ok: true, assignment: existing, resumed: true };
   if (project.status !== 'ACTIVE') return { ok: false, reason: 'inactive' };
+  if ((await heldOffQueue([project.id], userId)).has(project.id)) {
+    return { ok: false, reason: 'held' };
+  }
   if (project.qualificationRequired) {
     const member = await prisma.projectMember.findUnique({
       where: { projectId_userId: { projectId: project.id, userId } },
@@ -497,7 +504,7 @@ export async function claimNextTask(
         SELECT ${eligibleFor(userId, Prisma.sql`${project.overlap}`)} AS eligible
         FROM "Task" t WHERE t.id = ${taskId}`;
         if (!check?.eligible) return null;
-        return tx.assignment.create({
+        const claim = await tx.assignment.create({
           data: {
             projectId: project.id,
             taskId,
@@ -506,6 +513,8 @@ export async function claimNextTask(
             expiresAt: addMinutes(now, project.timeLimitMinutes),
           },
         });
+        await queueMoved(tx, project.id, now);
+        return claim;
       }),
     );
     if (outcome === 'empty') return { ok: false, reason: 'empty' };
@@ -601,10 +610,14 @@ async function sampleForReview(
   projectId: string,
   userId: string,
   samplePercent: number,
+  reviewAll: boolean,
   random: () => number,
 ): Promise<SamplingDecision> {
-  if (samplePercent >= 100) {
-    return decideReview({ samplePercent, sentToReviewBefore: 0, flagged: false }, random);
+  if (samplePercent >= 100 || reviewAll) {
+    return decideReview(
+      { samplePercent, sentToReviewBefore: 0, flagged: false, reviewAll },
+      random,
+    );
   }
   const [sentToReviewBefore, flagged] = await Promise.all([
     prisma.assignment.count({
@@ -713,15 +726,21 @@ export async function submitAssignment(
 
   // The sample is drawn here, once, and the outcome is stored. Nothing that
   // reads the submission later draws again.
+  // Work of someone a manager wants reviewed goes to review in every project,
+  // also in one that reviews nothing.
+  const reviewAll = !task.isGold && (await reviewsAllOf(found.assignment.projectId, userId));
   const sampling: SamplingDecision =
-    input.reviewRequired && !task.isGold
-      ? await sampleForReview(
-          found.assignment.projectId,
-          userId,
-          input.reviewSamplePercent ?? 100,
-          random,
-        )
-      : { review: false, sample: null };
+    reviewAll && !input.reviewRequired
+      ? { review: true, sample: 'PERSON' }
+      : input.reviewRequired && !task.isGold
+        ? await sampleForReview(
+            found.assignment.projectId,
+            userId,
+            input.reviewSamplePercent ?? 100,
+            reviewAll,
+            random,
+          )
+        : { review: false, sample: null };
 
   const reviewStatus = sampling.review ? 'PENDING' : 'NOT_REQUIRED';
   const outcome = await retryOnLockConflict(() =>
@@ -811,6 +830,9 @@ export async function submitAssignment(
         await refreshTaskStatus(submitted.taskId, tx, now);
       }
       if (submitted && !task.isGold) await startLlmCheck(tx, submitted, now);
+      if (submitted && goldScore !== null) {
+        await goldScoresChanged(tx, submitted.projectId, [userId], now);
+      }
       return submitted ? { ok: true as const, assignment: submitted } : null;
     }),
   );
@@ -984,6 +1006,9 @@ export async function resubmitAssignment(
       }
       if (result.count > 0 && current && !current.task.isGold) {
         await startLlmCheck(tx, { id: assignmentId, projectId: current.projectId }, now);
+      }
+      if (result.count > 0 && accepted && current?.task.isGold) {
+        await goldScoresChanged(tx, current.projectId, [userId], now);
       }
       if (result.count === 0) {
         const exists = await tx.assignment.count({ where: { id: assignmentId, userId } });
