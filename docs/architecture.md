@@ -25,6 +25,7 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `Organization`         | A labeling vendor or team. Everything below belongs to one org.      |
 | `Membership`           | A user's role in an org: admin, project manager, reviewer, annotator |
 | `Project`              | Instructions, task schema, overlap, time limit, review share, pay    |
+| `ProjectTemplate`      | The setup of a project, kept for the next one of its kind            |
 | `ProjectMember`        | Who may work on or review a project; `qualifiedAt` after the test    |
 | `Batch` / `Task`       | Imported rows. Tasks can be gold (honeypots) or qualification items  |
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
@@ -1547,7 +1548,8 @@ turns an entry into the sentence both pages show, and covers every action.
   sessions ended (signing out everywhere, or an admin ending them);
   sign-ins and lockouts; quality audits made and closed, and reviewers asked
   to work on one or taken off it; and the downloads of labels, the quality
-  table, the pay report and the results of a quality audit. Tasks settled in adjudication or sent there by hand are
+  table, the pay report and the results of a quality audit; project templates
+  saved, imported, renamed, removed and downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
@@ -1996,6 +1998,58 @@ projects and in the settings. The edits are pure code in
   the server refuses. `SchemaChange.component` and `field` say where they
   belong, and a label or question that answers use can be put back from the
   message.
+
+## Project templates
+
+A template is the setup of a project without its people and its work. The ones
+of an organisation are rows of `ProjectTemplate`; the ones that come with the
+app are data in `domain/builtin-templates.ts`.
+
+- **One list.** `PROJECT_PARTS` in `domain/project-setup.ts` says for every
+  column of `Project`, and for every table that points at it, what happens
+  when another project is made from it: `setup`, `pay`, `people`, `schema`
+  (worked out again), `label` (the copy has its own) or `own` (stays).
+  "Duplicate project", the templates and the template files all read it.
+- **Adding a project setting.** A new column or relation of `Project` does not
+  compile until it is in that list, and a unit test compares the list with
+  the Prisma schema. If the answer is `setup`, TypeScript asks for an entry in
+  `SETTINGS`: its usual value, how it is read from an untrusted file, and
+  whether the project form has a field for it (`inForm`) or it goes along
+  with the form (`carried`, for settings that are saved by a form of their
+  own). A setting in the form also needs its line in
+  `components/templates/form-defaults.ts`, a carried one its write in
+  `createProject`, and a table a function in `COPY_TABLE`. A test posts the
+  form of a picked template as it was filled in and fails for a setting that
+  got lost on the way.
+- **Picking fills the form.** `/projects/new?template=` is a GET. The form is
+  posted and checked as if it had been typed. Settings without a field in it
+  (rule checks, the suggestion rule, the rules of the language model check)
+  are listed under "Also in the template", posted with the form and read as
+  strictly as their own forms do. One that no longer fits the schema or the
+  time limit in the form is left out, and the message after saving names it.
+  The language model check always arrives switched off, as in a duplicate.
+- **Saving** reads the project as it is stored, not what is typed on the page.
+  A rule that does not run in the project (it names a label that is gone) is
+  left out and named, so that every saved template can be exported and
+  imported again.
+- **Pay** is in columns of its own next to `setup`. A template of the
+  organisation fills in the rate it was saved with, and the page asks to check
+  it. `writeTemplateFile` writes the `setup` parts and nothing else, so a file
+  cannot hold a rate.
+- **Files** are JSON with `format` and `version`. An uploaded one is untrusted:
+  2 MB at most, every setting held against the rules of its form and against
+  its type, text the database cannot store refused, and unknown keys named at
+  any depth and refused, since zod would drop them in silence. All problems
+  are listed at once. `readSetup` reads stored templates too, where a missing
+  or outdated setting gets its usual value instead. The version only goes up
+  when a file would mean something else to an older version; a new setting
+  does not need that.
+- **Instructions from elsewhere** go through `renderMarkdown` like all others:
+  HTML in them is shown as text and links are checked. Pictures would make
+  every annotator's browser call another site, so the message after an import
+  names the sites they come from.
+- Names are unique in an organisation by an index, so two people saving at
+  once cannot both win. An organisation has at most 200 templates.
 
 ## Adding a labeling kind
 
