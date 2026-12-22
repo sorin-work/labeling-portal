@@ -25,6 +25,7 @@ import {
   sceneRows,
   streetRows,
 } from './seed-data';
+import { seedTaskViews } from './seed-task-views';
 
 const prisma = new PrismaClient();
 
@@ -235,7 +236,11 @@ async function main() {
       reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
       annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
     };
-    if (spec.kind === 'TEXT_CLASSIFICATION') await seedSentimentActivity(prisma, project.id, ids);
+    if (spec.kind === 'TEXT_CLASSIFICATION') {
+      await seedSentimentActivity(prisma, project.id, ids);
+      const manager = users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')];
+      await seedTaskViews(prisma, project.id, manager.id);
+    }
     if (spec.kind === 'PAIRWISE') await seedPairwiseActivity(prisma, project.id, batch.id, ids);
     if (spec.kind === 'NER') await seedNerActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);

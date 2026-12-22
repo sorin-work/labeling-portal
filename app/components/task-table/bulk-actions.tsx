@@ -1,0 +1,364 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { useFetcher } from 'react-router';
+
+import { Alert, Button } from '~/components/ui';
+import { useDialogFocus } from '~/components/use-dialog-focus';
+import { selectionParams, type TaskSelection } from '~/domain/task-filters';
+
+/** What an action would do, as the route's `plan-*` answers it. */
+export type BulkPlan = {
+  tasks: number;
+  target: string;
+  from: Array<{ name: string; tasks: number }>;
+  leftOut: Array<{ tasks: number; why: string }>;
+  notes: string[];
+  digest: string;
+};
+
+export type BulkReply = {
+  error?: string;
+  plan?: BulkPlan;
+  /** the plan is another one than was confirmed, and nothing was done */
+  changed?: boolean;
+  done?: string;
+};
+
+export type BulkTargets = {
+  /** batches to move to; null for people who may not move tasks */
+  move: Array<{ id: string; name: string; pausedAt: Date | string | null }> | null;
+  gold: Array<{ id: string; name: string }> | null;
+  export: Array<{ name: string; label: string; hint: string }> | null;
+};
+
+type Action = 'move' | 'gold' | 'export';
+
+const TITLES: Record<Action, string> = {
+  move: 'Move to another batch',
+  gold: 'Use as gold',
+  export: 'Export',
+};
+
+const selectClass =
+  'mt-1 block w-full rounded-md border-0 py-2 pl-2 pr-8 text-sm ring-1 ring-slate-300';
+const tasksWord = (n: number) => `${n.toLocaleString('en-US')} task${n === 1 ? '' : 's'}`;
+
+function Hidden({ params }: { params: URLSearchParams }) {
+  return [...params].map(([name, value], i) => (
+    <input key={i} type="hidden" name={name} value={value} />
+  ));
+}
+
+/**
+ * One action, in two steps: what to do, then what exactly that would change,
+ * with the number of tasks on the button. The server works the second step
+ * out, and again when it is confirmed.
+ */
+function BulkDialog({
+  action,
+  projectId,
+  selection,
+  targets,
+  onClose,
+  onDone,
+}: {
+  action: Action;
+  projectId: string;
+  selection: TaskSelection;
+  targets: BulkTargets;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const fetcher = useFetcher<BulkReply>();
+  const dialog = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  // the selection as it was when the dialog opened
+  const [params] = useState(() => selectionParams(selection));
+  const [target, setTarget] = useState(action === 'gold' ? (targets.gold?.[0]?.id ?? '') : '');
+  const [format, setFormat] = useState(targets.export?.[0]?.name ?? '');
+  const [annotators, setAnnotators] = useState('pseudonym');
+  const [back, setBack] = useState(false);
+  useDialogFocus(true, dialog);
+
+  const reply = fetcher.state === 'idle' ? fetcher.data : undefined;
+  const busy = fetcher.state !== 'idle';
+  const plan = back ? undefined : reply?.plan;
+  const finished = reply?.done;
+  useEffect(() => {
+    if (finished) onDone(finished);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per answer, not per render of the page
+  }, [finished]);
+  // the step that was on screen is gone with its button: start at the top of the new one
+  useEffect(() => {
+    if (reply && !reply.done) dialog.current?.focus();
+  }, [reply]);
+
+  const options = action === 'move' ? targets.move : targets.gold;
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4">
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onClose();
+        }}
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-lg bg-white p-5 text-sm shadow-xl focus:outline-none"
+      >
+        <h2 id={titleId} className="text-base font-semibold">
+          {TITLES[action]}
+        </h2>
+        {reply?.changed && plan && (
+          <div className="mt-3">
+            <Alert>
+              Nothing was done yet: the tasks changed after you were asked. This is what it would do
+              now.
+            </Alert>
+          </div>
+        )}
+        {reply?.error && !back && (
+          <div className="mt-3">
+            <Alert>{reply.error}</Alert>
+          </div>
+        )}
+        {plan ? (
+          <div className="mt-3 space-y-3">
+            <p>
+              {plan.tasks === 0 ? (
+                action === 'move' ? (
+                  'None of these tasks would move.'
+                ) : action === 'gold' ? (
+                  'None of these tasks can be used as gold.'
+                ) : (
+                  'None of these tasks can be exported.'
+                )
+              ) : action === 'move' ? (
+                <>
+                  This moves <strong>{tasksWord(plan.tasks)}</strong> to “{plan.target}”, from{' '}
+                  {plan.from
+                    .map((b) => `“${b.name}” (${b.tasks.toLocaleString('en-US')})`)
+                    .join(', ')}
+                  . Answers, reviews and task numbers stay as they are.
+                </>
+              ) : action === 'gold' ? (
+                <>
+                  This makes <strong>{plan.tasks.toLocaleString('en-US')} gold</strong>{' '}
+                  {plan.tasks === 1 ? 'copy' : 'copies'} among the open tasks of “{plan.target}”,
+                  with the consensus as the expected answer. The tasks themselves stay as they are.
+                </>
+              ) : (
+                <>
+                  The file holds <strong>{tasksWord(plan.tasks)}</strong> with the accepted answers
+                  they have by now, finished or not.
+                </>
+              )}
+            </p>
+            {plan.notes.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5 text-slate-700">
+                {plan.notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            )}
+            {plan.leftOut.length > 0 && (
+              <div className="text-slate-600">
+                <p>Left out:</p>
+                <ul className="list-disc space-y-1 pl-5">
+                  {plan.leftOut.map((entry) => (
+                    <li key={entry.why}>
+                      {entry.tasks.toLocaleString('en-US')} {entry.why}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => setBack(true)}>
+                Back
+              </Button>
+              {plan.tasks > 0 &&
+                (action === 'export' ? (
+                  // a plain form: the browser saves the file and the page stays
+                  <form
+                    method="get"
+                    action={`/projects/${projectId}/download`}
+                    onSubmit={() =>
+                      // after the browser has sent it; a form that is gone is not sent
+                      window.setTimeout(() => onDone(`Exporting ${tasksWord(plan.tasks)}.`))
+                    }
+                  >
+                    <Hidden params={params} />
+                    <input type="hidden" name="format" value={format} />
+                    <input type="hidden" name="annotators" value={annotators} />
+                    <input type="hidden" name="expect" value={plan.tasks} />
+                    <Button>Download {tasksWord(plan.tasks)}</Button>
+                  </form>
+                ) : (
+                  <fetcher.Form method="post">
+                    <Hidden params={params} />
+                    <input type="hidden" name="target" value={target} />
+                    <input type="hidden" name="digest" value={plan.digest} />
+                    <Button name="intent" value={action} disabled={busy}>
+                      {action === 'move'
+                        ? `Move ${tasksWord(plan.tasks)}`
+                        : `Make ${plan.tasks} gold task${plan.tasks === 1 ? '' : 's'}`}
+                    </Button>
+                  </fetcher.Form>
+                ))}
+            </div>
+          </div>
+        ) : (
+          <fetcher.Form method="post" className="mt-3 space-y-3" onSubmit={() => setBack(false)}>
+            <Hidden params={params} />
+            {action === 'export' ? (
+              <>
+                <label className="block font-medium text-slate-700">
+                  Format
+                  <select
+                    value={format}
+                    onChange={(event) => setFormat(event.target.value)}
+                    className={selectClass}
+                  >
+                    {targets.export?.map((f) => (
+                      <option key={f.name} value={f.name}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-xs text-slate-500">
+                  {targets.export?.find((f) => f.name === format)?.hint}
+                </p>
+                <label className="block font-medium text-slate-700">
+                  Annotators named by
+                  <select
+                    value={annotators}
+                    onChange={(event) => setAnnotators(event.target.value)}
+                    className={selectClass}
+                  >
+                    <option value="pseudonym">Pseudonyms</option>
+                    <option value="email">Email addresses</option>
+                  </select>
+                </label>
+              </>
+            ) : options && options.length > 0 ? (
+              <label className="block font-medium text-slate-700">
+                {action === 'move' ? 'Move to' : 'Put the gold tasks among the open tasks of'}
+                <select
+                  name="target"
+                  required
+                  value={target}
+                  onChange={(event) => setTarget(event.target.value)}
+                  className={selectClass}
+                >
+                  {action === 'move' && <option value="">Choose a batch</option>}
+                  {options.map((batch) => (
+                    <option key={batch.id} value={batch.id}>
+                      {batch.name}
+                      {'pausedAt' in batch && batch.pausedAt ? ' (paused)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="text-slate-600">
+                {action === 'move'
+                  ? 'There is no batch to move tasks to.'
+                  : 'No batch has open tasks to put gold tasks among.'}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              {(action === 'export' || (options && options.length > 0)) && (
+                <Button name="intent" value={`plan-${action}`} disabled={busy}>
+                  {busy ? 'Counting…' : 'Continue'}
+                </Button>
+              )}
+            </div>
+          </fetcher.Form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** How many tasks are selected and what can be done with them. */
+export function BulkActions({
+  projectId,
+  selection,
+  total,
+  filtered,
+  targets,
+  onEverything,
+  onClear,
+  onDone,
+}: {
+  projectId: string;
+  selection: TaskSelection;
+  /** all that the filter finds, in words */
+  total: string;
+  filtered: boolean;
+  targets: BulkTargets;
+  onEverything: () => void;
+  onClear: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [open, setOpen] = useState<Action | null>(null);
+  const everything = selection.kind === 'filter';
+  const picked = selection.kind === 'picked' ? selection.ids.length : 0;
+  const some = everything || picked > 0;
+  const actions = (['move', 'gold', 'export'] as const).filter((a) => targets[a] !== null);
+
+  return (
+    <>
+      <p role="status" className={some ? 'font-medium text-slate-800' : 'sr-only'}>
+        {everything
+          ? `Everything ${filtered ? 'these filters find' : 'in the project'} is selected`
+          : `${tasksWord(picked)} selected`}
+      </p>
+      {some &&
+        actions.map((action) => (
+          <Button
+            key={action}
+            type="button"
+            variant="secondary"
+            className="py-1.5"
+            aria-haspopup="dialog"
+            onClick={() => setOpen(action)}
+          >
+            {TITLES[action]}
+          </Button>
+        ))}
+      {!everything && (
+        <button type="button" onClick={onEverything} className="text-indigo-700 hover:underline">
+          Select {total === '1 task' ? 'the task' : `all ${total}`}
+        </button>
+      )}
+      {some && (
+        <button type="button" onClick={onClear} className="text-indigo-700 hover:underline">
+          Clear selection
+        </button>
+      )}
+      {open && (
+        <BulkDialog
+          key={open}
+          action={open}
+          projectId={projectId}
+          selection={selection}
+          targets={targets}
+          onClose={() => setOpen(null)}
+          onDone={(message) => {
+            setOpen(null);
+            onDone(message);
+          }}
+        />
+      )}
+    </>
+  );
+}
