@@ -293,6 +293,16 @@ export async function settleReturn(
   input: SettleInput,
   now = new Date(),
 ): Promise<SettleResult> {
+  return retryOnLockConflict(() => settleOnce(project, returnId, person, input, now));
+}
+
+function settleOnce(
+  project: Project,
+  returnId: string,
+  person: Settler,
+  input: SettleInput,
+  now: Date,
+): Promise<SettleResult> {
   return prisma.$transaction(async (tx): Promise<SettleResult> => {
     const found = await tx.clientReturn.findFirst({
       where: { id: returnId, projectId: project.id, verdictId: { not: null } },

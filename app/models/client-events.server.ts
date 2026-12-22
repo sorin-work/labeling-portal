@@ -4,7 +4,7 @@ import type { BatchStanding, ClientDecision } from '~/domain/client-access';
 import { sameAnswer } from '~/domain/gold';
 import { prisma } from '~/lib/db.server';
 
-import { clientsToTell } from './client-access.server';
+import { clientsToTell, hasClients } from './client-access.server';
 import { managersOf, notify } from './notifications.server';
 
 /**
@@ -78,6 +78,9 @@ export async function resultChanged(
   after: Result & Pick<Task, 'id' | 'projectId' | 'batchId'>,
   now: Date,
 ): Promise<void> {
+  // the lock below is for projects where somebody can decide on the batch, or did
+  const decided = await tx.clientVerdict.count({ where: { batchId: after.batchId }, take: 1 });
+  if (decided === 0 && !(await hasClients(tx, after.projectId))) return;
   const [batch] = await tx.$queryRaw<
     Array<{ name: string; decision: ClientDecision | null; round: number }>
   >`
