@@ -14,3 +14,185 @@ body {
   outline: 2px solid var(--color-indigo-600);
   outline-offset: 2px;
 }
+
+/* ---------- the parts of a labeling interface ----------
+
+   Every interface has tools, a source and an answer, in that order (see
+   components/labeling/panes.tsx). They are under each other unless the
+   labeling page is split. None of the rules below may change the order
+   things are seen in (no `order`, no reversed rows): Tab follows the page. */
+
+.task-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--pane-gap, 1.25rem) * var(--task-density, 1));
+}
+
+.task-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--pane-gap, 1.25rem) * var(--task-density, 1));
+}
+
+.task-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: calc(var(--task-leading, 1.75) * var(--task-leading-scale, 1));
+}
+
+.task-response {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+/* The score table of a comparison needs three columns. Where the answer is
+   narrow (a phone, a split page at 1024 px) a dimension gets a line of its
+   own over its two groups of scores. */
+.task-answer {
+  container-type: inline-size;
+}
+@container (max-width: 32rem) {
+  .score-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 0.375rem;
+  }
+  .score-table :is(th, td) {
+    padding-inline-end: 0;
+  }
+  .score-table :is(th, td):first-child {
+    grid-column: 1 / -1;
+  }
+  .score-table [role='radiogroup'] {
+    flex-wrap: wrap;
+  }
+}
+
+/* ---------- the labeling page ----------
+
+   One tree for every layout; the attributes on `.work-view` arrange it. The
+   server writes them, so the first paint is already right. */
+
+.work-view {
+  --task-density: 1;
+  --task-text-scale: 1;
+  --work-column: minmax(0, 1fr);
+  display: grid;
+  grid-template-columns: var(--work-column);
+  gap: calc(1.5rem * var(--task-density));
+}
+
+.work-main,
+.work-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: calc(1rem * var(--task-density));
+}
+
+/* Spacing changes the room between things and the lines of the task's text.
+   Buttons keep their size, so a target never gets harder to hit. */
+.work-view[data-density='COMPACT'] {
+  --task-density: 0.6;
+  --task-leading-scale: 0.86;
+}
+.work-view[data-density='SPACIOUS'] {
+  --task-density: 1.5;
+  --task-leading-scale: 1.15;
+}
+.work-view .task-card {
+  padding: calc(1.25rem * var(--task-density));
+}
+.work-view .task-choices {
+  gap: max(0.375rem, calc(0.5rem * var(--task-density)));
+}
+
+/* Text size moves the steps of the type scale, in rem, so it adds to the
+   browser's own zoom and font size and does not replace them. */
+.work-view:is([data-text-size='LARGE'], [data-text-size='LARGEST']) {
+  --text-xs: calc(0.75rem * var(--task-text-scale));
+  --text-sm: calc(0.875rem * var(--task-text-scale));
+  --text-base: calc(1rem * var(--task-text-scale));
+  --text-lg: calc(1.125rem * var(--task-text-scale));
+  --text-xl: calc(1.25rem * var(--task-text-scale));
+  font-size: var(--text-base);
+}
+.work-view[data-text-size='LARGE'] {
+  --task-text-scale: 1.15;
+}
+.work-view[data-text-size='LARGEST'] {
+  --task-text-scale: 1.35;
+}
+
+/* the same line height as elsewhere, but it grows with the text */
+.work-view .instructions .leading-6 {
+  line-height: 1.714;
+}
+
+/* split and wide use more of the window than the other pages, header included */
+body:has(.work-view:is([data-layout='SPLIT'], [data-layout='WIDE'])) .page-width {
+  max-width: 100rem;
+}
+
+/* no line of the text gets too long to read back from */
+.work-view:is([data-layout='FOCUS'], [data-layout='WIDE']) .task-text {
+  padding-inline-end: max(var(--task-pad, 0px), 100% - 85ch);
+}
+.work-view:is([data-layout='FOCUS'], [data-layout='WIDE']) .task-picture {
+  max-height: 85vh;
+}
+.work-view[data-layout='WIDE'] .task-response {
+  max-height: 60vh;
+}
+.work-view[data-layout='FOCUS'] .work-extra {
+  display: none;
+}
+
+/* The instructions are beside the task where there is room: always in the
+   standard layout, while they are open in focus. Everywhere else they follow it. */
+@media (min-width: 64rem) {
+  .work-view:is([data-layout='STANDARD'], [data-layout='FOCUS'][data-instructions='open']) {
+    --work-column: minmax(0, 1fr) 20rem;
+  }
+  .work-view:is([data-layout='STANDARD'], [data-layout='FOCUS']) .instructions {
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+  .work-view[data-layout='STANDARD'] .instructions-button {
+    display: none;
+  }
+
+  .work-view[data-layout='SPLIT'] .task-panes {
+    grid-template-columns: var(--split, minmax(0, 3fr) minmax(0, 2fr));
+    align-items: start;
+  }
+  .work-view[data-layout='SPLIT'] .task-tools {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Two areas that scroll on their own need some height. In a low or zoomed
+   window the page scrolls instead, and under 64rem the areas are stacked. */
+@media (min-width: 64rem) and (min-height: 32rem) {
+  .work-view[data-layout='SPLIT'] :is(.task-source, .task-answer) {
+    /* the padding keeps focus rings from being cut off at the edge */
+    margin: -0.375rem;
+    padding: 0.375rem;
+    max-height: 64vh;
+    overflow-y: auto;
+  }
+  /* a long text is taller than its area: the ring goes around the area */
+  .work-view[data-layout='SPLIT'] .task-source > [role='group']:focus-visible {
+    outline: none;
+  }
+  .work-view[data-layout='SPLIT'] .task-source:has(> [role='group']:focus-visible) {
+    outline: 2px solid var(--color-indigo-600);
+    outline-offset: -1px;
+  }
+  .work-view[data-layout='SPLIT'] .task-response {
+    max-height: none;
+  }
+  .work-view[data-layout='SPLIT'] .task-picture {
+    max-height: calc(64vh - 2rem);
+  }
+}
