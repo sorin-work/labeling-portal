@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRoutesStub } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NO_CHOICE } from '~/domain/work-layout';
 import { CommentPanel } from '~/components/comment-panel';
 import type { PanelView, ThreadView } from '~/models/comments.server';
 import CommentThread from '~/routes/comment-thread';
@@ -115,7 +116,9 @@ function workPage(action: (args: { request: Request }) => unknown) {
     Component: Work,
     loaderData: {
       userTag: 'tag',
+      view: { project: { layout: 'STANDARD', locked: false }, choice: NO_CHOICE },
       instructionsChanged: false,
+      firstTask: false,
       takeBack: null,
       assignment: {
         id: 'a1',

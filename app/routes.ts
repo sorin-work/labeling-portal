@@ -21,6 +21,7 @@ export default [
   route('comment-threads', 'routes/comment-threads.ts'),
   route('work/:assignmentId/draft', 'routes/work-draft.ts'),
   route('my-work/:assignmentId/draft', 'routes/my-work-draft.ts'),
+  route('layout-choice', 'routes/layout-choice.ts'),
   layout('routes/app-layout.tsx', [
     index('routes/dashboard.tsx'),
     route('projects', 'routes/projects.tsx'),

@@ -98,6 +98,7 @@ describe('the key map', () => {
     ['the review page, fixing', editing(at('review', 'fixing'))],
     ['the audit view, writing findings', { ...at('qualityAudit', 'auditing'), readOnly: true }],
     ['the audit view, only looking', { ...at('qualityAudit', 'looking'), readOnly: true }],
+    ['the revise page', editing(at('revise', 'labeling'))],
     ['the open cheat sheet', editing(at('work', 'labeling', { dialog: true }))],
   ];
 
@@ -173,6 +174,7 @@ describe('the key map', () => {
       work: ['labeling', 'skipping'],
       review: ['viewing', 'approving', 'fixing'],
       qualityAudit: ['auditing', 'looking'],
+      revise: ['labeling', 'viewing'],
     };
     for (const page of Object.keys(PAGES) as Page[]) {
       const { labeling } = PAGES[page];
@@ -190,6 +192,7 @@ describe('the key map', () => {
       ...pageKeys('work'),
       ...pageKeys('review'),
       ...pageKeys('qualityAudit'),
+      ...pageKeys('revise'),
       ...Object.values(INTERFACE_KEYS).flat(),
     ];
     const destructive = all.filter((b) => b.destructive);

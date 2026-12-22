@@ -4,7 +4,7 @@ All pages are server-rendered React Router routes. Pages that change data post
 a form back to the same URL (the route's `action`). Scripts use the JSON API
 under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
-pages and their comment panel, described at the end, are the other routes that
+pages and their comment panel, described at the end, and `/layout-choice` are the other routes that
 answer JSON. The table
 lists who can open each page.
 
@@ -195,3 +195,14 @@ the words after an `@` that named nobody who can see it.
 | 404    | `not_found`                                    | no such thread, task or submission, or one the person may not see: the same body |
 | 409    | `too_late`, `removed`, `full`, `not_submitted` | see the message                                                                  |
 | 429    | `limited`, with `Retry-After`                  | more than 30 comments and edits in ten minutes                                   |
+
+## The view of the labeling page
+
+`POST /layout-choice` keeps how the signed-in person wants the labeling page
+to look for one labeling kind. It takes no person and no project: it is
+always their own choice. Fields: `kind` (as in the task schema), `layout`
+(`STANDARD`, `FOCUS`, `SPLIT`, `WIDE`, or empty to follow the project),
+`textSize` (`NORMAL`, `LARGE`, `LARGEST`) and `density` (`COMPACT`,
+`COMFORTABLE`, `SPACIOUS`). It answers `{"ok":true}`, or 400 with
+`{"ok":false,"error":"..."}` for a value it does not know, and has the same
+rule about the origin as the draft autosave.

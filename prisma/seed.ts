@@ -7,6 +7,7 @@
 import { PrismaClient, type Prisma, type Role, type TaskKind } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+import { seedLayouts } from './seed-layouts';
 import {
   seedBoxActivity,
   seedNerActivity,
@@ -278,6 +279,7 @@ async function main() {
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
+  await seedLayouts(prisma, org.id);
 
   console.log(
     `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 1} projects (password: ${DEMO_PASSWORD})`,

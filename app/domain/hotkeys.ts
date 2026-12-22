@@ -16,7 +16,7 @@ import { KIND_LABELS, type SchemaKind, type TaskSchema } from './task-schema';
  * is part of typing the character. '*' stands for any other key.
  */
 
-export type Page = 'work' | 'review' | 'qualityAudit';
+export type Page = 'work' | 'review' | 'revise' | 'qualityAudit';
 
 export type KeyBinding = {
   action: string;
@@ -92,6 +92,13 @@ export function decisionsOpen(shownAt: number, now: number): boolean {
   return now - shownAt >= DECISION_PAUSE_MS;
 }
 
+/** "e" on the pages where someone labels; on the review page it starts a fix. */
+const INSTRUCTIONS_KEY: KeyBinding = {
+  action: 'instructions',
+  keys: ['e'],
+  label: 'Go to the instructions, and back; in the focus layout: open and close them',
+};
+
 /**
  * Keys of a page. `labeling` names the mode in which the keys of the labeling
  * interface are on: while the skip form is open, or while a reviewer only
@@ -139,6 +146,7 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
         label: 'In a comment: post it',
         passive: true,
       },
+      INSTRUCTIONS_KEY,
     ],
   },
   review: {
@@ -209,6 +217,18 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
         when: 'auditing',
         typing: true,
         commits: true,
+      },
+    ],
+  },
+  revise: {
+    labeling: 'labeling',
+    keys: [
+      INSTRUCTIONS_KEY,
+      {
+        action: 'postComment',
+        keys: ['Mod+Enter'],
+        label: 'In a comment: post it',
+        passive: true,
       },
     ],
   },

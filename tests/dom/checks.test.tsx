@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { data } from 'react-router';
 import { describe, expect, it } from 'vitest';
 
+import { NO_CHOICE } from '~/domain/work-layout';
 import { CheckEditor } from '~/components/check-editor';
 import type { Check } from '~/domain/checks';
 import Work from '~/routes/work';
@@ -30,7 +31,9 @@ function renderWork(list: Check[], answerTo: (post: Post) => unknown) {
     Component: Work,
     loaderData: {
       userTag: 'tag-u1',
+      view: { project: { layout: 'STANDARD', locked: false }, choice: NO_CHOICE },
       instructionsChanged: false,
+      firstTask: false,
       takeBack: null,
       assignment: {
         id: 'a1',

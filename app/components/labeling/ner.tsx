@@ -33,6 +33,7 @@ import type { NerSchema } from '~/domain/task-schema';
 import { cx } from '../ui';
 
 import type { LabelingProps } from './index';
+import { TaskAnswer, TaskPanes, TaskSource, TaskTools } from './panes';
 import { focusTarget, useInterfaceHotkeys } from './use-hotkeys';
 import { useRemembered } from './use-remembered';
 
@@ -140,10 +141,25 @@ export function NerSpans({
     return () => document.removeEventListener('focusin', onFocus);
   }, []);
 
+  // A long text scrolls, in the page or in its own area: the word the cursor
+  // went to comes into view. Only after a key, never after a click.
+  const follow = useRef(false);
+  useEffect(() => {
+    if (!follow.current || !cursor) return;
+    follow.current = false;
+    const at = words[cursor.focus]?.start;
+    const parts = container.current?.querySelectorAll<HTMLElement>('[data-start]') ?? [];
+    const part = [...parts]
+      .filter((el) => at !== undefined && Number(el.dataset.start) <= at)
+      .pop();
+    part?.scrollIntoView?.({ block: 'nearest' });
+  }, [cursor, words]);
+
   const step = (by: number, extend: boolean) => {
     if (!textHasFocus() || words.length === 0) return false;
     const next = moveCursor(words, cursor ?? { anchor: 0, focus: 0 }, cursor ? by : 0, extend);
     setCursor(next);
+    follow.current = true;
     const range = cursorRange(words, next);
     if (range) setSaid(spanText(text, range));
     return true;
@@ -203,12 +219,12 @@ export function NerSpans({
   const keyHint = `With the keyboard: Tab to the text, ${interfaceShortcut(schema, ['cursor'])} go from word to word, ${interfaceShortcut(schema, ['extend'])} select more, ${interfaceShortcut(schema, ['mark'])} marks the selection as the entity type.`;
 
   return (
-    <div className="space-y-4" {...inUse}>
+    <TaskPanes className="[--pane-gap:1rem] [--split:minmax(0,2fr)_minmax(0,1fr)]" {...inUse}>
       <p role="status" className="sr-only">
         {said}
       </p>
       {!readOnly && (
-        <div className="flex flex-wrap items-center gap-2">
+        <TaskTools className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
             Entity type
           </span>
@@ -231,136 +247,142 @@ export function NerSpans({
               {entity.name}
             </button>
           ))}
-        </div>
+        </TaskTools>
       )}
-      <div
-        ref={container}
-        onMouseUp={onMouseUp}
-        role={readOnly ? undefined : 'group'}
-        aria-label={readOnly ? undefined : 'Text to label'}
-        aria-describedby={readOnly ? undefined : hintId}
-        tabIndex={readOnly ? undefined : 0}
-        onFocus={(event) => {
-          if (event.target !== event.currentTarget) return;
-          setTextFocused(true);
-          // the cursor starts on the first word, or where it was
-          if (!cursor && words.length > 0) {
-            const at = wordAt(words, picked?.start ?? 0);
-            setCursor({ anchor: at, focus: at });
-            setSaid(spanText(text, words[at]));
-          }
-        }}
-        onBlur={() => setTextFocused(false)}
-        className="whitespace-pre-wrap rounded-md bg-slate-50 p-4 text-base leading-8"
-      >
-        {splitAtRange(segmentText(text, spans), textFocused ? selection : null).map((segment) =>
-          segment.span ? (
-            <mark
-              key={segment.start}
-              data-start={segment.start}
-              onClick={() => !readOnly && setPicked(same(segment, picked) ? null : segment)}
-              title={readOnly ? segment.span.label : `${segment.span.label} (click to select)`}
-              className={cx(
-                'rounded px-0.5 text-slate-900',
-                !readOnly && 'cursor-pointer',
-                same(segment, picked) && 'ring-2 ring-slate-800',
-                segment.inRange && 'outline-2 outline-offset-1 outline-indigo-600',
-              )}
-              style={{ backgroundColor: `${colorFor(schema, segment.span.label)}${ENTITY_TINT}` }}
-            >
-              {segment.text}
-              <sup className="ml-0.5 select-none text-[10px] font-semibold uppercase text-slate-600">
-                {segment.span.label}
-              </sup>
-            </mark>
-          ) : (
-            <span
-              key={segment.start}
-              data-start={segment.start}
-              className={cx(
-                segment.inRange && 'rounded-sm bg-indigo-100 outline-2 outline-indigo-600',
-              )}
-            >
-              {segment.text}
-            </span>
-          ),
-        )}
-      </div>
-      {!readOnly && (
-        <p id={hintId} className="text-xs text-slate-500">
-          {keyHint}
-        </p>
-      )}
-      {!readOnly && (
-        <div className="flex items-center gap-2 text-sm">
-          <button
-            type="button"
-            className="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50"
-            disabled={!canUndo(history)}
-            title={`Shortcut: ${undoKey}`}
-            onClick={() => stepTo(undo(history), 'Undone')}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            className="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50"
-            disabled={!canRedo(history)}
-            title={`Shortcut: ${interfaceShortcut(schema, ['redo'])}`}
-            onClick={() => stepTo(redo(history), 'Redone')}
-          >
-            Redo
-          </button>
-        </div>
-      )}
-      {spans.length === 0 ? (
-        <p className="text-sm text-slate-500">
-          {readOnly
-            ? 'No entities were marked.'
-            : 'Select text with the mouse to mark it, or with the keyboard (see below). Submit with no spans if nothing applies.'}
-        </p>
-      ) : (
-        <>
-          {!readOnly && (
-            <p className="text-sm text-slate-500">
-              {selected
-                ? 'Span selected: press the key of a type to change it, or Delete to remove it.'
-                : 'Click a span to select it.'}
-            </p>
-          )}
-          <ul className="flex flex-wrap gap-2 text-sm">
-            {spans.map((span) => (
-              <li
-                key={`${span.start}-${span.end}`}
+      <TaskSource label="Text">
+        <div
+          ref={container}
+          onMouseUp={onMouseUp}
+          role={readOnly ? undefined : 'group'}
+          aria-label={readOnly ? undefined : 'Text to label'}
+          aria-describedby={readOnly ? undefined : hintId}
+          tabIndex={readOnly ? undefined : 0}
+          onFocus={(event) => {
+            if (event.target !== event.currentTarget) return;
+            setTextFocused(true);
+            // the cursor starts on the first word, or where it was
+            if (!cursor && words.length > 0) {
+              const at = wordAt(words, picked?.start ?? 0);
+              setCursor({ anchor: at, focus: at });
+              setSaid(spanText(text, words[at]));
+            }
+          }}
+          onBlur={() => setTextFocused(false)}
+          className="task-text rounded-md bg-slate-50 p-4 text-base [--task-leading:2] [--task-pad:1rem]"
+        >
+          {splitAtRange(segmentText(text, spans), textFocused ? selection : null).map((segment) =>
+            segment.span ? (
+              <mark
+                key={segment.start}
+                data-start={segment.start}
+                onClick={() => !readOnly && setPicked(same(segment, picked) ? null : segment)}
+                title={readOnly ? segment.span.label : `${segment.span.label} (click to select)`}
                 className={cx(
-                  'flex items-center gap-2 rounded-md bg-white px-2 py-1 ring-1',
-                  same(span, picked) ? 'ring-2 ring-slate-800' : 'ring-slate-200',
+                  'rounded px-0.5 text-slate-900',
+                  !readOnly && 'cursor-pointer',
+                  same(segment, picked) && 'ring-2 ring-slate-800',
+                  segment.inRange && 'outline-2 outline-offset-1 outline-indigo-600',
+                )}
+                style={{ backgroundColor: `${colorFor(schema, segment.span.label)}${ENTITY_TINT}` }}
+              >
+                {segment.text}
+                <sup className="ml-0.5 select-none text-[0.625em] font-semibold uppercase text-slate-600">
+                  {segment.span.label}
+                </sup>
+              </mark>
+            ) : (
+              <span
+                key={segment.start}
+                data-start={segment.start}
+                className={cx(
+                  segment.inRange && 'rounded-sm bg-indigo-100 outline-2 outline-indigo-600',
                 )}
               >
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  aria-pressed={readOnly ? undefined : same(span, picked)}
-                  onClick={() => setPicked(same(span, picked) ? null : span)}
-                >
-                  <span className="font-medium">{span.label}</span>{' '}
-                  <span className="text-slate-600">“{spanText(text, span)}”</span>
-                </button>
-                {!readOnly && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${span.label} “${spanText(text, span)}”`}
-                    onClick={() => remove(span)}
-                    className="text-slate-500 hover:text-rose-700"
+                {segment.text}
+              </span>
+            ),
+          )}
+        </div>
+      </TaskSource>
+      <TaskAnswer>
+        <div className="task-stack">
+          {!readOnly && (
+            <p id={hintId} className="text-xs text-slate-500">
+              {keyHint}
+            </p>
+          )}
+          {!readOnly && (
+            <div className="flex items-center gap-2 text-sm">
+              <button
+                type="button"
+                className="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                disabled={!canUndo(history)}
+                title={`Shortcut: ${undoKey}`}
+                onClick={() => stepTo(undo(history), 'Undone')}
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                className="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                disabled={!canRedo(history)}
+                title={`Shortcut: ${interfaceShortcut(schema, ['redo'])}`}
+                onClick={() => stepTo(redo(history), 'Redone')}
+              >
+                Redo
+              </button>
+            </div>
+          )}
+          {spans.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              {readOnly
+                ? 'No entities were marked.'
+                : 'Select text with the mouse to mark it, or with the keyboard (see above). Submit with no spans if nothing applies.'}
+            </p>
+          ) : (
+            <>
+              {!readOnly && (
+                <p className="text-sm text-slate-500">
+                  {selected
+                    ? 'Span selected: press the key of a type to change it, or Delete to remove it.'
+                    : 'Click a span to select it.'}
+                </p>
+              )}
+              <ul className="flex flex-wrap gap-2 text-sm">
+                {spans.map((span) => (
+                  <li
+                    key={`${span.start}-${span.end}`}
+                    className={cx(
+                      'flex items-center gap-2 rounded-md bg-white px-2 py-1 ring-1',
+                      same(span, picked) ? 'ring-2 ring-slate-800' : 'ring-slate-200',
+                    )}
                   >
-                    ×
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </div>
+                    <button
+                      type="button"
+                      disabled={readOnly}
+                      aria-pressed={readOnly ? undefined : same(span, picked)}
+                      onClick={() => setPicked(same(span, picked) ? null : span)}
+                    >
+                      <span className="font-medium">{span.label}</span>{' '}
+                      <span className="text-slate-600">“{spanText(text, span)}”</span>
+                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${span.label} “${spanText(text, span)}”`}
+                        onClick={() => remove(span)}
+                        className="min-h-6 min-w-6 text-slate-500 hover:text-rose-700"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      </TaskAnswer>
+    </TaskPanes>
   );
 }

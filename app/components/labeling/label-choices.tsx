@@ -62,7 +62,7 @@ export function LabelChoices({
       </legend>
       {/* Real radio buttons and checkboxes: one tab stop for a radio group,
           the arrow keys choose, Space ticks a checkbox. */}
-      <div className="flex flex-wrap gap-2">
+      <div className="task-choices flex flex-wrap gap-2">
         {schema.labels.map((label, index) => {
           const active = selected.includes(label);
           return (

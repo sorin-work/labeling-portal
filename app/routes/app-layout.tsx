@@ -64,7 +64,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         Skip to content
       </a>
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-6">
+        <div className="page-width mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-6">
           <details className="relative sm:hidden">
             <summary className="cursor-pointer list-none rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
               <span className="sr-only">Menu</span>
@@ -135,7 +135,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         id="main"
         ref={mainRef}
         tabIndex={-1}
-        className="mx-auto max-w-6xl px-4 py-8 focus:outline-none"
+        className="page-width mx-auto max-w-6xl px-4 py-8 focus:outline-none"
       >
         <Outlet />
       </main>

@@ -70,6 +70,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       qualificationPassPercent: project.qualificationPassPercent,
       payMode: project.payMode,
       rate: centsToDecimal(project.rateCents),
+      workLayout: project.workLayout,
+      workLayoutLocked: project.workLayoutLocked,
     },
     limits: {
       dueDate: project.dueDate ? toDay(project.dueDate) : '',

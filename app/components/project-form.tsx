@@ -19,10 +19,12 @@ import {
   SCHEMA_TEMPLATES,
   type SchemaKind,
 } from '~/domain/task-schema';
+import type { WorkLayout } from '~/domain/work-layout';
 
 import { MarkdownBody } from './markdown';
 
 import { Alert, Button, cx, Field, Input } from './ui';
+import { WorkLayoutFields } from './work-layout-fields';
 
 export type ProjectFormDefaults = {
   name: string;
@@ -45,6 +47,8 @@ export type ProjectFormDefaults = {
   qualificationPassPercent: number;
   payMode: 'PER_TASK' | 'HOURLY';
   rate: string;
+  workLayout: WorkLayout;
+  workLayoutLocked: boolean;
 };
 
 export const EMPTY_PROJECT: ProjectFormDefaults = {
@@ -67,6 +71,8 @@ export const EMPTY_PROJECT: ProjectFormDefaults = {
   qualificationPassPercent: 80,
   payMode: 'PER_TASK',
   rate: '0.00',
+  workLayout: 'STANDARD',
+  workLayoutLocked: false,
 };
 
 const textareaClass =
@@ -418,6 +424,12 @@ export function ProjectForm({
           <Input id="rate" name="rate" inputMode="decimal" defaultValue={defaults.rate} />
         </Field>
       </fieldset>
+
+      <WorkLayoutFields
+        layout={defaults.workLayout}
+        locked={defaults.workLayoutLocked}
+        error={errors?.workLayout}
+      />
 
       <div className="flex justify-end">
         <Button type="submit">{submitLabel}</Button>

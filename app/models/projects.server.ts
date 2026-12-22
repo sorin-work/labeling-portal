@@ -122,6 +122,8 @@ function projectData(orgId: string, input: ProjectInput) {
     qualificationPassPercent: input.qualificationPassPercent,
     payMode: input.payMode,
     rateCents: input.rateCents,
+    workLayout: input.workLayout,
+    workLayoutLocked: input.workLayoutLocked,
     kind: KIND_TO_ENUM[input.schema.kind],
     schema: input.schema as Prisma.InputJsonValue,
   } satisfies Prisma.ProjectUncheckedCreateInput;
@@ -376,6 +378,8 @@ export async function updateProject(
         qualificationPassPercent: input.qualificationPassPercent,
         payMode: input.payMode,
         rateCents: input.rateCents,
+        workLayout: input.workLayout,
+        workLayoutLocked: input.workLayoutLocked,
         kind: KIND_TO_ENUM[input.schema.kind],
         schema: input.schema as Prisma.InputJsonValue,
       },
@@ -497,6 +501,8 @@ export async function duplicateProject(project: Project, actorId: string) {
         qualificationPassPercent: project.qualificationPassPercent,
         payMode: project.payMode,
         rateCents: project.rateCents,
+        workLayout: project.workLayout,
+        workLayoutLocked: project.workLayoutLocked,
         members: { create: members },
       },
     });

@@ -125,6 +125,26 @@ enum LlmCheckState {
   DROPPED
 }
 
+/// How the labeling page is laid out (see domain/work-layout.ts).
+enum WorkLayout {
+  STANDARD
+  FOCUS
+  SPLIT
+  WIDE
+}
+
+enum TextSize {
+  NORMAL
+  LARGE
+  LARGEST
+}
+
+enum Density {
+  COMPACT
+  COMFORTABLE
+  SPACIOUS
+}
+
 enum Role {
   ADMIN
   PROJECT_MANAGER
@@ -186,6 +206,23 @@ model User {
   threadsResolved       CommentThread[]        @relation("ThreadResolvedBy")
   comments              Comment[]              @relation("CommentAuthor")
   commentsRemoved       Comment[]              @relation("CommentRemovedBy")
+  layoutChoices         LayoutChoice[]
+}
+
+/// How one person wants the labeling page to look, per labeling kind. No row:
+/// nothing chosen, so the project's layout and the normal size and spacing.
+model LayoutChoice {
+  id        String      @id @default(cuid())
+  userId    String
+  kind      TaskKind
+  /// empty follows the project
+  layout    WorkLayout?
+  textSize  TextSize    @default(NORMAL)
+  density   Density     @default(COMFORTABLE)
+  updatedAt DateTime    @updatedAt
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind])
 }
 
 model Membership {
@@ -264,6 +301,10 @@ model Project {
   /// budget; emptied once the forecast is back inside it (models/forecast.server.ts)
   dueNoticeAt              DateTime?
   budgetNoticeAt           DateTime?
+  /// the layout of the labeling page, unless the annotator chose another
+  workLayout               WorkLayout             @default(STANDARD)
+  /// the project's layout holds for everyone; own choices do not count here
+  workLayoutLocked         Boolean                @default(false)
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
   org                      Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
