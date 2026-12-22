@@ -38,6 +38,8 @@ const boxes = (...list: Array<[number, number, number, number, string]>): Answer
 const WORK: Record<TaskKind, Piece[]> = {
   // the form project has work of its own (seed-form.ts)
   FORM: [],
+  // and so has the conversation project (seed-conversation.ts)
+  CONVERSATION: [],
   TEXT_CLASSIFICATION: [
     {
       task: 'rev-023',

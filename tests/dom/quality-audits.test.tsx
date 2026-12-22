@@ -34,6 +34,11 @@ const answers = {
     imageHeight: 480,
   },
   form: { values: { fits: false, wrong: ['colour'], items: 2, clear: 4 } },
+  conversation: {
+    turns: [{ turn: 3, ratings: { helpful: 5, correct: 4 }, tags: ['made up'] }],
+    wrongTurn: 3,
+    overall: { overall: 4 },
+  },
 } as const;
 
 function itemData(kind: Kind, id = 'i2', more: Partial<ItemData> = {}): ItemData {

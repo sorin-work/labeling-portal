@@ -43,6 +43,7 @@ const SCHEMAS: TaskSchema[] = [
   { ...SCHEMA_TEMPLATES.pairwise, allowTie: true },
   { ...SCHEMA_TEMPLATES.bbox, labels: names(30) },
   { ...SCHEMA_TEMPLATES.image_classification, labels: names(30) },
+  { ...SCHEMA_TEMPLATES.conversation, scale: 10, tags: names(12) },
   {
     kind: 'form',
     components: [

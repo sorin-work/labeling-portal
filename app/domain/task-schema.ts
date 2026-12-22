@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { conversationSchema, type ConversationSchema } from './conversation-schema';
 import { formFields } from './form-answer';
 import { formSchema, type FormSchema } from './form-schema';
 
@@ -113,6 +114,7 @@ export const taskSchema = z.discriminatedUnion('kind', [
   pairwiseSchema,
   bboxSchema,
   formSchema,
+  conversationSchema,
 ]);
 
 export type TaskSchema = z.infer<typeof taskSchema>;
@@ -123,7 +125,7 @@ export type ClassificationSchema = TextClassificationSchema | ImageClassificatio
 export type NerSchema = z.infer<typeof nerSchema>;
 export type PairwiseSchema = z.infer<typeof pairwiseSchema>;
 export type BboxSchema = z.infer<typeof bboxSchema>;
-export type { FormSchema };
+export type { ConversationSchema, FormSchema };
 export type SchemaKind = TaskSchema['kind'];
 
 export const KIND_TO_ENUM = {
@@ -133,6 +135,7 @@ export const KIND_TO_ENUM = {
   pairwise: 'PAIRWISE',
   bbox: 'BBOX',
   form: 'FORM',
+  conversation: 'CONVERSATION',
 } as const satisfies Record<SchemaKind, string>;
 
 export const KIND_LABELS: Record<SchemaKind, string> = {
@@ -142,6 +145,7 @@ export const KIND_LABELS: Record<SchemaKind, string> = {
   pairwise: 'Pairwise comparison',
   bbox: 'Bounding boxes',
   form: 'Custom form',
+  conversation: 'Conversation rating',
 };
 
 export type ParseResult = { ok: true; schema: TaskSchema } | { ok: false; errors: string[] };
@@ -179,12 +183,15 @@ export function requiredFields(schema: TaskSchema): string[] {
       return [schema.imageField];
     case 'form':
       return [...new Set(formFields(schema).map((c) => c.field))];
+    case 'conversation':
+      return [schema.turnsField];
   }
 }
 
 /**
  * The field that stands for a task in lists and searches: its text, prompt or
- * image. For a form the first field it shows that is not a picture, else the
+ * image. A conversation is a list and not a text, so who shows or searches it
+ * takes it apart (`taskPreview`, `searchedText` in `task-query.server.ts`). For a form the first field it shows that is not a picture, else the
  * first field; empty when the form shows no field of the row at all.
  */
 export function mainField(schema: TaskSchema): string {
@@ -201,6 +208,8 @@ export function mainField(schema: TaskSchema): string {
       const fields = formFields(schema);
       return (fields.find((c) => c.format !== 'image') ?? fields[0])?.field ?? '';
     }
+    case 'conversation':
+      return schema.turnsField;
   }
 }
 
@@ -211,10 +220,21 @@ export function isImageKind(schema: TaskSchema): schema is ImageClassificationSc
 
 /** The row fields that hold an image address: one for the image kinds, any number in a form. */
 export function imageFields(schema: TaskSchema): string[] {
-  if (isImageKind(schema)) return [schema.imageField];
-  if (schema.kind !== 'form') return [];
-  const images = formFields(schema).filter((c) => c.format === 'image');
-  return [...new Set(images.map((c) => c.field))];
+  switch (schema.kind) {
+    case 'image_classification':
+    case 'bbox':
+      return [schema.imageField];
+    case 'form': {
+      const images = formFields(schema).filter((c) => c.format === 'image');
+      return [...new Set(images.map((c) => c.field))];
+    }
+    // a picture in the Markdown of a turn is shown as a link
+    case 'conversation':
+    case 'text_classification':
+    case 'ner':
+    case 'pairwise':
+      return [];
+  }
 }
 
 export const SCHEMA_TEMPLATES: {
@@ -224,6 +244,7 @@ export const SCHEMA_TEMPLATES: {
   pairwise: PairwiseSchema;
   bbox: BboxSchema;
   form: FormSchema;
+  conversation: ConversationSchema;
 } = {
   text_classification: {
     kind: 'text_classification',
@@ -307,6 +328,21 @@ export const SCHEMA_TEMPLATES: {
         required: false,
         minLength: 0,
       },
+    ],
+  },
+  conversation: {
+    kind: 'conversation',
+    turnsField: 'conversation',
+    scale: 5,
+    dimensions: [
+      { key: 'helpfulness', label: 'Helpfulness', description: 'Does it move the user forward?' },
+      { key: 'accuracy', label: 'Accuracy', description: 'Are the facts and reasoning right?' },
+    ],
+    tags: ['made up', 'ignored the user', 'repeats itself', 'unsafe'],
+    markWrongTurn: true,
+    rewrite: true,
+    overall: [
+      { key: 'overall', label: 'Overall', description: 'Did the user get what they needed?' },
     ],
   },
 };

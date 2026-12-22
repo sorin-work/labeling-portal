@@ -2,6 +2,7 @@ import type {
   Answer,
   BboxAnswer,
   ClassificationAnswer,
+  ConversationAnswer,
   FormAnswer,
   ImageSize,
   NerAnswer,
@@ -10,6 +11,7 @@ import type {
 import type { TaskSchema } from '~/domain/task-schema';
 
 import { BoundingBoxes } from './bounding-boxes';
+import { ConversationRating } from './conversation';
 import { CustomForm } from './form';
 import { ImageClassification } from './image-classification';
 import { NerSpans } from './ner';
@@ -48,6 +50,15 @@ export function LabelingInterface(props: LabelingProps) {
           {...props}
           schema={schema}
           value={value as ClassificationAnswer | null}
+          onChange={onChange}
+        />
+      );
+    case 'conversation':
+      return (
+        <ConversationRating
+          {...props}
+          schema={schema}
+          value={value as ConversationAnswer | null}
           onChange={onChange}
         />
       );

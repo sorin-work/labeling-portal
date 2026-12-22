@@ -42,7 +42,14 @@ describe('which layout wins', () => {
       expect(shownLayout('SPLIT', kind)).toBe(canSplit(kind) ? 'SPLIT' : 'STANDARD');
       for (const layout of WORK_LAYOUTS) expect(describeLayout(layout, kind)).toMatch(/\.$/);
     }
-    for (const kind of ['text_classification', 'image_classification', 'ner', 'pairwise', 'bbox']) {
+    for (const kind of [
+      'text_classification',
+      'image_classification',
+      'ner',
+      'pairwise',
+      'bbox',
+      'conversation',
+    ]) {
       expect(canSplit(kind), kind).toBe(true);
     }
     expect(shownLayout('SPLIT', 'something_new')).toBe('STANDARD');

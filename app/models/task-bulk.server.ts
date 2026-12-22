@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { Prisma, type Project } from '@prisma/client';
 
-import { parseGold } from '~/domain/gold';
+import { goldFromConsensus } from '~/domain/gold';
 import { numberRanges, type TaskSelection } from '~/domain/task-filters';
 import { prisma, retryOnLockConflict, utc } from '~/lib/db.server';
 
@@ -324,7 +324,9 @@ export async function planGold(
     );
   }
   const schema = projectSchema(project);
-  const ids = candidates.filter((t) => parseGold(schema, t.data, t.consensus).ok).map((t) => t.id);
+  const ids = candidates
+    .filter((t) => goldFromConsensus(schema, t.data, t.consensus)?.ok)
+    .map((t) => t.id);
   return {
     ok: true,
     plan: {

@@ -21,6 +21,7 @@ const MARKED: readonly SchemaKind[] = [
   'bbox',
   'text_classification',
   'image_classification',
+  'conversation',
 ];
 
 export const ERROR_CATEGORIES: readonly ErrorCategory[] = [
@@ -28,7 +29,7 @@ export const ERROR_CATEGORIES: readonly ErrorCategory[] = [
   { key: 'missed', label: 'Something was missed', kinds: MARKED },
   { key: 'extra', label: 'Something extra', kinds: MARKED },
   { key: 'boundary', label: 'Wrong edges or position', kinds: ['ner', 'bbox'] },
-  { key: 'scores', label: 'Scores do not fit', kinds: ['pairwise'] },
+  { key: 'scores', label: 'Scores do not fit', kinds: ['pairwise', 'conversation'] },
   { key: 'rationale', label: 'Weak or wrong rationale', kinds: ['pairwise'] },
   { key: 'instructions', label: 'Instructions not followed' },
   { key: 'other', label: 'Something else', needsNote: true },

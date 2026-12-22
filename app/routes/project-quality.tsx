@@ -98,20 +98,16 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
             label="Fleiss' kappa"
             value={agreement.fleiss === null ? '–' : agreement.fleiss.toFixed(2)}
             hint={
-              agreement.form?.mainQuestion
-                ? `${describeKappa(agreement.fleiss)}, on “${agreement.form.mainQuestion}”`
+              agreement.words.about
+                ? `${describeKappa(agreement.fleiss)}, on ${agreement.words.about}`
                 : describeKappa(agreement.fleiss)
             }
           />
         ) : (
           <Stat
-            label={agreement.form ? 'Mean task agreement' : 'Mean task agreement (F1)'}
+            label={agreement.words.mean}
             value={pct(agreement.meanTaskAgreement)}
-            hint={
-              agreement.form
-                ? 'Across completed tasks. A form with a main question gets kappa too'
-                : 'Across completed tasks'
-            }
+            hint={agreement.words.meanHint}
           />
         )}
         <Stat

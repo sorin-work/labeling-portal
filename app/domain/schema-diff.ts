@@ -5,6 +5,7 @@ import {
   KIND_LABELS,
   parseTaskSchema,
   type BboxSchema,
+  type ConversationSchema,
   type FormSchema,
   type NerSchema,
   type PairwiseSchema,
@@ -59,6 +60,10 @@ export type SchemaUsage = {
   /**
    * Choice, rating or yes/no of a form input (`optionKey`) -> stored answers
    * that gave it. Free text and numbers are not listed.
+   *
+   * For a conversation the two hold its parts under names no form input can
+   * have: in `inputs` a rating (`turn:<key>`, `overall:<key>`), `wrongTurn`
+   * and `rewrite`, in `options` every rating that was given (`rating:<n>`).
    */
   options: ReadonlyMap<string, AnswerCounts>;
 };
@@ -739,6 +744,151 @@ function formChanges(before: FormSchema, after: FormSchema, usage: SchemaUsage):
   return changes;
 }
 
+/** Stored answers in which something is above the new top of a scale. */
+function above(input: string, from: number, to: number, usage: SchemaUsage): AnswerCounts {
+  const counts: AnswerCounts = {};
+  for (let value = from + 1; value <= to; value++) {
+    const where = usage.options.get(optionKey(input, value)) ?? {};
+    for (const source of ANSWER_SOURCES) {
+      // an answer with a 6 and a 7 is one answer, but which ones hold both is not known
+      if (where[source]) counts[source] = Math.max(counts[source] ?? 0, where[source]);
+    }
+  }
+  return counts;
+}
+
+/**
+ * Conversations. A rating that is added is missing from every answer that is
+ * already stored, and so is the turn where it went wrong; tags and rewrites
+ * can be left out of an answer, so those can come at any time.
+ */
+function conversationChanges(
+  before: ConversationSchema,
+  after: ConversationSchema,
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const changes = fieldChange('turnsField', before.turnsField, after.turnsField, usage);
+  const warning = (field: string, summary: string, reason: string, affected: number) =>
+    ({ field, impact: 'warning', summary, reason, affected }) as const;
+  /** a part every full answer has to have */
+  const newPart = (field: string, part: string, what: string, summary: string) => {
+    const have = usage.inputs.get(part) ?? {};
+    const without: AnswerCounts = {};
+    for (const source of FULL_SOURCES) {
+      const n = (usage.answers[source] ?? 0) - (have[source] ?? 0);
+      if (n > 0) without[source] = n;
+    }
+    const missing = total(without);
+    return missing === 0
+      ? safe(field, summary)
+      : breaking(
+          field,
+          summary,
+          `${what} cannot be added while ${answers(missing)} ${missing === 1 ? 'has' : 'have'} nothing for it (${places(without)})`,
+          missing,
+        );
+  };
+  /** a part that is gone: what was said stays in the answers, and nothing reads it */
+  const oldPart = (field: string, part: string, what: string, summary: string) => {
+    const kept = total(usage.inputs.get(part) ?? {});
+    return kept === 0
+      ? safe(field, summary)
+      : warning(
+          field,
+          summary,
+          `removing ${what} leaves it on ${answers(kept)}; the CSV export and new consensus answers leave it out`,
+          kept,
+        );
+  };
+
+  for (const [field, part, of] of [
+    ['dimensions', 'turn', 'rating of a turn'],
+    ['overall', 'overall', 'rating of the whole'],
+  ] as const) {
+    const [was, now] = [before[field], after[field]];
+    for (const { key } of was.filter((d) => !now.some((n) => n.key === d.key))) {
+      const what = `the ${of} “${key}”`;
+      changes.push(oldPart(field, `${part}:${key}`, what, `removed ${what}`));
+    }
+    for (const dimension of now) {
+      const old = was.find((d) => d.key === dimension.key);
+      const what = `the ${of} “${dimension.key}”`;
+      if (!old) changes.push(newPart(field, `${part}:${dimension.key}`, what, `added ${what}`));
+      else if (old.label !== dimension.label || old.description !== dimension.description) {
+        changes.push(safe(field, `reworded ${what}`));
+      }
+    }
+    const keys = (list: typeof was) => list.map((d) => d.key);
+    if (reordered(keys(was), keys(now))) {
+      changes.push(
+        safe(
+          field,
+          field === 'overall'
+            ? 'reordered the ratings of the whole'
+            : 'reordered the ratings of a turn',
+        ),
+      );
+    }
+  }
+
+  if (before.scale !== after.scale) {
+    const summary = `changed the highest rating from ${before.scale} to ${after.scale}`;
+    const over = above('rating', after.scale, before.scale, usage);
+    const n = total(over);
+    const rated = [...usage.inputs].filter(([name]) => /^(turn|overall):/.test(name));
+    const most = Math.max(0, ...rated.map(([, counts]) => total(counts)));
+    if (n > 0) {
+      changes.push(
+        breaking(
+          'scale',
+          summary,
+          `the highest rating cannot go down to ${after.scale} while ${n === 1 ? 'at least 1 stored answer has' : `at least ${n} stored answers have`} a higher one (${places(over)})${keptHistory(over)}`,
+          n,
+        ),
+      );
+    } else if (most > 0) {
+      changes.push(
+        warning(
+          'scale',
+          summary,
+          `${answers(most)} ${most === 1 ? 'was' : 'were'} given with ${before.scale} as the highest rating, and ${most === 1 ? 'stays as it is' : 'stay as they are'}`,
+          most,
+        ),
+      );
+    } else changes.push(safe('scale', summary));
+  }
+
+  changes.push(
+    ...nameChanges({ field: 'tags', one: 'tag', many: 'tags' }, before.tags, after.tags, usage),
+  );
+
+  if (!before.markWrongTurn && after.markWrongTurn) {
+    changes.push(
+      newPart(
+        'markWrongTurn',
+        'wrongTurn',
+        'the question where it went wrong',
+        'turned on “markWrongTurn”',
+      ),
+    );
+  }
+  if (before.markWrongTurn && !after.markWrongTurn) {
+    changes.push(
+      oldPart(
+        'markWrongTurn',
+        'wrongTurn',
+        'the question where it went wrong',
+        'turned off “markWrongTurn”',
+      ),
+    );
+  }
+  if (!before.rewrite && after.rewrite) changes.push(safe('rewrite', 'turned on “rewrite”'));
+  if (before.rewrite && !after.rewrite) {
+    changes.push(oldPart('rewrite', 'rewrite', 'the rewrites', 'turned off “rewrite”'));
+  }
+  return changes;
+}
+
 /**
  * Lists what an edit changes in a task schema. Every difference between the
  * two schemas gives at least one change, so an empty list means they are the
@@ -764,6 +914,8 @@ export function diffSchema(
       return bboxChanges(before, after as BboxSchema, usage);
     case 'form':
       return formChanges(before, after as FormSchema, usage);
+    case 'conversation':
+      return conversationChanges(before, after as ConversationSchema, usage);
   }
 }
 

@@ -3,6 +3,7 @@ import { data, Form, Link, useNavigation } from 'react-router';
 import { Alert, Button, Card, Field, Input } from '~/components/ui';
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
 import { requiredFields } from '~/domain/task-schema';
+import { fileNote } from '~/domain/template';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { readBoundedForm } from '~/lib/upload.server';
@@ -27,7 +28,8 @@ export function meta() {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'manageProjects');
-  return { projectId: project.id, fields: requiredFields(projectSchema(project)) };
+  const schema = projectSchema(project);
+  return { projectId: project.id, fields: requiredFields(schema), about: fileNote(schema) };
 }
 
 /**
@@ -68,7 +70,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function NewBatch({ loaderData, actionData }: Route.ComponentProps) {
-  const { projectId, fields } = loaderData;
+  const { projectId, fields, about } = loaderData;
   const navigation = useNavigation();
   const result = actionData as ActionResult | undefined;
   const more = result?.more ?? 0;
@@ -143,6 +145,7 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
             <li key={f}>{f}</li>
           ))}
         </ul>
+        {about && <p className="mb-2">{about}</p>}
         <p>
           An optional <code className="font-mono">id</code> column is kept as the task&apos;s
           external id and included in exports. Other columns are stored with the task.

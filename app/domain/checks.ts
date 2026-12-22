@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { answerParts, type AnswerParts, type Part } from './answer-parts';
+import { answerParts, sameText, writtenParts, type AnswerParts, type Part } from './answer-parts';
 import type { Answer } from './answers';
 import { findTerms } from './prelabel';
 import type { SchemaKind, TaskSchema } from './task-schema';
@@ -97,10 +97,11 @@ const ALL_KINDS: readonly SchemaKind[] = [
   'pairwise',
   'bbox',
   'form',
+  'conversation',
 ];
 /** The kinds in which the annotator writes a text of their own. */
-const TEXT_KINDS: readonly SchemaKind[] = ['pairwise', 'form'];
-/** A form need not ask for a text. */
+const TEXT_KINDS: readonly SchemaKind[] = ['pairwise', 'form', 'conversation'];
+/** A form or a conversation need not ask for a text. */
 const hasTexts = (parts: AnswerParts) => parts.texts.length > 0;
 
 const whole = (min: number, max: number) =>
@@ -131,9 +132,8 @@ const limits = <T extends { min?: number; max?: number }>(shape: z.ZodType<T>) =
 
 /** The texts of an answer with something in them. */
 function writtenTexts(input: CheckInput, parts: AnswerParts): Array<Part & { text: string }> {
-  const { written } = parts.read(input.answer);
-  return parts.texts
-    .map((part) => ({ ...part, text: (written.get(part.key) ?? '').trim() }))
+  return writtenParts(parts, input.answer)
+    .map((part) => ({ ...part, text: part.text.trim() }))
     .filter((part) => part.text !== '');
 }
 
@@ -209,10 +209,8 @@ const textLength: CheckRule<TextLength> = {
   start: { min: 50 },
   describe: (config) => `${range(config.min, config.max)} characters`,
   run: (input, config, parts) =>
-    parts.texts.flatMap(({ key, name }) => {
-      const text = parts.read(input.answer).written.get(key);
-      // an optional question of a form, or one its conditions hide
-      if (text === undefined) return [];
+    // without an optional question of a form, or one its conditions hide
+    writtenParts(parts, input.answer).flatMap(({ key, name, text }) => {
       const length = text.trim().length;
       const low = config.min !== undefined && length < config.min;
       const high = config.max !== undefined && length > config.max;
@@ -372,8 +370,10 @@ const sameAsLast: CheckRule<SameAsLast> = {
     if (earlier.length === 0) return [];
     return writtenTexts(input, parts).flatMap(({ key, name, text }) => {
       const mine = comparable(text);
-      const same = earlier.some(
-        (answer) => comparable(parts.read(answer).written.get(key) ?? '') === mine,
+      const same = earlier.some((answer) =>
+        writtenParts(parts, answer).some(
+          (other) => sameText(other, { key, name }) && comparable(other.text) === mine,
+        ),
       );
       if (!same) return [];
       return [

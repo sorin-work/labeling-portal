@@ -3,12 +3,15 @@ import type {
   BboxAnswer,
   Box,
   ClassificationAnswer,
+  ConversationAnswer,
   FormAnswer,
   NerAnswer,
   PairwiseAnswer,
   Preference,
   Span,
 } from './answers';
+import { describeTurn, describeWrongTurn, ratingOf, turnAnswer } from './conversation';
+import type { ConversationSchema } from './conversation-schema';
 import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
 import type { FormSchema } from './form-schema';
 import { iou } from './geometry';
@@ -69,6 +72,8 @@ export function diffAnswers(
       return diffBoxes(schema, before as BboxAnswer, after as BboxAnswer);
     case 'form':
       return diffForm(schema, before as FormAnswer, after as FormAnswer);
+    case 'conversation':
+      return diffConversation(schema, before as ConversationAnswer, after as ConversationAnswer);
   }
 }
 
@@ -131,6 +136,76 @@ function diffForm(schema: FormSchema, before: FormAnswer, after: FormAnswer): An
         words: diffWords(String(b), String(a)),
       });
     } else entries.push({ change: 'changed', what: input.label, before: was, after: is });
+  }
+  return { entries, same };
+}
+
+// ---------- conversations ----------
+
+/**
+ * Turn by turn, in the order of the conversation: every rating that differs,
+ * the tags that came or went and the rewrite word by word, and then what is
+ * said about the whole. What is the same is one line for each turn, or a long
+ * conversation would list hundreds.
+ */
+function diffConversation(
+  schema: ConversationSchema,
+  before: ConversationAnswer,
+  after: ConversationAnswer,
+): AnswerDiff {
+  const entries: DiffEntry[] = [];
+  const same: string[] = [];
+  const score = (value: number | undefined) => (value === undefined ? 'no rating' : String(value));
+  const numbers = [...new Set([...before.turns, ...after.turns].map((t) => t.turn))];
+  for (const turn of numbers.sort((a, b) => a - b)) {
+    const b = turnAnswer(before, turn);
+    const a = turnAnswer(after, turn);
+    const where = `Turn ${turn}`;
+    const kept = { turn, ratings: {} as Record<string, number>, tags: [] as string[] };
+    for (const { key, label } of schema.dimensions) {
+      const was = ratingOf(b?.ratings, key);
+      const is = ratingOf(a?.ratings, key);
+      if (was !== is) {
+        entries.push({
+          change: 'changed',
+          what: `${where}, ${label}`,
+          before: score(was),
+          after: score(is),
+        });
+      } else if (is !== undefined) kept.ratings[key] = is;
+    }
+    const had = b?.tags ?? [];
+    const has = a?.tags ?? [];
+    for (const tag of has) {
+      if (had.includes(tag)) kept.tags.push(tag);
+      else entries.push({ change: 'added', what: `${where}, tag “${tag}”` });
+    }
+    for (const tag of had) {
+      if (!has.includes(tag)) entries.push({ change: 'removed', what: `${where}, tag “${tag}”` });
+    }
+    const said = [describeTurn(schema, kept)].filter(Boolean);
+    if (b?.rewrite !== a?.rewrite) {
+      entries.push({
+        change: !b?.rewrite ? 'added' : !a?.rewrite ? 'removed' : 'changed',
+        what: `${where}, rewrite`,
+        words: diffWords(b?.rewrite ?? '', a?.rewrite ?? ''),
+      });
+    } else if (a?.rewrite) said.push('the rewrite');
+    if (said.length > 0) same.push(`${where}: ${said.join(', ')}`);
+  }
+  if (schema.markWrongTurn && (before.wrongTurn !== undefined || after.wrongTurn !== undefined)) {
+    const was = describeWrongTurn(before.wrongTurn);
+    const is = describeWrongTurn(after.wrongTurn);
+    if (was === is) same.push(`Went wrong: ${is}`);
+    else entries.push({ change: 'changed', what: 'Went wrong', before: was, after: is });
+  }
+  for (const { key, label } of schema.overall) {
+    const was = ratingOf(before.overall, key);
+    const is = ratingOf(after.overall, key);
+    const what = `The whole conversation, ${label}`;
+    if (was !== is) {
+      entries.push({ change: 'changed', what, before: score(was), after: score(is) });
+    } else if (is !== undefined) same.push(`${what}: ${is}`);
   }
   return { entries, same };
 }

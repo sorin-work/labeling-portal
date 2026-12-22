@@ -1,7 +1,7 @@
 import type { Answer } from './answers';
 import { parseCsv, sniffDelimiter, unguardFormula, type Delimiter } from './csv';
-import { onlyFreeText } from './form-answer';
-import { parseGold } from './gold';
+import { turnsOf } from './conversation';
+import { goldFromConsensus, parseGold } from './gold';
 import { parsePrediction } from './prelabel';
 import { imageFields, requiredFields, type TaskSchema } from './task-schema';
 
@@ -489,6 +489,43 @@ export type ImportOptions = {
   internalImageHosts?: readonly string[];
 };
 
+/**
+ * What a kind asks of the row besides having its fields: the row to store, or
+ * what is wrong with it. A conversation in a CSV cell is JSON text, and is
+ * stored as the list it is, so that both kinds of file give the same task.
+ */
+function readRowData(
+  schema: TaskSchema,
+  data: Record<string, unknown>,
+): { ok: true; data: Record<string, unknown> } | { ok: false; error: string } {
+  switch (schema.kind) {
+    case 'conversation': {
+      const row = { ...data };
+      const cell = data[schema.turnsField];
+      if (typeof cell === 'string') {
+        try {
+          row[schema.turnsField] = JSON.parse(cell);
+        } catch {
+          return turnsOf(schema, data) as { ok: false; error: string };
+        }
+        // JSON in a cell has not been through this check yet
+        const problem = jsonShapeProblem(row[schema.turnsField]);
+        if (problem) return { ok: false, error: `${schema.turnsField}: ${problem}` };
+      }
+      const read = turnsOf(schema, row);
+      return read.ok ? { ok: true, data: row } : read;
+    }
+    // images are checked with `imageFields`, texts can be anything
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+    case 'form':
+      return { ok: true, data };
+  }
+}
+
 /** Parses an uploaded file into task rows, collecting every problem with its line number. */
 export function parseImport(
   text: string,
@@ -519,7 +556,7 @@ export function parseImport(
   }
 
   for (const record of records) {
-    const data: Record<string, unknown> = {};
+    let data: Record<string, unknown> = {};
     let externalId: string | null = null;
     for (const [key, value] of Object.entries(record.data)) {
       if (ID_KEYS.includes(key) && externalId === null && !isBlank(value)) {
@@ -541,6 +578,12 @@ export function parseImport(
       });
       continue;
     }
+    const checked = readRowData(schema, data);
+    if (!checked.ok) {
+      errors.push({ line: record.line, message: checked.error });
+      continue;
+    }
+    data = checked.data;
     if (externalId !== null) {
       const first = seenIds.get(externalId);
       if (first !== undefined) {
@@ -568,12 +611,15 @@ export function parseImport(
       suggestion = prediction.answer;
     }
     const withSuggestion = suggestion === undefined ? {} : { suggestion };
-    // The consensus of a form can be nothing but free text, which cannot be
-    // scored. Such a task comes back without a gold answer.
-    const unscored =
-      record.exported && schema.kind === 'form' && onlyFreeText(schema, record.data[GOLD_KEY]);
-    const rawGold = unscored ? undefined : record.data[GOLD_KEY];
-    if (!isBlank(rawGold) && suggestion !== undefined) {
+    // The consensus of an export can be nothing that could be scored, free text
+    // alone. Such a task comes back without a gold answer.
+    const rawGold = record.data[GOLD_KEY];
+    const gold = isBlank(rawGold)
+      ? null
+      : record.exported
+        ? goldFromConsensus(schema, data, rawGold)
+        : parseGold(schema, data, rawGold);
+    if (gold && suggestion !== undefined) {
       // a prediction written next to the answer could be the answer: gold
       // tasks only get the rule's suggestions, which come from the task alone
       errors.push({
@@ -582,9 +628,8 @@ export function parseImport(
       });
       continue;
     }
-    if (!isBlank(rawGold)) {
+    if (gold) {
       // the same checks an annotator's answer gets, against the schema as it is now
-      const gold = parseGold(schema, data, rawGold);
       if (!gold.ok) {
         errors.push({
           line: record.goldLine ?? record.line,

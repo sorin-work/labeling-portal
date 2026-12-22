@@ -23,6 +23,7 @@ export const KIND_NAMES: Record<TaskKind, string> = {
   PAIRWISE: 'Pairwise comparison',
   BBOX: 'Bounding boxes',
   FORM: 'Custom form',
+  CONVERSATION: 'Conversation rating',
 };
 
 export const STATUS_TONES: Record<ProjectStatus, 'slate' | 'emerald' | 'amber' | 'rose'> = {

@@ -6,14 +6,28 @@ import {
   type AnswerResult,
   type BboxAnswer,
   type ClassificationAnswer,
+  type ConversationAnswer,
   type NerAnswer,
   type PairwiseAnswer,
 } from './answers';
 import { boxF1, spanF1 } from './consensus';
 import {
+  asked,
+  describeConversation,
+  fitConversation,
+  meanOfParts,
+  nothingToScore,
+  ratingOf,
+  turnAnswer,
+  validateConversation,
+  type ConversationPurpose,
+} from './conversation';
+import type { ConversationSchema } from './conversation-schema';
+import {
   describeForm,
   formInputs,
   isFreeText,
+  onlyFreeText,
   shownValues,
   validateForm,
   valueOf,
@@ -61,9 +75,36 @@ export function parseFormAnswer(
 const YES_NO: Partial<Record<string, boolean>> = { yes: true, no: false, true: true, false: false };
 
 /**
+ * Reads an expected answer or a suggestion for a conversation. A bare number,
+ * or "none", says where it went wrong, where the project asks for that.
+ */
+export function parseConversationAnswer(
+  schema: ConversationSchema,
+  data: Record<string, unknown>,
+  raw: unknown,
+  purpose: Exclude<ConversationPurpose, 'answer'>,
+): AnswerResult {
+  const value = decode(raw);
+  if (schema.markWrongTurn && (typeof value === 'number' || typeof value === 'string')) {
+    const place = String(value).toLowerCase();
+    if (place === 'none' || /^\d{1,4}$/.test(place)) {
+      const wrongTurn = place === 'none' ? null : Number(place);
+      return validateConversation(schema, data, { wrongTurn }, purpose);
+    }
+  }
+  const read = validateConversation(schema, data, value, purpose);
+  if (!read.ok || purpose === 'gold') return read;
+  // A suggestion that leaves nothing open is kept the way it is handed in,
+  // or an answer nobody changed would count as changed.
+  const whole = validateConversation(schema, data, read.answer);
+  return whole.ok ? whole : read;
+}
+
+/**
  * Reads a gold answer from an import row. Besides full answer objects, short
  * forms are accepted: "label" or "a|b" for classification, "A", "B" or "tie"
- * for pairwise preferences, and the main question's answer for a form.
+ * for pairwise preferences, the main question's answer for a form, and the
+ * turn where it went wrong, or "none", for a conversation.
  */
 export function parseGold(
   schema: TaskSchema,
@@ -102,6 +143,40 @@ export function parseGold(
     }
     case 'form':
       return parseFormAnswer(schema, value, 'gold');
+    case 'conversation':
+      return parseConversationAnswer(schema, data, value, 'gold');
+  }
+}
+
+/**
+ * A stored consensus as an expected answer, or null when there is nothing in
+ * it that could be scored. What the schema has stopped asking for since is
+ * left out first: a consensus keeps it, and an expected answer that somebody
+ * writes may not have it.
+ */
+export function goldFromConsensus(
+  schema: TaskSchema,
+  data: Record<string, unknown>,
+  consensus: unknown,
+): AnswerResult | null {
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+      return parseGold(schema, data, consensus);
+    case 'form':
+      return onlyFreeText(schema, consensus) ? null : parseGold(schema, data, consensus);
+    case 'conversation': {
+      const value = decode(consensus);
+      const fitted =
+        typeof value === 'object' && value !== null
+          ? fitConversation(schema, data, value as Record<string, unknown>)
+          : null;
+      if (!fitted) return parseGold(schema, data, consensus);
+      return nothingToScore(fitted.answer) ? null : parseGold(schema, data, fitted.answer);
+    }
   }
 }
 
@@ -157,12 +232,61 @@ function scoreForm(schema: FormSchema, answer: FormAnswer, gold: FormAnswer): nu
 }
 
 /**
+ * How well a rating meets the expected one: right, half right for the next
+ * one on the scale, or wrong. Two careful people often differ by one, and on
+ * a scale of two or three the next one is another opinion.
+ */
+function ratingScore(value: number | undefined, expected: number, scale: number): number {
+  if (value === undefined) return 0;
+  if (value === expected) return 1;
+  return scale > 3 && Math.abs(value - expected) === 1 ? 0.5 : 0;
+}
+
+/**
+ * Turn by turn, and only what the gold answer says: its ratings, the tags of
+ * the turns where it names some or says that none fits, the ratings of the
+ * whole, and the turn where it went wrong, which is right or wrong. The parts
+ * are put together the way agreement does it. Rewrites are never scored.
+ */
+function scoreConversation(
+  schema: ConversationSchema,
+  answer: ConversationAnswer,
+  gold: ConversationAnswer,
+): number {
+  const expected = asked(schema, gold);
+  const against = (
+    dimensions: ConversationSchema['dimensions'],
+    given: unknown,
+    wanted: unknown,
+  ): number[] =>
+    dimensions.flatMap(({ key }) => {
+      const right = ratingOf(wanted, key);
+      return right === undefined ? [] : [ratingScore(ratingOf(given, key), right, schema.scale)];
+    });
+  const score = meanOfParts({
+    turns: expected.turns.map((want) => {
+      const given = turnAnswer(answer, want.turn);
+      return [
+        ...against(schema.dimensions, given?.ratings, want.ratings),
+        ...(want.tags ? [jaccard(given?.tags ?? [], want.tags)] : []),
+      ];
+    }),
+    overall: against(schema.overall, answer.overall, expected.overall),
+    wrongTurn:
+      expected.wrongTurn === undefined ? null : Number(answer.wrongTurn === expected.wrongTurn),
+  });
+  // all that was expected has been taken out of the project since
+  return score === null ? 1 : round(score, 4);
+}
+
+/**
  * How well an answer matches the gold answer, from 0 to 1.
  * - classification: 1 for the same label set, otherwise label-set overlap (Jaccard)
  * - entities: span F1 on exact boundaries and type
  * - pairwise: 1 for the same preference; half credit when one side said "tie"
  * - boxes: F1 of boxes matched by label and IoU >= 0.5
  * - forms: the share of scored inputs that match (`scoreForm`)
+ * - conversations: turn by turn, then averaged (`scoreConversation`)
  */
 export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answer): number {
   switch (schema.kind) {
@@ -184,6 +308,8 @@ export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answe
       return round(boxF1((gold as BboxAnswer).boxes, (answer as BboxAnswer).boxes), 4);
     case 'form':
       return scoreForm(schema, answer as FormAnswer, gold as FormAnswer);
+    case 'conversation':
+      return scoreConversation(schema, answer as ConversationAnswer, gold as ConversationAnswer);
   }
 }
 
@@ -229,6 +355,8 @@ export function describeGoldAnswer(schema: TaskSchema, answer: unknown): string 
     }
     case 'form':
       return describeForm(schema, answer);
+    case 'conversation':
+      return describeConversation(schema, answer);
   }
 }
 
