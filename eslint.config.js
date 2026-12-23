@@ -13,6 +13,8 @@ export default tseslint.config(
       'coverage/**',
       'test-results/**',
       'playwright-report/**',
+      // has tools of its own, and what a virtual environment brings along
+      'python/**',
     ],
   },
   js.configs.recommended,

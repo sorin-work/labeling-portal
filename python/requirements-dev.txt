@@ -1,0 +1,7 @@
+# What the checks and tests of this folder need, next to the package itself.
+mypy==2.5.0
+pandas==3.1.2; python_version >= "3.11"
+pandas==2.3.3; python_version < "3.11"
+pandas-stubs
+pytest==9.2.0
+ruff==0.17.8
