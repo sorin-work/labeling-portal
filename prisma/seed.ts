@@ -20,6 +20,7 @@ import { seedReviewRounds } from './seed-review';
 import { seedAutomations } from './seed-automations';
 import { seedChecks } from './seed-checks';
 import { seedDatasetVersions } from './seed-dataset-versions';
+import { seedModelRuns } from './seed-model-runs';
 import { seedLlmCheck } from './seed-llm-check';
 import { seedLlmSuggest } from './seed-llm-suggest';
 import { seedProgressProject } from './seed-progress';
@@ -326,6 +327,7 @@ async function main() {
     if (spec.kind === 'TEXT_CLASSIFICATION') {
       const manager = users.find((_, i) => PEOPLE[i].role === 'PROJECT_MANAGER')!;
       await seedDatasetVersions(prisma, project.id, manager);
+      await seedModelRuns(prisma, project.id, manager);
     }
   }
 
