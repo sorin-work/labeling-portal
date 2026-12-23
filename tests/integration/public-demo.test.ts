@@ -43,6 +43,7 @@ import * as dashboard from '~/routes/dashboard';
 import * as login from '~/routes/login';
 import * as logout from '~/routes/logout';
 import * as people from '~/routes/people';
+import * as sample from '~/routes/project-sample';
 import * as projectWebhooks from '~/routes/project-webhooks';
 import * as projects from '~/routes/projects';
 import * as uploads from '~/routes/project-uploads';
@@ -126,12 +127,17 @@ async function adminCookie(orgId: string): Promise<string> {
   return cookieFor({ id: admin.userId }, orgId, 0);
 }
 
-const importRows = (projectId: string, cookie: string, file: string) =>
+const importRows = (
+  projectId: string,
+  cookie: string,
+  file: string,
+  more: Record<string, string> = {},
+) =>
   run(
     batchNew.action,
     makeRequest(`/projects/${projectId}/batches/new`, {
       cookie,
-      form: { file: new File([file], 'rows.jsonl'), name: 'Typed here' },
+      form: { file: new File([file], 'rows.jsonl'), name: 'Typed here', ...more },
     }),
     { projectId },
   );
@@ -340,6 +346,14 @@ describe('the demo', () => {
         expect(JSON.stringify(payload(refused))).toContain('must be a picture of this site');
         const taken = await importRows(id, ada.cookie, row('/demo/invoice-1.svg'));
         expect(locationOf(taken)).toContain('/batches/');
+        // the example the page offers is one that it takes
+        const address = `/projects/${id}/example?format=jsonl`;
+        const example = await run(sample.loader, makeRequest(address, { cookie: ada.cookie }), {
+          projectId: id,
+        });
+        const file = await (example as Response).text();
+        const again = await importRows(id, ada.cookie, file, { duplicates: 'import' });
+        expect(locationOf(again)).toContain('/batches/');
       },
       files: async () => {
         vi.stubEnv('FILES_DIR', '/tmp/not-used-by-the-demo');
