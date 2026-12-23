@@ -67,6 +67,10 @@ or fix the work.
   files and gold answers in a `_gold` column. Rows that are in the project
   already, or in the file twice, are noticed, and you choose: leave them out,
   take them in or stop
+- **Moving over**: finished work from Label Studio, COCO, YOLO, CoNLL or a
+  data set from Hugging Face. The page makes the schema from the file, shows
+  what comes over and lists what does not, line by line. The answers count as
+  results and for nobody's pay or scores ([docs/moving-over.md](docs/moving-over.md))
 - **Private pictures**: with a folder or an S3-compatible bucket set up, an
   import can bring its pictures in a zip. Only people who may see a task get
   its picture, at an address that runs out after minutes, and the pictures go
@@ -663,6 +667,7 @@ docs/            architecture, routes, import/export formats, quality metrics,
 More detail: [architecture](docs/architecture.md),
 [routes and permissions](docs/routes.md),
 [import and export formats](docs/import-export.md),
+[moving over from another tool](docs/moving-over.md),
 [pictures the portal keeps](docs/files.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).

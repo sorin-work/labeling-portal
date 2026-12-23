@@ -412,6 +412,10 @@ those with the tasks the model was asked about:
 - The groups differ in nothing but the draw as long as one share was used. When
   the share changed between batches, the batches differ too.
 
+**Work from another tool** ([moving over](moving-over.md)) has no agreement
+here and is in none of the numbers of a person. The page counts such tasks
+among the completed ones and says how many there are.
+
 ## Results by model
 
 For a project that compares two answers, when its settings name the columns

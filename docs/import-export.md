@@ -446,7 +446,11 @@ One object per task:
 | `consensus`        | The merged answer, or `null`                                 |
 | `agreement`        | 0 to 1, or `null`                                            |
 | `annotations`      | List of accepted annotations, oldest first (see below)       |
-| `consensus_source` | `majority`, `adjudicated` (settled by a reviewer), or `null` |
+| `consensus_source` | `majority`, `adjudicated`, `imported` (see below), or `null` |
+
+`consensus_source` says how the task was settled: merged from the accepted
+answers, by a reviewer, or [in another tool](moving-over.md), and then it has
+no annotations.
 
 Each annotation has `annotator`, `answer`, `review_status` (`approved`,
 `fixed` or `not_required`), `qa_score` (1 to 5 or `null`), `active_seconds`
@@ -557,6 +561,12 @@ Spans are character offsets and need not end where a token ends: an
 annotator can select half a word. Every token a span touches gets its tag,
 which widens such a span to whole tokens. The export page counts the spans
 that do not line up when asked ("Count the spans that do not line up").
+
+## Finished work from another tool
+
+Label Studio, COCO, YOLO, CoNLL and data sets from Hugging Face have a page of
+their own, which makes the schema from the file and takes the labels in as
+results: see [moving over](moving-over.md).
 
 ## Importing an export again
 

@@ -132,6 +132,13 @@ const QUESTIONS: Array<[string, ReactNode]> = [
     </>,
   ],
   [
+    'We have labels in another tool. Do we start from zero?',
+    <>
+      No. Labels from Label Studio, COCO, YOLO, CoNLL and Hugging Face{' '}
+      <A href={doc('docs/moving-over.md')}>come over</A> as finished tasks.
+    </>,
+  ],
+  [
     'Where do the pictures go?',
     'They can stay on a web address of yours, or you import them in a zip and the app keeps them in a folder or an S3-compatible bucket.',
   ],

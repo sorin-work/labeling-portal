@@ -1677,6 +1677,67 @@ stops (`app/domain/duplicates.ts` has the counting).
   stays in the browser. The decision is made against what is there when the
   answer arrives, not against what the question said.
 
+## Work from another tool
+
+`/projects/move` reads the export of another tool and makes finished tasks
+([moving over](moving-over.md) is the page for people). `domain/moving/` has a
+reader per tool; each gives the same thing (`Found`: a schema, rows with one or
+more answers, and what was lost on which line). `prepareRows` checks every
+answer with the validator of its kind and merges several, and
+`move.server.ts` finds the pictures and writes.
+
+**The decision: no assignment.** An answer that was given elsewhere sits on the
+task alone: `status` COMPLETE, `consensus`, `completedAt`, and
+`Task.importedFrom` with the tool. There is no `Assignment` for it, because
+nobody here was assigned, and every number about work is made from assignments
+and reviews. The other way was an assignment with a mark "from elsewhere" and
+a condition in every query. Those queries are many and new ones are written
+all the time, and one that forgets the condition pays money. Without the row
+there is nothing to forget.
+
+What was looked at, and why it needs nothing: pay, earnings, pay runs and
+budgets; speed and throughput; daily limits; gold scores and flags; kappa;
+signs of careless work; review waits, samples, reservations and pay for
+reviews; quality audits; disputes; the dashboard; "needs attention"; results by
+model. They all start from `Assignment` or `Review`.
+
+What starts from `Task` had to learn about it:
+
+- **The overlap rule** (`applyRule`) counts accepted answers and would open
+  the task again. It returns a task with `importedFrom` as it is.
+- **The forecast** learns from settled tasks how many need extra annotators.
+  These say nothing about that and are left out. They do count as complete.
+- **The quality page** says how many completed tasks are from another tool. A
+  mean agreement is of tasks that have one, and these have none.
+- **The project's rule** for suggestions skips them: nobody is going to label
+  them.
+- **The schema in use** (`schemaUsage`) counts the labels of a proposal that
+  waits for a reviewer, so that nobody can remove a label under it.
+- **Deleting a batch** is refused once a reviewer has settled one of its
+  tasks or a client has decided on it, as it is for tasks with submissions.
+
+`tests/integration/move.test.ts` opens every page that shows a number about
+people, work, time or money before and after a move, and compares them value
+by value. It also compares every table: a move writes tasks, a batch and the
+activity, and nothing else. A new page with such numbers belongs in its list.
+
+- **A reviewer first.** The task goes to ADJUDICATION with the answer as its
+  `majority`, so the adjudication page works as it is.
+- **What was shown is what happens.** The server keeps nothing between the
+  look and the confirmation. The browser sends the file again with a hash of
+  everything the preview said. When the outcome has another hash, nothing is
+  written and the page shows the new one.
+- **All or nothing.** A new project, its batch and its tasks are written in one
+  transaction. The page gives each form a key that becomes the batch's
+  `idempotencyKey` behind an advisory lock, so a double click makes one
+  project.
+- **What a file may cost.** 20 MB, 5,000 tasks, the depth limit of any import;
+  in a zip the text files together have 20 MB unpacked, whatever the directory
+  of the zip claims.
+- **Pictures** of another tool are only taken as an address when they are a
+  public one, by the same check as on import. A path on this server is only
+  believed in a file that this app wrote.
+
 ## The task table
 
 `/projects/:id/tasks` lists a project's tasks with columns the reader
