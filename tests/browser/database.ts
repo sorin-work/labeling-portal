@@ -39,3 +39,11 @@ export function readTestDatabase(address: string): TestDatabase {
 export function browserTestDatabase(): TestDatabase {
   return readTestDatabase(process.env.E2E_DATABASE_URL || DEFAULT_URL);
 }
+
+/** Beside it, for the public demo, which wants a database that holds nothing else. */
+export function demoTestDatabase(): TestDatabase {
+  const { url, name } = browserTestDatabase();
+  const demo = new URL(url);
+  demo.pathname = `/${name.replace(/_e2e$/, '_demo_e2e')}`;
+  return readTestDatabase(demo.toString());
+}

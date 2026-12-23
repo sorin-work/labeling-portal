@@ -56,6 +56,8 @@ async function main() {
   await empty(database);
   const env = { ...process.env, DATABASE_URL: database.url };
   execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env, stdio: 'pipe' });
+  // the public demo makes its own data
+  if (process.env.E2E_WITHOUT_DATA === 'true') return;
   execFileSync('npx', ['tsx', 'prisma/seed.ts'], { env, stdio: 'pipe' });
 }
 
