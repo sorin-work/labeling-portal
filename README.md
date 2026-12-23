@@ -21,7 +21,7 @@ or fix the work.
 - **Visual task builder**: put the page annotators work on together without
   JSON. For custom forms a palette, a page and the properties of each part,
   by drag and drop, buttons or keys; for the other kinds lists of labels,
-  entity types with colours, rubric dimensions and what to ask about a
+  entity types with colours, their attributes, rubric dimensions and what to ask about a
   conversation. A preview beside it can be tried out on an example or on a
   task of the project, with undo and redo and the JSON one tab away
 - **Project templates**: save a project's setup (task page, instructions,
@@ -54,6 +54,12 @@ or fix the work.
   right) and wide. A project has a default and can lock it; annotators choose
   their own per labeling kind, with text size and spacing, and it follows
   their account. Switching keeps the answer, its undo history and the zoom
+- **Attributes on boxes and entities**: a label can ask for more about each of
+  its objects, with yes/no, one of several or a short text: half hidden, seen
+  from the front, the number on the plate. They are asked beside the object,
+  right after drawing when an answer is required, and all of it works from the
+  keyboard. Consensus takes the most given value, and agreement and gold count
+  them apart from the places. COCO, Pascal VOC, JSON Lines and CSV carry them
 - **Undo and redo** for entity spans and boxes (Ctrl+Z, Ctrl+Shift+Z)
 - **Box editing**: move and resize boxes by dragging or with the arrow keys,
   zoom and pan the image, undo and redo. Reviewers and managers get the same

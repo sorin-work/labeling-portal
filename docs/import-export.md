@@ -15,11 +15,62 @@ write the same schema.
 | ---------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
 | `text_classification`  | `textField`                                       | `labels` (2-30), `multiple`                                         |
 | `image_classification` | `imageField` (http(s) URL or `/path`)             | `labels` (2-30), `multiple`                                         |
-| `ner`                  | `textField`                                       | `entities` (`name`, optional `color`)                               |
+| `ner`                  | `textField`                                       | `entities` (`name`, optional `color` and `attributes`, see below)   |
 | `pairwise`             | `promptField`, `responseAField`, `responseBField` | `dimensions` (rubric, scored 1-5), `allowTie`, `minRationaleLength` |
-| `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels)                                     |
+| `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels), `attributes` (see below)           |
 | `form`                 | the `field` of every `field` component            | `components`, `mainInput` (see below)                               |
 | `conversation`         | `turnsField` (a list of turns)                    | what to ask, see below                                              |
+
+### Attributes of boxes and entities
+
+A label can have questions of its own: is this car half hidden, what does its
+plate say. A `bbox` schema lists them under the label's name, a `ner` schema
+in the entity:
+
+```json
+{
+  "kind": "bbox",
+  "imageField": "image_url",
+  "labels": ["car", "person"],
+  "attributes": {
+    "car": [
+      { "key": "half_hidden", "label": "Half hidden", "type": "yes_no" },
+      {
+        "key": "paint",
+        "label": "Paint",
+        "type": "single_choice",
+        "choices": ["blue", "red"],
+        "required": true
+      },
+      { "key": "plate", "label": "Plate", "type": "short_text" }
+    ]
+  }
+}
+```
+
+| `type`          | The answer                         | Settings         |
+| --------------- | ---------------------------------- | ---------------- |
+| `yes_no`        | `true` or `false`                  |                  |
+| `single_choice` | one of `choices`, as it is written | `choices` (2-20) |
+| `short_text`    | a text of at most 200 characters   |                  |
+
+A label has at most 10. `key` starts with a letter and holds letters, digits,
+`_` and `-`; exports use it. `required` is `false` when it is left out: a
+required one has to be answered on every such box before the task can be
+handed in.
+
+In an answer the values are with the object, by key. What was left open is
+not there, and an object about which nothing was said has no `attributes`:
+
+```json
+{ "x": 10, "y": 20, "w": 50, "h": 40, "label": "car", "attributes": { "paint": "red" } }
+```
+
+`_gold` and `_prediction` take the same shape. Both may leave required
+attributes open: in a gold answer they are then not scored, and in a
+suggestion the annotator is asked for them. A value of the wrong type, a
+choice that is not in the list or a key the label does not have fails the
+line.
 
 ### Custom forms
 
@@ -451,7 +502,8 @@ One object per task:
 Each annotation has `annotator`, `answer`, `review_status` (`approved`,
 `fixed` or `not_required`), `qa_score` (1 to 5 or `null`), `active_seconds`
 and `submitted_at`. An answer has the shape of a gold answer above; entity
-spans also carry the covered `text`, and a pairwise answer has `scores` and
+spans also carry the covered `text`, boxes and spans the `attributes` they
+have, and a pairwise answer has `scores` and
 `rationale`.
 
 With `versions=yes` each annotation also has `claimed_under_version`, the
@@ -481,6 +533,10 @@ version is not known and on the consensus row.
 | Custom form    | `input_<id>` per question, in page order                                                         |
 | Conversation   | `turn_<key>` per rating of a turn, `turn_tags`, `rewritten_turns`, `wrong_turn`, `overall_<key>` |
 
+With attributes the `entities` column says them in brackets,
+`PERSON:Ada (Role: author)`, by their names and in the order of the schema;
+`boxes` has them by key.
+
 In the columns of a custom form a multiple choice is joined with `|`, yes/no
 is `yes` or `no`, choices are their `value`, and an empty cell is a question
 without an answer.
@@ -505,7 +561,8 @@ the same way.
 `info`, `categories` (in schema order, ids from 1), `images` (`id`,
 `file_name` with the image address or the name of the file, `width`, `height`, `task_id`) and
 `annotations` (`bbox` as `[x, y, width, height]` in pixels, `area`,
-`category_id`, `image_id`).
+`category_id`, `image_id`). A box with attributes has them in `attributes`, an
+object by key, which is where other tools put them too.
 
 ### YOLO
 
@@ -515,6 +572,9 @@ A zip with:
   from 0, is the class index.
 - `labels/<name>.txt`: one line per box, `class cx cy w h`, where the centre
   and the size are shares of the image width and height.
+- The format has no place for attributes. They are left out, and the export
+  page says so for a project that has some; take COCO, Pascal VOC or JSON
+  Lines to keep them.
 - `manifest.csv`: `file`, `task_id`, `external_id`, `image`, `width`,
   `height`, `boxes` for every exported task. `file` is empty for a task
   without a label.
@@ -527,7 +587,8 @@ The images are not in the zip. The manifest has their addresses, or for
 The same zip with `annotations/<name>.xml` in place of the label files:
 `filename`, `path` (the image address), `size` and one `object` with `name`
 and `bndbox` (`xmin`, `ymin`, `xmax`, `ymax`) per box. Corners are whole
-pixels counted from 0 at the top left.
+pixels counted from 0 at the top left. An object with attributes has them in
+`attributes`, one `attribute` with `name` (the key) and `value` each.
 
 ### File names in a zip
 
@@ -551,7 +612,8 @@ met O
 Tags are BIO: `B-TYPE` on the first token of an entity, `I-TYPE` on the rest
 of it, `O` elsewhere. A word (letters, digits, an apostrophe inside it) is a
 token and so is every other character that is not white space. White space in
-an entity type becomes `_`.
+an entity type becomes `_`. A tag has no place for attributes: they are left
+out.
 
 Spans are character offsets and need not end where a token ends: an
 annotator can select half a word. Every token a span touches gets its tag,
