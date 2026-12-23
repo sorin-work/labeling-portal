@@ -260,6 +260,9 @@ or fix the work.
   person on People. A new password, set by an admin or by the person, signs
   out every other browser too. API tokens keep working and are listed with a
   way to revoke them
+- **A first start without the demo**: the first page asks for your organisation
+  and its admin, and for a code from the server's log. A short list on the
+  dashboard then leads to the first people, project and import
 - Needs-attention list for managers, demo data
 
 Ideas for what could come next are in [ROADMAP.md](ROADMAP.md).
@@ -275,6 +278,10 @@ Ideas for what could come next are in [ROADMAP.md](ROADMAP.md).
 | Tooling | ESLint, Prettier, GitHub Actions, Docker                                                          |
 
 ## Quick start with Docker
+
+There are two ways to start. This section is the **demo**, to look around: made-up
+people and projects, and a password that everybody knows. To work with your
+own data, see [Start for real](#start-for-real).
 
 ```bash
 docker compose up --build
@@ -309,6 +316,31 @@ on 127.0.0.1 only; to serve it to others, put a proxy in front and set
 `db-data` volume; `docker compose down -v` starts fresh. For daily dumps of
 that volume see [Backup and restore](#backup-and-restore).
 
+## Start for real
+
+An empty portal of your own, on this machine:
+
+```bash
+echo SEED_DEMO=false >> .env
+docker compose up --build -d
+docker compose logs app        # look for the line with [setup]
+```
+
+Open http://localhost:4421. Every page leads to `/setup`, which asks for the code
+from the log, the name of your organisation, and the name, email and password of
+its first admin. The code is there so that a stranger who finds the address
+before you do gets nothing. Once the organisation is made, the page is gone and
+you are signed in; the dashboard lists what to do next.
+
+If you have tried the demo in the same folder, `docker compose down -v` removes
+it first, with everything in it. The demo data is only ever added to an empty
+database, so leaving `SEED_DEMO` on by mistake adds nothing to a portal in use.
+
+For a server that others reach, with a name, a proxy and a certificate, see
+[docs/server.md](docs/server.md). Each version after 1.0.0 is published as an
+image for x86 and ARM, `ghcr.io/sorin-work/labeling-portal`, so a server
+need not build it.
+
 ## Local development
 
 You need Node 22 and PostgreSQL 15+. The dev compose file starts just the
@@ -323,6 +355,9 @@ npm run db:seed
 npm run dev              # http://localhost:4421
 ```
 
+Without `npm run db:seed` the portal starts empty, and the terminal shows the code
+for `/setup`.
+
 ## Configuration
 
 | Variable                 | Default               | Purpose                                                                 |
@@ -330,8 +365,8 @@ npm run dev              # http://localhost:4421
 | `DATABASE_URL`           | (required)            | PostgreSQL connection string                                            |
 | `SESSION_SECRET`         | dev-only value        | Signs the session cookie; 16+ characters in production (see below)      |
 | `COOKIE_SECURE`          | `true` in production  | Set `false` when serving over plain http                                |
-| `SEED_DEMO`              | `false`               | Docker only: create the demo organisation on start                      |
-| `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page                              |
+| `SEED_DEMO`              | `false`               | Docker only: put the demo in an empty database; compose sets `true`     |
+| `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page; compose: as `SEED_DEMO`     |
 | `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
 | `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
 | `E2E_DATABASE_URL`       | local `labeling_e2e`  | Database for the browser tests (it is emptied at every run)             |
@@ -601,8 +636,6 @@ Good to know:
   after each dump to `files/` next to the dumps, once each, with a list per
   dump, and a restore puts back what is missing. Those in a bucket are not
   copied. More in [docs/files.md](docs/files.md#backups).
-- With `SEED_DEMO` left on, the app adds the demo organisation on start when
-  the restored data does not have it.
 - `docker-compose.dev.yml` is only a database for local development and has
   no backup service.
 
@@ -638,7 +671,10 @@ CI runs them in a job of their own. It also proves that a backup restores: it
 puts the demo data into the test database, dumps it with `docker/backup.sh`,
 restores the dump into a scratch database and compares the row count of every
 table (`docker/check-backup.sh`). The same script runs the daily loop and the
-pruning against made-up clocks first (`docker/check-backup-loop.sh`).
+pruning against made-up clocks first (`docker/check-backup-loop.sh`). A third
+job builds the image, starts it on an empty database and sets up an
+organisation with the code from the log (`docker/check-first-start.sh`, which
+needs only Docker and the name of an image).
 
 ## Project layout
 
@@ -657,13 +693,14 @@ tests/integration/  loader/action tests against PostgreSQL
 tests/dom/       components and pages in jsdom, with axe
 tests/browser/   the main path and every page in a real browser
 docs/            architecture, routes, import/export formats, quality metrics,
-                 browser tests
+                 a server of your own, browser tests
 ```
 
 More detail: [architecture](docs/architecture.md),
 [routes and permissions](docs/routes.md),
 [import and export formats](docs/import-export.md),
 [pictures the portal keeps](docs/files.md),
+[a server of your own](docs/server.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).
 
@@ -714,12 +751,21 @@ More detail: [architecture](docs/architecture.md),
   were signed out (the next click leads to the sign-in page). "Draft not saved
   yet" is different: one save did not reach the server and is tried again by
   itself.
+- **No draft is ever saved, or every upload fails, behind a proxy with https**:
+  the app takes these requests for ones from another site. Set
+  `TRUST_PROXY=true` and let the proxy send `X-Forwarded-Proto`
+  ([docs/server.md](docs/server.md#with-a-proxy-you-have-already)).
 - **A submission says another reviewer is on it**: "Start reviewing" reserves
   a submission for 15 minutes and keeps it reserved while that reviewer works
   on it. If they walked away, it frees up by itself 15 minutes later.
 - **The demo data did not appear**: the seed only runs when `SEED_DEMO=true`
-  and skips itself if the demo organisation already exists. Remove the volume
+  and skips itself if there is an organisation already. Remove the volume
   with `docker compose down -v` to start over.
+- **No code for `/setup` in the log**: it is written at every start while there
+  is no organisation, by the app and not by the `worker` service, so
+  `docker compose restart app` brings it back. "The portal is set up already"
+  means that there is an organisation: if you did not make it, somebody with
+  the code did.
 
 ## License
 

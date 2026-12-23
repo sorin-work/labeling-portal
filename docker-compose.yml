@@ -31,10 +31,12 @@ services:
       # without it nobody with two-step on can sign in until an admin resets
       # them.
       TOTP_KEY: ${TOTP_KEY:-}
-      # Creates the demo organisation, users and projects on first start.
+      # Creates the demo organisation, users and projects on first start. Set
+      # it to false for a portal of your own: then the first page asks for your
+      # organisation and a code that is in `docker compose logs app`.
       SEED_DEMO: ${SEED_DEMO:-true}
-      # Lists the demo accounts on the sign-in page.
-      SHOW_DEMO_LOGINS: ${SHOW_DEMO_LOGINS:-true}
+      # Lists the demo accounts on the sign-in page; follows SEED_DEMO.
+      SHOW_DEMO_LOGINS: ${SHOW_DEMO_LOGINS:-${SEED_DEMO:-true}}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # The sign-in limits count per client address: the connection's own
       # address, or with this set to true the last X-Forwarded-For entry. Set

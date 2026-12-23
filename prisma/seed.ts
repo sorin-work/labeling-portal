@@ -1,6 +1,8 @@
 /**
  * Demo data: one organisation with a user for every role. Safe to run more
- * than once; it does nothing when the demo organisation already exists.
+ * than once; it does nothing when there is an organisation already. The demo
+ * accounts have a password that everybody knows, so they never join a portal
+ * that is used for real.
  *
  *   npm run db:seed
  */
@@ -83,9 +85,9 @@ const NEWEST_FIRST = [
 ];
 
 async function main() {
-  const existing = await prisma.organization.findUnique({ where: { slug: 'harbor-data' } });
+  const existing = await prisma.organization.findFirst({ select: { id: true } });
   if (existing) {
-    console.log('demo organisation already exists, skipping seed');
+    console.log('there is an organisation already, no demo data is added');
     return;
   }
 

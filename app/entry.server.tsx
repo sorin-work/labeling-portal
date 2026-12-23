@@ -9,6 +9,7 @@ import { ServerRouter } from 'react-router';
 
 import { fileStorage } from '~/lib/file-storage.server';
 import { jobsInWeb, runJobWorker, startJobs } from '~/models/jobs.server';
+import { announceSetup } from '~/models/setup.server';
 
 // The server entry of React Router, as it ships, plus the background jobs:
 // the web process runs the job loop unless JOBS_IN_WEB=false. The worker
@@ -17,6 +18,9 @@ export { runJobWorker };
 
 // half a setup of the file storage stops the server here, with what is missing
 fileStorage();
+
+// with no organisation yet, the log says how to make the first one
+if (process.env.JOBS_WORKER !== 'true') void announceSetup();
 
 declare global {
   var __jobSignals: (() => void) | undefined;

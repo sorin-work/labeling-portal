@@ -83,6 +83,8 @@ export const ACTIVITY_ACTIONS = {
   'account.password_link': 'Password set with a link from a mail',
   'account.two_step': 'Two-step sign-in turned on or off',
   'person.two_step_reset': 'Two-step sign-in reset by an admin',
+  'org.created': 'Organisation made',
+  'org.start_list': 'List of first steps put away',
   'org.two_step_rule': 'Two-step rule changed',
   'org.mail_hour': 'Hour of the daily mail changed',
   'token.created': 'API token made',
@@ -535,6 +537,10 @@ function sentenceOf(action: string, d: Detail): string {
       return d.on === false ? 'turned off two-step sign-in' : 'turned on two-step sign-in';
     case 'person.two_step_reset':
       return `reset the two-step sign-in of ${who}`;
+    case 'org.created':
+      return `made the organisation “${String(d.name)}”`;
+    case 'org.start_list':
+      return 'put away the list of first steps';
     case 'org.two_step_rule':
       return d.required === false
         ? 'stopped requiring two-step sign-in for admins and project managers'

@@ -2077,13 +2077,14 @@ tenth of a second.
 
 `RateLimiter` in `app/lib/rate-limit.server.ts` counts in PostgreSQL, so
 every app process shares one count and a restart does not clear a lockout.
-There are ten: `login` (ten wrong passwords per email and client address
+There are eleven: `login` (ten wrong passwords per email and client address
 per fifteen minutes), `login-email` (wrong passwords per email from
 anywhere), `two-step` (five wrong codes per account and client address per
 fifteen minutes), `two-step-account` (twenty wrong codes per account per
 hour), `api` (120 requests a minute per token), `comment` (thirty comments
 and edits per person per ten minutes), and `forgot`, `forgot-address`,
-`forgot-email` and `invite` (see "Mail").
+`forgot-email` and `invite` (see "Mail"), and `setup` (see "The first
+organisation").
 
 - **Sign-in** reserves a try per email and client address before the
   password is checked, in the one `hit` statement, so a burst of parallel
@@ -2103,7 +2104,9 @@ and edits per person per ten minutes), and `forgot`, `forgot-address`,
   proxy without `TRUST_PROXY` every client has the proxy's address, so one
   attacker can lock the owner out for fifteen minutes. Where there is no
   peer (the development server, tests) the address is `unknown` and the
-  limits apply to everyone together; nothing is ever unlimited.
+  limits apply to everyone together; nothing is ever unlimited. The same
+  setting makes the server believe `X-Forwarded-Proto`, so that a request that
+  came by https has an https address and `requireSameOrigin` knows its page.
 
 - **One row per key** in `RateLimitHit`. The key is the SHA-256 of the
   limiter's name and the full key, so a long or odd key cannot make the
@@ -2227,6 +2230,54 @@ expired.
   request and needs nothing.
 - **Not here**: a list of sessions with device and time. That needs a table of
   sessions and a write on every sign-in, which a version number does not.
+
+## The first organisation
+
+While the database has no organisation, nobody can sign in. `/login` and
+`/forgot-password` then send everyone on to `/setup`, and every other page sends
+whoever is not signed in to `/login`, so the pages themselves ask nothing extra.
+`/setup` makes the organisation and its admin
+(`models/setup.server.ts`, `createFirstOrganization`) and signs them in. Once
+there is an organisation its loader and its action answer 404, and with
+`PUBLIC_DEMO=true` they always do.
+
+- **The code.** The web server writes a line with a code to its log when it
+  starts without an organisation, and the form asks for it. `setupCode` works
+  it out from `SESSION_SECRET` (an HMAC, twelve characters, about 59 bits). All
+  processes and every restart have the same secret, or sessions would not work
+  either, so they all show the same code and there is nothing to store or to
+  agree on. A random code with its hash in the database was the other way: a
+  restart cannot show a code again of which it only has the hash, and with a
+  new one per process the line in the log of the first would be wrong. The
+  price: the code of an installation is always the same. It is of use only
+  while there is no organisation, so an old log opens nothing.
+- **Where it never is**: in a response, in an address, in the database, in the
+  audit trail. A refused form does not send the typed code back.
+- **Guessing.** The comparison takes the same time however much is right, and
+  ten wrong codes per client address in fifteen minutes lock that address
+  (`setupLimiter`). As at the sign-in, a try is counted before the code is
+  looked at and a right one is given back. Nothing counts over all addresses,
+  or a stranger could keep the owner out.
+- **Two at once.** The transaction takes an advisory lock and then looks for an
+  organisation again. The second form finds that of the first and gets the
+  404, which this page shows as "The portal is set up already" with a link to
+  the sign-in. Whoever opens the page or sends the form later sees the same.
+- **An account that is there already** with that email (its organisation was
+  deleted in the database) is not taken over; the form asks for another one.
+- **The database is not there at the start**: then there is no line in the log,
+  but an error. Opening `/setup` later writes it.
+- `createOrganization(tx, ...)` in `models/organizations.server.ts` makes an
+  organisation with an admin in any transaction. Whether it may is up to the
+  caller.
+- **The demo data** goes only into a database without an organisation
+  (`prisma/seed.ts`): its accounts have a published password.
+
+The first steps on the dashboard (`models/start-list.server.ts`) are there while
+`Organization.startList` is set, which only `/setup` does, so organisations from
+before it, and the demo, never see them. Each step is ticked by what is there:
+a second person, a project, a batch. Nothing is kept about the steps, so one
+whose project was deleted is open again. Any admin puts the list away for all of
+them and for good; that is in the audit trail.
 
 ## Access for clients
 
@@ -2494,7 +2545,8 @@ turns an entry into the sentence both pages show, and covers every action.
   the tasks settled after one, and threads and audits opened to them. Pay lines
   made and decided on are in it with their amount, and so is a change of the
   amount from which a second admin is needed; the reason stays with the line,
-  which is kept as long. An automation has no account:
+  which is kept as long. The organisation made at `/setup` is its first entry.
+  An automation has no account:
   its entries have no `actorId` and name it in `actorName`.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,

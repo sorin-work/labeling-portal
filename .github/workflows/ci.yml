@@ -57,6 +57,15 @@ jobs:
             -v "${{ github.workspace }}/docker:/scripts:ro" \
             postgres:17-alpine sh /scripts/check-backup.sh
 
+  # the image as somebody gets it who starts without the demo data
+  first-start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t labeling-portal:check .
+      - run: docker/check-first-start.sh labeling-portal:check
+
   # beside the job above, not after it, so neither waits for the other
   browser:
     runs-on: ubuntu-latest
