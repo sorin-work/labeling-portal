@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@prisma/client';
 
 import { settingsChanges } from '~/domain/activity';
+import { labelsWithAttributes } from '~/domain/attributes';
 import { columnsProblem, savedColumns } from '~/domain/model-columns';
 import { parsePrelabel } from '~/domain/prelabel';
 import { PLAIN_CHANGE, type InstructionChange } from '~/domain/instructions';
@@ -228,7 +229,14 @@ function objectAt(value: Prisma.Sql): Prisma.Sql {
  */
 export async function schemaUsage(projectId: string, db: Db = prisma): Promise<SchemaUsage> {
   type Row = { metric: string; name: string | null; source: AnswerSource | null; count: number };
-  const rows = await db.$queryRaw<Row[]>(schemaUsageSql(projectId));
+  const project = await db.project.findUnique({
+    where: { id: projectId },
+    select: { schema: true },
+  });
+  const saved = parseTaskSchema(project?.schema);
+  const rows = await db.$queryRaw<Row[]>(
+    schemaUsageSql(projectId, saved.ok ? saved.schema : undefined),
+  );
 
   const counts = (metric: string): AnswerCounts => {
     const result: AnswerCounts = {};
@@ -271,8 +279,10 @@ export async function schemaUsage(projectId: string, db: Db = prisma): Promise<S
 /**
  * The statement behind `schemaUsage`, on its own so a test can look at its
  * plan: it should take apart each different answer once, not every answer.
+ * What it counts for attributes is only in it when the saved `schema` has some.
  */
-export function schemaUsageSql(projectId: string): Prisma.Sql {
+export function schemaUsageSql(projectId: string, schema?: TaskSchema): Prisma.Sql {
+  const asks = schema ? attributeAsks(schema) : null;
   return Prisma.sql`
     WITH stored AS (
       SELECT 'submission' AS source, a.answer AS answer
@@ -391,32 +401,7 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
       FROM entered v
       CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`v.value`)}) e
       WHERE v.type = 'multi_choice'
-    ),
-    -- what is asked about a box or an entity as it is saved now; no rows for
-    -- a project without attributes, and then the answers are not taken apart
-    asked AS (
-      SELECT e.value->>'name' AS label, k.value->>'key' AS key, k.value->>'type' AS type
-      FROM "Project" p
-      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`p.schema->'entities'`)}) e
-      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`e.value->'attributes'`)}) k
-      WHERE p.id = ${projectId}
-      UNION ALL
-      SELECT l.key, k.value->>'key', k.value->>'type'
-      FROM "Project" p
-      CROSS JOIN LATERAL jsonb_each(${objectAt(Prisma.sql`p.schema->'attributes'`)}) l
-      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`l.value`)}) k
-      WHERE p.id = ${projectId}
-    ),
-    said AS (
-      SELECT DISTINCT a.id, a.source, a.n, k.label, k.key, k.type,
-        o.value->'attributes'->>k.key AS value
-      FROM asked k
-      JOIN answers a ON true
-      CROSS JOIN LATERAL jsonb_array_elements(
-        ${arrayAt(Prisma.sql`a.answer->'spans'`)} || ${arrayAt(Prisma.sql`a.answer->'boxes'`)}
-      ) o
-      WHERE o.value->>'label' = k.label
-    )
+    )${asks ? attributeTables(asks) : Prisma.empty}
     SELECT 'tasks' AS metric, NULL::text AS name, NULL::text AS source, count(*)::int AS count
     FROM "Task" WHERE "projectId" = ${projectId}
     UNION ALL
@@ -452,6 +437,32 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     SELECT 'option', 'rating:' || rating, source, sum(n)::int
     FROM (SELECT DISTINCT id, source, n, rating #>> '{}' AS rating FROM ratings) given
     GROUP BY rating, source
+    ${asks ? ATTRIBUTE_COUNTS : Prisma.empty}`;
+}
+
+/**
+ * What is asked about a box or an entity, as values and not read out of the
+ * stored schema in here: the planner takes every list in a JSON value for a
+ * long one, and three of them in each other made it compile the statement for
+ * seconds.
+ */
+const attributeTables = (asks: AttributeAsks) => Prisma.sql`,
+    asked (label, key, type) AS (
+      VALUES ${Prisma.join(
+        asks.list.map((a) => Prisma.sql`(${a.label}::text, ${a.key}::text, ${a.type}::text)`),
+      )}
+    ),
+    said AS (
+      SELECT DISTINCT a.id, a.source, a.n, k.label, k.key, k.type,
+        o.value->'attributes'->>k.key AS value
+      FROM answers a
+      CROSS JOIN LATERAL jsonb_array_elements(
+        ${arrayAt(Prisma.sql`a.answer->${asks.objects}::text`)}
+      ) o
+      JOIN asked k ON k.label = o.value->>'label'
+    )`;
+
+const ATTRIBUTE_COUNTS = Prisma.sql`
     UNION ALL
     -- the parts of a name as a list, since a label can hold any character
     SELECT 'attribute', jsonb_build_array(label, key)::text, source, sum(n)::int
@@ -465,6 +476,18 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     SELECT 'attributeGap', jsonb_build_array(label, key)::text, source, sum(n)::int
     FROM said WHERE value IS NULL
     GROUP BY label, key, source`;
+
+/** The attributes a schema asks for and where its answers keep the objects; null without any. */
+type AttributeAsks = {
+  objects: 'spans' | 'boxes';
+  list: Array<{ label: string; key: string; type: string }>;
+};
+
+function attributeAsks(schema: TaskSchema): AttributeAsks | null {
+  const list = labelsWithAttributes(schema).flatMap(({ label, attributes }) =>
+    attributes.map(({ key, type }) => ({ label, key, type })),
+  );
+  return list.length > 0 ? { objects: schema.kind === 'ner' ? 'spans' : 'boxes', list } : null;
 }
 
 export type UpdateProjectResult =
