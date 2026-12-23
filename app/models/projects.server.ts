@@ -13,6 +13,7 @@ import {
   USUAL_SETUP,
 } from '~/domain/project-setup';
 import {
+  attributeUse,
   breakingChanges,
   diffSchema,
   type AnswerCounts,
@@ -244,6 +245,14 @@ export async function schemaUsage(projectId: string, db: Db = prisma): Promise<S
     }
     return result;
   };
+  // The database writes the parts of the name as a JSON list of its own layout.
+  const byAttribute = (metric: string) =>
+    new Map(
+      [...byName(metric)].map(([name, where]) => {
+        const [label, key, value] = JSON.parse(name) as [string, string, string?];
+        return [attributeUse(label, key, value), where];
+      }),
+    );
   return {
     tasks: rows.find((row) => row.metric === 'tasks')?.count ?? 0,
     answers: counts('answers'),
@@ -254,6 +263,8 @@ export async function schemaUsage(projectId: string, db: Db = prisma): Promise<S
     dimensions: byName('dimension'),
     inputs: byName('input'),
     options: byName('option'),
+    attributes: byAttribute('attribute'),
+    attributeGaps: byAttribute('attributeGap'),
   };
 }
 
@@ -380,6 +391,31 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
       FROM entered v
       CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`v.value`)}) e
       WHERE v.type = 'multi_choice'
+    ),
+    -- what is asked about a box or an entity as it is saved now; no rows for
+    -- a project without attributes, and then the answers are not taken apart
+    asked AS (
+      SELECT e.value->>'name' AS label, k.value->>'key' AS key, k.value->>'type' AS type
+      FROM "Project" p
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`p.schema->'entities'`)}) e
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`e.value->'attributes'`)}) k
+      WHERE p.id = ${projectId}
+      UNION ALL
+      SELECT l.key, k.value->>'key', k.value->>'type'
+      FROM "Project" p
+      CROSS JOIN LATERAL jsonb_each(${objectAt(Prisma.sql`p.schema->'attributes'`)}) l
+      CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`l.value`)}) k
+      WHERE p.id = ${projectId}
+    ),
+    said AS (
+      SELECT DISTINCT a.id, a.source, a.n, k.label, k.key, k.type,
+        o.value->'attributes'->>k.key AS value
+      FROM asked k
+      JOIN answers a ON true
+      CROSS JOIN LATERAL jsonb_array_elements(
+        ${arrayAt(Prisma.sql`a.answer->'spans'`)} || ${arrayAt(Prisma.sql`a.answer->'boxes'`)}
+      ) o
+      WHERE o.value->>'label' = k.label
     )
     SELECT 'tasks' AS metric, NULL::text AS name, NULL::text AS source, count(*)::int AS count
     FROM "Task" WHERE "projectId" = ${projectId}
@@ -415,7 +451,20 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     UNION ALL
     SELECT 'option', 'rating:' || rating, source, sum(n)::int
     FROM (SELECT DISTINCT id, source, n, rating #>> '{}' AS rating FROM ratings) given
-    GROUP BY rating, source`;
+    GROUP BY rating, source
+    UNION ALL
+    -- the parts of a name as a list, since a label can hold any character
+    SELECT 'attribute', jsonb_build_array(label, key)::text, source, sum(n)::int
+    FROM (SELECT DISTINCT id, source, n, label, key FROM said WHERE value IS NOT NULL) used
+    GROUP BY label, key, source
+    UNION ALL
+    SELECT 'attribute', jsonb_build_array(label, key, value)::text, source, sum(n)::int
+    FROM said WHERE value IS NOT NULL AND type <> 'short_text'
+    GROUP BY label, key, value, source
+    UNION ALL
+    SELECT 'attributeGap', jsonb_build_array(label, key)::text, source, sum(n)::int
+    FROM said WHERE value IS NULL
+    GROUP BY label, key, source`;
 }
 
 export type UpdateProjectResult =
