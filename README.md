@@ -22,10 +22,11 @@ or fix the work.
   JSON. For custom forms a palette, a page and the properties of each part,
   by drag and drop, buttons or keys; for the other kinds lists of labels,
   entity types with colours, rubric dimensions and what to ask about a
-  conversation. A preview beside it can be tried out on an example or on a
+  conversation. A tree of labels is written as indented lines or comes from a
+  CSV. A preview beside it can be tried out on an example or on a
   task of the project, with undo and redo and the JSON one tab away
 - **Project templates**: save a project's setup (task page, instructions,
-  settings, checks, review stages and rate) and start the next one from it. Nine come with
+  settings, checks, review stages and rate) and start the next one from it. Ten come with
   the app, from chat response rating to objects in street scenes, each with
   instructions and an example to try. Picking one fills the form of a new
   project and creates nothing yet. Templates go to another organisation as a
@@ -36,6 +37,12 @@ or fix the work.
   with a rubric (A vs B preference, 1-5 scores per dimension for both sides,
   written rationale), bounding boxes on images, rated conversations and custom
   forms
+- **Labels in a tree** for text and image classification: up to 2,000 labels in
+  8 levels. Annotators see one level at a time, the keys 1 to 9 pick what is on
+  the screen, and a search finds a label on any level. A project can let an
+  answer stop at a branch. The right branch with the wrong label counts in
+  part in agreement and gold scores, with the exact match next to it, and the
+  export has the whole path
 - **Rated conversations**: chats with a model, with system prompts, tool calls
   and code. Every answer of the assistant gets ratings and tags and can be
   rewritten; the chat as a whole gets the turn where it went wrong and ratings
@@ -281,13 +288,14 @@ docker compose up --build
 ```
 
 Open http://localhost:4421. On first start the database is migrated and a demo
-organisation, _Harbor Data Labs_, is created with twelve projects. Seven are
+organisation, _Harbor Data Labs_, is created with thirteen projects. Seven are
 there for the labeling kinds, one each, with a few weeks of reviewed work,
 gold tasks and a qualification test. The others show one thing each:
 
 - _Support ticket topics_: the middle of a run, for the Progress tab
 - _Incident report severity_: two review stages
 - _Four assistants compared_: results by model
+- _Product categories_: labels in a tree, with half-right answers
 - _Reasons for returns_: a sign of careless work to look at
 - _Travel support messages_: a client who accepts batches
 

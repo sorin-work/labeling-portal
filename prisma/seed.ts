@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 
 import { seedClients } from './seed-clients';
 import { seedInstructionVersions } from './seed-instructions';
+import { seedLabelTree } from './seed-label-tree';
 import { seedLayouts } from './seed-layouts';
 import {
   seedBoxActivity,
@@ -353,6 +354,9 @@ async function main() {
   await seedStages(prisma, org.id, {
     manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedLabelTree(prisma, org.id, {
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
   await seedClients(prisma, org.id, {
