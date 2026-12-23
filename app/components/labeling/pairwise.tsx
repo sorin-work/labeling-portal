@@ -14,6 +14,7 @@ import { cx } from '../ui';
 
 import type { LabelingProps } from './index';
 import { ScrollPane, TaskAnswer, TaskPanes, TaskSource } from './panes';
+import { focusedScores, focusScores, Rationale, ScoreButtons } from './rubric';
 import { useInterfaceHotkeys } from './use-hotkeys';
 
 // The preference starts out unset; the server rejects drafts without one.
@@ -24,61 +25,6 @@ const EMPTY = {
 } as unknown as PairwiseAnswer;
 
 const groupId = (group: ScoreGroup) => `${group.side}:${group.dimension}`;
-
-/**
- * One score row: real radio buttons, so the group is one tab stop and the
- * arrow keys choose, as in any radio group. The digits are handled by the
- * interface, which finds the group through `data-score-group`.
- */
-function ScoreButtons({
-  name,
-  label,
-  group,
-  value,
-  onPick,
-  readOnly,
-}: {
-  name: string;
-  label: string;
-  group: ScoreGroup;
-  value: number | undefined;
-  onPick: (n: number) => void;
-  readOnly?: boolean;
-}) {
-  return (
-    <div
-      className="flex gap-1"
-      role="radiogroup"
-      aria-label={label}
-      data-score-group={groupId(group)}
-    >
-      {[1, 2, 3, 4, 5].map((n) => (
-        <label key={n} className="relative">
-          <input
-            type="radio"
-            name={name}
-            value={n}
-            checked={value === n}
-            disabled={readOnly}
-            onChange={() => onPick(n)}
-            className="peer sr-only"
-          />
-          <span
-            className={cx(
-              'grid h-7 w-7 place-items-center rounded text-xs font-medium ring-1',
-              'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-600',
-              value === n ? 'bg-indigo-600 text-white ring-indigo-600' : 'bg-white ring-slate-300',
-              !readOnly && 'cursor-pointer',
-              !readOnly && value !== n && 'hover:bg-slate-50',
-            )}
-          >
-            {n}
-          </span>
-        </label>
-      ))}
-    </div>
-  );
-}
 
 export function PairwiseRubric({
   schema,
@@ -98,29 +44,18 @@ export function PairwiseRubric({
     ...(schema.allowTie ? [{ value: 'tie' as const, label: 'About the same' }] : []),
     { value: 'B', label: 'B is better' },
   ];
-  const length = draft.rationale.trim().length;
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   const groups = scoreGroups(schema.dimensions.map((d) => d.key));
 
-  /** Puts the cursor on a score group: on its chosen score, else on the first. */
-  const focusGroup = (group: ScoreGroup, score?: number) => {
-    const row = Array.from(
-      root.current?.querySelectorAll<HTMLElement>('[data-score-group]') ?? [],
-    ).find((el) => el.dataset.scoreGroup === groupId(group));
-    const inputs = Array.from(row?.querySelectorAll<HTMLInputElement>('input') ?? []);
-    const wanted = score ?? draft.scores[group.side][group.dimension];
-    (inputs.find((input) => Number(input.value) === wanted) ?? inputs[0])?.focus();
-  };
+  const focusGroup = (group: ScoreGroup, score?: number) =>
+    focusScores(root.current, groupId(group), score ?? draft.scores[group.side][group.dimension]);
 
   const inUse = useInterfaceHotkeys(schema, readOnly, (hit) => {
     if (hit.action === 'score') {
       // the group that has focus, or the first one that has no score yet
-      const at = document.activeElement?.closest<HTMLElement>('[data-score-group]');
-      const focused =
-        at && root.current?.contains(at)
-          ? (groups.find((g) => groupId(g) === at.dataset.scoreGroup) ?? null)
-          : null;
+      const at = focusedScores(root.current);
+      const focused = groups.find((g) => groupId(g) === at) ?? null;
       const target = scoreTarget(groups, focused, draft.scores);
       if (!target) return false;
       const score = hit.index + 1;
@@ -200,7 +135,7 @@ export function PairwiseRubric({
                     <ScoreButtons
                       name={`${id}-a-${dim.key}`}
                       label={`${dim.label} for A`}
-                      group={{ dimension: dim.key, side: 'a' }}
+                      group={groupId({ dimension: dim.key, side: 'a' })}
                       value={draft.scores.a[dim.key]}
                       onPick={(n) => setScore('a', dim.key, n)}
                       readOnly={readOnly}
@@ -210,7 +145,7 @@ export function PairwiseRubric({
                     <ScoreButtons
                       name={`${id}-b-${dim.key}`}
                       label={`${dim.label} for B`}
-                      group={{ dimension: dim.key, side: 'b' }}
+                      group={groupId({ dimension: dim.key, side: 'b' })}
                       value={draft.scores.b[dim.key]}
                       onPick={(n) => setScore('b', dim.key, n)}
                       readOnly={readOnly}
@@ -267,33 +202,14 @@ export function PairwiseRubric({
               })}
             </div>
           </fieldset>
-          <div>
-            <label
-              htmlFor={`${id}-rationale`}
-              className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500"
-            >
-              Rationale
-            </label>
-            <textarea
-              id={`${id}-rationale`}
-              rows={4}
-              readOnly={readOnly}
-              value={draft.rationale}
-              onChange={(event) => update({ rationale: event.target.value })}
-              placeholder="Why is one response better? Point to specific problems."
-              className="block w-full rounded-md px-3 py-2 text-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600"
-            />
-            {!readOnly && (
-              <p
-                className={cx(
-                  'mt-1 text-xs',
-                  length < schema.minRationaleLength ? 'text-amber-700' : 'text-slate-500',
-                )}
-              >
-                {length} / {schema.minRationaleLength} characters minimum
-              </p>
-            )}
-          </div>
+          <Rationale
+            id={`${id}-rationale`}
+            value={draft.rationale}
+            onChange={(rationale) => update({ rationale })}
+            minLength={schema.minRationaleLength}
+            placeholder="Why is one response better? Point to specific problems."
+            readOnly={readOnly}
+          />
         </div>
       </TaskAnswer>
     </TaskPanes>

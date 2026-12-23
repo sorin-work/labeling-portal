@@ -45,6 +45,26 @@ body {
   overflow-y: auto;
 }
 
+/* The order of a ranking stays in sight while the responses are read. */
+.ranking-order {
+  margin-inline: -0.375rem;
+  padding: 0.5rem 0.375rem;
+  background: var(--color-white);
+  border-bottom: 1px solid var(--color-slate-200);
+}
+/* not in a low or zoomed window, where it would leave nothing to read */
+@media (min-height: 32rem) {
+  .ranking-order {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  /* what takes the focus must not end up under it */
+  .ranking-order ~ * :is(a, button, input, textarea, [tabindex]) {
+    scroll-margin-top: 14rem;
+  }
+}
+
 /* A chat scrolls in an area of its own, so that the ratings of a turn stay
    where they are. On a split page the whole left side does that already. */
 .conversation {
