@@ -360,7 +360,7 @@ Both answers, and the 409 of `duplicates=stop`, also have `duplicates`:
 ### `GET /api/v1/projects/:id/export` (`read`)
 
 The same file as the download on the export page, with the same parameters:
-`format` (`jsonl`, `csv`, `coco`, `conll`, `yolo`, `voc`), `scope`
+`format` (`jsonl`, `csv`, `coco`, `conll`, `yolo`, `voc`, `pairs`), `scope`
 (`complete` or `all`), `batch`, `annotators=email` and `versions=yes`. Managers
 and admins.
 Every download is recorded in the audit trail; a `HEAD` request gets the

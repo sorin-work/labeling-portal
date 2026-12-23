@@ -298,13 +298,13 @@ Sets the expected answer of tasks. A regular task becomes a gold task by it, if 
 
 The same file as on the export page. Every download is recorded in the audit trail; HEAD gets the headers only and is not. For project managers and admins.
 
-| Parameter    | In    | What it says                                             |
-| ------------ | ----- | -------------------------------------------------------- |
-| `format`     | query | jsonl, csv, coco, yolo, voc, conll; jsonl when left out. |
-| `scope`      | query | all: unfinished tasks too. Else finished ones.           |
-| `batch`      | query | Only this batch, by its id.                              |
-| `annotators` | query | email: addresses in place of pseudonyms.                 |
-| `versions`   | query | yes: under which instructions work was done.             |
+| Parameter    | In    | What it says                                                    |
+| ------------ | ----- | --------------------------------------------------------------- |
+| `format`     | query | jsonl, csv, coco, yolo, voc, conll, pairs; jsonl when left out. |
+| `scope`      | query | all: unfinished tasks too. Else finished ones.                  |
+| `batch`      | query | Only this batch, by its id.                                     |
+| `annotators` | query | email: addresses in place of pseudonyms.                        |
+| `versions`   | query | yes: under which instructions work was done.                    |
 
 | Status | When                                                               |
 | ------ | ------------------------------------------------------------------ |
@@ -350,13 +350,13 @@ One version with the schema of that day, how many tasks each part has, and which
 
 The same file as on the page of the version, and the same bytes every time. X-Missing-Tasks says how many of its tasks were deleted since. Every download is recorded in the audit trail; HEAD gets the headers only and is not. For project managers and admins.
 
-| Parameter    | In    | What it says                                             |
-| ------------ | ----- | -------------------------------------------------------- |
-| `format`     | query | jsonl, csv, coco, yolo, voc, conll; jsonl when left out. |
-| `part`       | query | train, validation, test; all when left out.              |
-| `annotators` | query | email: addresses in place of pseudonyms.                 |
-| `versions`   | query | yes: under which instructions work was done.             |
-| `split`      | query | yes: the part of each task, in jsonl and csv.            |
+| Parameter    | In    | What it says                                                    |
+| ------------ | ----- | --------------------------------------------------------------- |
+| `format`     | query | jsonl, csv, coco, yolo, voc, conll, pairs; jsonl when left out. |
+| `part`       | query | train, validation, test; all when left out.                     |
+| `annotators` | query | email: addresses in place of pseudonyms.                        |
+| `versions`   | query | yes: under which instructions work was done.                    |
+| `split`      | query | yes: the part of each task, in jsonl and csv.                   |
 
 | Status | When                                                               |
 | ------ | ------------------------------------------------------------------ |

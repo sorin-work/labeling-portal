@@ -26,7 +26,7 @@ from ._rows import MAX_BYTES, Row, Rows
 from .errors import LabelingError, NotFinished
 
 DuplicateChoice = Literal["import", "skip", "stop"]
-Format = Literal["jsonl", "csv", "coco", "yolo", "voc", "conll"]
+Format = Literal["jsonl", "csv", "coco", "yolo", "voc", "conll", "pairs"]
 Part = Literal["train", "validation", "test"]
 Status = Literal["ACTIVE", "PAUSED", "ARCHIVED"]
 

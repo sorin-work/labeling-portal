@@ -42,7 +42,7 @@ the file `labeling login` writes. There is no option for the token: it would
 stay in the history of the shell.
 """
 
-FORMATS = ("jsonl", "csv", "coco", "yolo", "voc", "conll")
+FORMATS = ("jsonl", "csv", "coco", "yolo", "voc", "conll", "pairs")
 
 
 def clean(text: str) -> str:
