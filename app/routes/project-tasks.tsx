@@ -45,6 +45,7 @@ import {
   type MovePlan,
   type MoveTarget,
 } from '~/models/task-bulk.server';
+import { makePracticeCopies, planPractice, type PracticePlan } from '~/models/practice-make.server';
 import {
   countTasks,
   listTaskAnnotators,
@@ -169,6 +170,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     actions: {
       move: manages ? await moveTargets(project.id) : null,
       gold: manages ? await openBatches(project.id) : null,
+      practice: manages && project.status !== 'ARCHIVED',
       export: can(role, 'exportLabels')
         ? exportFormatsFor(schema).map(({ name, label, hint }) => ({ name, label, hint }))
         : null,
@@ -205,11 +207,18 @@ const goldPlan = ({ ids, leftOut, notes, target, digest }: GoldPlan) => ({
   digest,
 });
 
+const practicePlan = ({ ids, ...plan }: PracticePlan) => ({
+  ...plan,
+  tasks: ids.length,
+  target: '',
+  from: [],
+});
+
 /**
  * POST. `view-*` keeps, changes and deletes saved views, for everyone who may
  * open the page by the rules of `task-views.server.ts`. `plan-*` says what an
- * action on the selected tasks would do; `move` and `gold` do it, if it is
- * still what was confirmed. Those need `manageProjects`, and `plan-export`
+ * action on the selected tasks would do; `move`, `gold` and `practice` do it,
+ * if it is still what was confirmed. Those need `manageProjects`, and `plan-export`
  * needs `exportLabels` like the download it leads to.
  */
 export async function action({ request, params }: Route.ActionArgs) {
@@ -279,6 +288,22 @@ export async function action({ request, params }: Route.ActionArgs) {
       const planned = await planGold(project, selection, target);
       if (!planned.ok) return reply({ error: planned.message }, 409);
       return reply({ plan: goldPlan(planned.plan) });
+    }
+    case 'plan-practice': {
+      const planned = await planPractice(project, selection);
+      if (!planned.ok) return reply({ error: planned.message }, 409);
+      return reply({ plan: practicePlan(planned.plan) });
+    }
+    case 'practice': {
+      const made = await makePracticeCopies(project, selection, digest, current.user.id);
+      if (!made.ok && made.error === 'changed') {
+        return reply({ plan: practicePlan(made.plan), changed: true }, 409);
+      }
+      if (!made.ok) return reply({ error: made.message }, 409);
+      const n = made.created;
+      return reply({
+        done: `Made ${n} practice task${n === 1 ? '' : 's'}. Write why ${n === 1 ? 'its answer is' : 'their answers are'} right under Practice tasks in the settings, and people get ${n === 1 ? 'it' : 'them'}.`,
+      });
     }
     case 'move': {
       const moved = await moveTasks(project, selection, moveTo, digest, current.user.id);

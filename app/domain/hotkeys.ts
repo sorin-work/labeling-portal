@@ -25,7 +25,7 @@ import {
  * is part of typing the character. '*' stands for any other key.
  */
 
-export type Page = 'work' | 'review' | 'revise' | 'qualityAudit';
+export type Page = 'work' | 'review' | 'revise' | 'practice' | 'qualityAudit';
 
 export type KeyBinding = {
   action: string;
@@ -290,6 +290,22 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
         typing: true,
         commits: true,
       },
+    ],
+  },
+  practice: {
+    labeling: 'answering',
+    keys: [
+      {
+        action: 'check',
+        keys: ['Mod+Enter'],
+        label: 'Check your answer',
+        when: 'answering',
+        typing: true,
+        commits: true,
+      },
+      { action: 'next', keys: ['n'], label: 'After the answer: go on', when: 'reading' },
+      { action: 'again', keys: ['t'], label: 'After the answer: try again', when: 'reading' },
+      INSTRUCTIONS_KEY,
     ],
   },
   revise: {

@@ -116,11 +116,11 @@ describe('who gets which', () => {
     expect(tabsOf('ANNOTATOR', { lowAgreement: true, audits: true })).toEqual(['Overview']);
   });
 
-  it('as other pages of a project: an annotator only gets the instructions', () => {
+  it('as other pages of a project: an annotator gets the instructions and practice', () => {
     const others = projectPages(projectRights((c) => can('ANNOTATOR', c))).filter(
       (page: ProjectPage) => !page.tab,
     );
-    expect(others.map((p) => p.label)).toEqual(['Instructions']);
+    expect(others.map((p) => p.label)).toEqual(['Instructions', 'Practice']);
   });
 
   it('as actions, by the status the project has', () => {

@@ -1,9 +1,10 @@
 import { formatCents, parseMoney, type PayoutLine, type ProjectPayout } from './payouts';
 
 /**
- * What somebody is paid besides their work: the pay for reviews, and amounts
- * an admin added or took off (`PayLine`). A pay line is made once and never
- * changed; another line puts it right. See docs/architecture.md, "Pay lines".
+ * What somebody is paid besides their work: the pay for reviews, the pay for
+ * practice where a project has it, and amounts an admin added or took off
+ * (`PayLine`). A pay line is made once and never changed; another line puts it
+ * right. See docs/architecture.md, "Pay lines".
  */
 
 /** What one line can be, either way. A typing mistake should not become a year's pay. */
@@ -210,6 +211,10 @@ export type PayStatement = PayoutLine & {
   reviews: ProjectPayout[];
   decisions: number;
   reviewCents: number;
+  /** pay for practice; `tasks` of a block is the number of first tries */
+  practice: ProjectPayout[];
+  practised: number;
+  practiceCents: number;
   entries: PayEntry[];
   entryCents: number;
   /** all of it together; can be below zero */
@@ -227,14 +232,15 @@ export function carriedOf(balanceCents: number): number {
 }
 
 /**
- * Puts together what a period holds for each person. `work` and `reviews` come
- * from `computePayouts`, which prices them and does all the rounding; here
- * whole cents are only added up.
+ * Puts together what a period holds for each person. `work`, `reviews` and
+ * `practice` come from `computePayouts`, which prices them and does all the
+ * rounding; here whole cents are only added up.
  */
 export function payStatements(
   work: readonly PayoutLine[],
   reviews: readonly PayoutLine[],
   entries: readonly PayEntry[],
+  practice: readonly PayoutLine[] = [],
 ): PayStatement[] {
   const statements = new Map<string, PayStatement>();
   const of = (person: { userId: string; name: string; email: string }) => {
@@ -244,6 +250,7 @@ export function payStatements(
     const empty: PayStatement = {
       ...{ userId, name, email, tasks: 0, seconds: 0, amountCents: 0, projects: [] },
       ...{ reviews: [], decisions: 0, reviewCents: 0, entries: [], entryCents: 0, balanceCents: 0 },
+      ...{ practice: [], practised: 0, practiceCents: 0 },
     };
     statements.set(userId, empty);
     return empty;
@@ -255,6 +262,12 @@ export function payStatements(
     statement.decisions = line.tasks;
     statement.reviewCents = line.amountCents;
   }
+  for (const line of practice) {
+    const statement = of(line);
+    statement.practice = line.projects;
+    statement.practised = line.tasks;
+    statement.practiceCents = line.amountCents;
+  }
   for (const entry of entries) {
     const statement = of(entry);
     statement.entries.push(entry);
@@ -262,7 +275,7 @@ export function payStatements(
   }
   const all = [...statements.values()];
   for (const s of all) {
-    s.balanceCents = s.amountCents + s.reviewCents + s.entryCents;
+    s.balanceCents = s.amountCents + s.reviewCents + s.practiceCents + s.entryCents;
     s.entries.sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
   }
   return all.sort((a, b) => a.name.localeCompare(b.name));

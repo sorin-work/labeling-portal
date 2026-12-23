@@ -126,6 +126,7 @@ enum PayMode {
 enum PayRunLineKind {
   WORK
   REVIEW
+  PRACTICE
 }
 
 /// LINE: an amount an admin added or took off. CARRY: what was below zero when a
@@ -341,6 +342,8 @@ model User {
   clientReturnsSettled  ClientReturn[]         @relation("ClientReturnResolvedBy")
   reviewPay             ReviewPay[]
   fileUploads           FileUpload[]
+  practiceAnswers       PracticeAnswer[]
+  practicePay           PracticePay[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -431,6 +434,8 @@ model Project {
   rateCents                Int                    @default(0)
   /// cents a reviewer gets for each decision; empty: reviews are not paid
   reviewRateCents          Int?
+  /// whether the first pass through a practice task is paid, at the rate above
+  practicePaid             Boolean                @default(false)
   /// the last day (UTC, included) the work should be done by; empty is no due date
   dueDate                  DateTime?              @db.Date
   /// what the project may cost in all, in cents; empty is no budget
@@ -485,6 +490,8 @@ model Project {
   clientVerdicts           ClientVerdict[]
   clientReturns            ClientReturn[]
   reviewPay                ReviewPay[]
+  practiceTasks            PracticeTask[]
+  practicePay              PracticePay[]
   datasetVersions          DatasetVersion[]
   datasetAnswers           DatasetAnswer[]
   storedFiles              StoredFile[]
@@ -1305,6 +1312,7 @@ model PayRun {
   lines        PayRunLine[]
   assignments  Assignment[]
   reviewPay    ReviewPay[]
+  practicePay  PracticePay[]
   payLines     PayLine[]    @relation("PaidLines")
   carriedOut   PayLine[]    @relation("CarriedFrom")
 
@@ -2314,4 +2322,73 @@ model ExportSent {
   schedule   ExportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
 
   @@id([scheduleId, taskId])
+}
+
+/// An example to learn from: what a task shows, the right answer and why. Not a
+/// `Task`, so that nothing that counts, hands out or exports tasks can see it.
+/// Its content is never that of a gold task or a test question.
+model PracticeTask {
+  id          String           @id @default(cuid())
+  projectId   String
+  /// its number and its place in the round
+  position    Int
+  data        Json
+  answer      Json
+  /// Markdown; people get the task once there is one
+  explanation String           @default("")
+  createdAt   DateTime         @default(now())
+  /// taken out by a manager; kept, because people know its answer
+  removedAt   DateTime?
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  answers     PracticeAnswer[]
+  pay         PracticePay[]
+
+  @@unique([projectId, position])
+}
+
+/// What one person answered to a practice task: the first try, which the
+/// numbers for managers count, and the last one, which the person sees again.
+model PracticeAnswer {
+  id             String       @id @default(cuid())
+  practiceTaskId String
+  userId         String
+  firstAnswer    Json
+  firstRight     Boolean
+  firstAt        DateTime
+  /// the version of the instructions at the first try; empty when there was none
+  instructions   Int?
+  lastAnswer     Json
+  lastRight      Boolean
+  lastAt         DateTime
+  tries          Int          @default(1)
+  practiceTask   PracticeTask @relation(fields: [practiceTaskId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([practiceTaskId, userId])
+  @@index([userId])
+}
+
+/// What somebody's first try at a practice task pays, where the project pays for
+/// practice, at the rate of that moment. A table of its own as for `ReviewPay`.
+model PracticePay {
+  id             String       @id @default(cuid())
+  practiceTaskId String
+  projectId      String
+  userId         String
+  payMode        PayMode
+  rateCents      Int
+  /// the time that was credited; 0 for pay per task
+  seconds        Int          @default(0)
+  payableAt      DateTime
+  /// the pay run that paid it; once set, nothing here changes
+  payRunId       String?
+  practiceTask   PracticeTask @relation(fields: [practiceTaskId], references: [id], onDelete: Cascade)
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payRun         PayRun?      @relation(fields: [payRunId], references: [id], onDelete: NoAction)
+
+  @@unique([practiceTaskId, userId])
+  @@index([projectId, payableAt])
+  @@index([userId, payableAt])
+  @@index([payRunId])
 }

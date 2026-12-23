@@ -46,7 +46,7 @@ function row(n: number, more: Partial<Row> = {}): Row {
 const picture = (n: number) => ({ src: `https://pictures.example/${n}.jpg`, more: 0, boxes: null });
 
 function page(query: string, more: Partial<Data> = {}): Data {
-  const manages = { move: [], gold: [], export: [] };
+  const manages = { move: [], gold: [], practice: true, export: [] };
   return {
     projectId: 'p1',
     view: readTaskView(new URLSearchParams(query)),

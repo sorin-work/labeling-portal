@@ -115,6 +115,7 @@ describe('the overview', () => {
     needsQualification: false,
     activeAssignmentId: null,
     canAnnotate: true,
+    practice: { done: 0, of: 0 },
     progress: null,
     choices: { title: 'Labels (pick one)', items: ['positive', 'negative'] },
     mustRead: true,

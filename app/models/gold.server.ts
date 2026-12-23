@@ -25,6 +25,7 @@ import { logActivity } from './activity.server';
 import { audiencesOf } from './audience.server';
 import { goldScoresChanged } from './automation-events.server';
 import { notify } from './notifications.server';
+import { KNOWN_FROM_PRACTICE, lockPracticeLine, practiceContent } from './practice-content.server';
 import { projectSchema } from './projects.server';
 
 type Tx = Prisma.TransactionClient;
@@ -482,7 +483,8 @@ export async function openBatches(
  * recent, one for the same people first), and so to the people that batch is
  * for, at the position of one of that batch's open tasks picked at
  * random, and it does not take the original's external id. An original has
- * at most one live copy.
+ * at most one live copy. What people practised cannot be copied: they saw its
+ * answer.
  */
 export async function promoteToGold(
   project: Project,
@@ -496,6 +498,7 @@ export async function promoteToGold(
   if (ids.length === 0) return { created: [], skipped: [] };
   return retryOnLockConflict(() =>
     prisma.$transaction(async (tx) => {
+      await lockPracticeLine(tx, project.id);
       // two managers promoting the same task wait for each other here, and so
       // does bringing back a retired copy of one of them
       await tx.$queryRaw`
@@ -531,6 +534,13 @@ export async function promoteToGold(
           where: { batchId: batch.id, suggestionHeldOut: { not: null } },
         })) > 0;
 
+      // with the schema as it is saved: a save of another one waits for this copy
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${project.id} FOR SHARE`;
+      const saved = await tx.project.findUniqueOrThrow({
+        where: { id: project.id },
+        select: { schema: true },
+      });
+      const isPractice = await practiceContent(tx, project.id, projectSchema(saved));
       const outcome: PromoteOutcome = { created: [], skipped: [] };
       for (const id of ids) {
         const source = sources.find((s) => s.id === id);
@@ -552,6 +562,10 @@ export async function promoteToGold(
           continue;
         }
         const data = source.data as Record<string, unknown>;
+        if (isPractice(data) !== undefined) {
+          skip(KNOWN_FROM_PRACTICE);
+          continue;
+        }
         const parsed = goldFromConsensus(schema, data, source.consensus);
         if (!parsed) {
           skip('nothing in its consensus can be scored');

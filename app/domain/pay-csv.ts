@@ -10,7 +10,7 @@ import { centsToDecimal, type ProjectPayout } from './payouts';
  */
 
 export type PayRow = { name: string; email: string } & (
-  | ({ type: 'work' | 'review' } & Omit<ProjectPayout, 'projectId'>)
+  | ({ type: 'work' | 'review' | 'practice' } & Omit<ProjectPayout, 'projectId'>)
   | ({ type: 'entry' } & Pick<PayEntry, 'kind' | 'amountCents' | 'reason' | 'projectName' | 'day'>)
 );
 
@@ -71,6 +71,6 @@ function cellsOf(row: PayRow): { cells: CsvCell[]; extra: CsvCell[] } {
       review ? '' : (row.seconds / 3600).toFixed(2),
       centsToDecimal(row.amountCents),
     ],
-    extra: [review ? 'review' : 'work', '', ''],
+    extra: [row.type, '', ''],
   };
 }

@@ -469,6 +469,15 @@ function CostCard({
           },
         ]
       : []),
+    ...(money.practiceCents > 0
+      ? [
+          {
+            label: 'Cost so far: pay for practice',
+            color: COST_COLORS[0],
+            value: formatCents(money.practiceCents),
+          },
+        ]
+      : []),
     ...(money.lineCents !== 0
       ? [
           {

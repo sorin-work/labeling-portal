@@ -8,7 +8,7 @@ import {
   type DuplicateChoice,
   type DuplicateReport,
 } from '~/domain/duplicates';
-import { readImportFile, type ImportError } from '~/domain/import';
+import { MAX_REPORTED_ERRORS, readImportFile, type ImportError } from '~/domain/import';
 import {
   DEMO_IMPORT_BYTES,
   DEMO_IMPORT_ROWS,
@@ -175,7 +175,7 @@ export async function importFile(
   // the uploads have been read; one that cannot be removed now goes within a day
   if (created.ok) await undoFiles(files?.done);
   const columns = savedColumns(project);
-  const result = settled(created);
+  const result = settled(created, outcome.format === 'JSON' ? 'item' : 'line');
   if (!result.ok) return result;
   return {
     ...result,
@@ -203,7 +203,7 @@ export async function undoFiles(remove: (() => Promise<void>) | undefined): Prom
   await remove?.().catch((error: unknown) => logError('could not remove files', error));
 }
 
-function settled(result: CreateBatchResult): ImportFileResult {
+function settled(result: CreateBatchResult, unit?: 'line' | 'item'): ImportFileResult {
   if (result.ok) return result;
   if (result.error === 'key_reused') {
     return {
@@ -226,5 +226,15 @@ function settled(result: CreateBatchResult): ImportFileResult {
   }
   if (result.error === 'files_changed') return { ok: false, status: 409, error: FILES_CHANGED };
   if (result.error === 'audience') return { ok: false, status: 400, error: result.message };
+  if (result.error === 'practice') {
+    return {
+      ok: false,
+      status: 409,
+      error: 'Nothing was imported: some of the gold tasks or test questions are practice tasks.',
+      errors: result.rows.slice(0, MAX_REPORTED_ERRORS),
+      more: Math.max(0, result.rows.length - MAX_REPORTED_ERRORS),
+      unit,
+    };
+  }
   return { ok: false, status: 409, error: SCHEMA_CHANGED };
 }

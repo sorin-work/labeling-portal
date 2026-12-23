@@ -48,6 +48,9 @@ tests/browser/      the main path and every page in Chromium (browser-tests.md)
 | `GoldRevision`         | A change to a gold task: who, when, why, the answer before and after |
 | `QueueSecret`          | The key of a project's queue hashes; no page ever gets it            |
 | `QualificationAttempt` | A graded attempt at a project's qualification test                   |
+| `PracticeTask`         | An example to learn from: the task, its right answer and the reason  |
+| `PracticeAnswer`       | What somebody said to one: the first try, and the last               |
+| `PracticePay`          | What a first try pays, where a project pays for practice             |
 | `QualityAudit`         | A random sample of accepted work, to measure how much of it is right |
 | `QualityAuditItem`     | One drawn submission: its answer as it stood, and what was found     |
 | `QualityAuditor`       | A reviewer a manager asked to work on a quality audit                |
@@ -803,6 +806,60 @@ tasks. `app/models/gold.server.ts` holds everything a manager can do to them;
   the task: no task id, no external id and no id column from the import row
   (`withoutImportId`). It sends `assignmentRef`, a reference cut from the
   assignment's id, which the task page and the batch search resolve.
+
+## Practice tasks
+
+A practice task has a right answer and an explanation in Markdown. Somebody
+answers it on `/projects/:id/practice/:practiceId`, sees at once what was
+right, what was not (`answer-diff.ts` in words) and why, and goes on or tries
+again. It is for learning: no pass mark, no clock on the page, and nothing of
+it in a quality number. The rules are in `app/domain/practice.ts`, the round
+in `app/models/practice.server.ts`, and making the tasks in
+`app/models/practice-make.server.ts`.
+
+- **Tables of their own.** Neither a `Task` nor an `Assignment` is written.
+  Every number about work, time, quality and pay is made from those two, and
+  one query that forgot to leave practice out would count it.
+  `tests/integration/practice-counts.test.ts` opens every page with such a
+  number before and after people practise and compares them.
+- **The answer stays on the server** until this person has answered.
+  `practiceFor` gives `mine: null` before that and while they try again, and
+  sends only the fields the task shows, since another column of the file may
+  give the answer away. The overview, the round and the qualification test
+  get counts and states. The test looks at the responses and not at the page.
+- **What is right** is what gold scoring compares. A box in nearly the right
+  place is right, free text is not compared, and neither are attributes,
+  questions, turns or scores that the right answer leaves out. A label in a
+  tree that is only half right is not right here, because the explanation is
+  about where to stop.
+- **The first try counts.** `PracticeAnswer` keeps the first answer, whether
+  it was right and the version of the instructions it was given under, and
+  apart from them the last one. The form says how many tries the page knew
+  of, so a form posted twice or a second tab writes nothing. A corrected right
+  answer is held against the stored answers in the same transaction.
+- **Never gold as well.** Somebody who practised has seen the answer. A gold
+  task or a test question and a practice task never have the same content, by
+  the measure of the import (`content-hash.ts`, wrapped by
+  `practice-content.ts`). Whatever makes one of them asks about the other
+  side: the import of tasks and of practice, gold copies from a page or in
+  bulk, gold answers through the API, a practice task by hand or as a copy,
+  and work moved over from another tool. An edit of the schema that would make
+  two of them the same is refused too. Retired gold counts, since it can come
+  back, and so do practice tasks that were taken out.
+- **One lock for that line.** All of these take the advisory lock
+  `practice:<projectId>` (`lockPracticeLine`) before they look and hold it to
+  the commit. It comes before every row lock and after the lock of an import.
+- **Taking one out** deletes it when nobody has answered it, and else hides it
+  and keeps the answers.
+- **Not ready** (`notReady`) is a task without an explanation, which is how a
+  copy of a finished task starts, or one whose right answer does not fit the
+  schema any more. People do not get it, and managers read why. An edit of the
+  schema is not held up by practice.
+- **Who sees what.** Managers see who practised and what most people get wrong
+  at the first try, by version of the instructions, on the members page and on
+  `/projects/:id/practice-tasks`. A task is called out once three people have
+  tried it. Everybody else sees their own answers only. People who manage
+  projects know the answers, so their own tries are in no number.
 
 ## Drafts
 
@@ -2326,9 +2383,9 @@ tenth of a second.
   rows of the pay report for all time, added up per block by the database and
   priced by the same `computePayouts`. An hourly project closed month by month
   can differ from it by a cent per block and month, as each is rounded alone.
-  The pay for its reviews and the pay lines that name the project are added
-  (`projectExtras` in `app/models/pay-report.server.ts`) and shown apart. The
-  budget is compared with all of it.
+  The pay for its reviews and for practice and the pay lines that name the
+  project are added (`projectExtras` in `app/models/pay-report.server.ts`) and
+  shown apart. The budget is compared with all of it.
 - **The cost to finish** (`app/domain/cost-forecast.ts`) is an estimate and
   the page says so. The low end pays for the answers still needed at the
   project's rate of today, plus what is handed in at its frozen rates. The
@@ -2808,7 +2865,8 @@ turns an entry into the sentence both pages show, and covers every action.
   reprioritised, paused, resumed and given to other people; teams made,
   renamed, filled and deleted; tags; people added to or removed from a
   project and qualification resets; gold tasks made, edited, retired, brought
-  back and rescored; tasks moved to another batch (how many, from where, which
+  back and rescored; practice tasks added, edited, taken out and brought back,
+  and whether practice is paid; tasks moved to another batch (how many, from where, which
   numbers) and shared views of the task table; review decisions (whose work, which task, the decision
   and the QA score); settled disputes; people added to the organisation, role
   changes, passwords an admin set, people removed, own password changes,
@@ -3276,9 +3334,10 @@ was closed, or as not paid yet. A closing is in the audit trail
   gold rescore or an overturned correction that leaves it accepted is still
   allowed. A run is never reopened. Mistakes and bonuses are pay lines (see
   "Pay lines"), which are paid with the next run.
-- **It pays reviews and pay lines too.** The close reads and marks the
-  `ReviewPay` and `PayLine` rows of the period in the same way as the work.
-  Reviews become `PayRunLine`s of the kind `REVIEW`; pay lines are in the run
+- **It pays reviews, practice and pay lines too.** The close reads and marks
+  the `ReviewPay`, `PracticePay` and `PayLine` rows of the period in the same
+  way as the work. Reviews become `PayRunLine`s of the kind `REVIEW`, practice
+  of the kind `PRACTICE`; pay lines are in the run
   as they are, since they never change. `PayRun.totalCents` is what is paid:
   each person's total, or nothing where it is below zero.
 - **Late credit goes to the next run.** Nothing may become payable inside a
@@ -3364,6 +3423,30 @@ the line with its reason on `/earnings`.
 - **The CSV** has the columns it always had while there is only work, so the
   file of an older run stays the same. As soon as a row is something else, all
   rows get `type`, `day` and `reason` behind the others.
+
+### Pay for practice
+
+Practice is unpaid unless a manager switches `Project.practicePaid` on, on the
+page of the practice tasks. Then the first try at each task is paid, right or
+wrong. `answerPractice` writes a `PracticePay` row in the transaction of the
+answer, with the pay mode and the rate of that moment, and a unique key on
+task and person keeps it to one.
+
+- **What is not paid**: trying again, what was answered while the switch was
+  off, a project that is not active, and people who manage projects, since
+  they set the rate and know the answers.
+- **By the hour** the active time of the page is credited through the clock
+  of the person (`CreditedInterval`), so no minute is paid twice. There is no
+  claim that says since when they worked, so the page gets the moment it was
+  opened, signed for this person and task (`practice-opened.server.ts`), and
+  sends it back. The credit goes back to that moment at most, and is never
+  more than one time limit. Somebody without any credited time is paid nothing
+  and the answer is stored all the same.
+- **In the reports** it is a part of its own beside reviews and pay lines: on
+  `/payouts`, `/earnings`, in the CSV (`practice` in the column `type`), in
+  the cost of the project, and in a pay run as lines of the kind `PRACTICE`.
+  The number of tasks and the amount for work stay what they were. The triggers
+  are those of review pay: it never changes, and never lands in a closed run.
 
 ### Pay for reviews
 

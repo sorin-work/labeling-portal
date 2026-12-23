@@ -258,10 +258,11 @@ export async function projectForecast(
 }
 
 export type ProjectMoney = {
-  /** everything: accepted work, pay for reviews, and pay lines that name the project */
+  /** everything: accepted work, pay for reviews and practice, and pay lines that name the project */
   soFarCents: number;
   workCents: number;
   reviewCents: number;
+  practiceCents: number;
   /** bonuses and corrections; can be below zero */
   lineCents: number;
   waitingCents: number;
@@ -285,7 +286,7 @@ export async function projectMoney(
     projectExtras(project.id),
     project.reviewRateCents === null ? 0 : decisionsSince(project.id, base.days[0]?.day),
   ]);
-  const soFarCents = cost.soFarCents + extras.reviewCents + extras.lineCents;
+  const soFarCents = cost.soFarCents + extras.reviewCents + extras.practiceCents + extras.lineCents;
   const labeling = costToFinish({
     today: base.today,
     days: base.days,

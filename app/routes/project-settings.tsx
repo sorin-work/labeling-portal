@@ -9,6 +9,7 @@ import { LlmSuggestLink } from '~/components/llm-suggest-form';
 import { ModelColumnsForm } from '~/components/model-columns-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
+import { PracticeTasksLink } from '~/components/practice/links';
 import { ReviewStagesForm } from '~/components/review-stages-form';
 import { SaveTemplateForm } from '~/components/templates/save-template-form';
 import { Alert, Button, Card } from '~/components/ui';
@@ -524,6 +525,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
         <LlmCheckLink projectId={project.id} />
         <AutomationsLink projectId={project.id} />
         <WebhooksLink projectId={project.id} />
+        <PracticeTasksLink projectId={project.id} />
         <Form method="post" className="border-t border-slate-100 pt-3">
           <p className="mb-2 text-sm text-slate-600">
             Start a new project with the same schema, instructions, rates and members.

@@ -305,7 +305,7 @@ describe('who sees the task table', () => {
       expect(JSON.stringify(page.rows)).not.toContain('negative');
     }
     const seen = payload<Page>(await open(reviewer, org.id, project.id));
-    expect(seen.actions).toEqual({ move: null, gold: null, export: null });
+    expect(seen.actions).toEqual({ move: null, gold: null, practice: false, export: null });
     expect(statusOf(await open(ana, org.id, project.id))).toBe(403);
     const elsewhere = await createMember(org.id, 'REVIEWER');
     expect(statusOf(await open(elsewhere, org.id, project.id))).toBe(404);

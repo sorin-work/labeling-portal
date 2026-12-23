@@ -590,7 +590,7 @@ export { clampActiveSeconds };
  * and adding someone again keeps them. Null when the person has no
  * membership: then nothing is credited.
  */
-async function lockWorkClock(
+export async function lockWorkClock(
   tx: Prisma.TransactionClient,
   orgId: string,
   userId: string,
@@ -614,7 +614,7 @@ type WorkClock = { orgId: string; userId: string; credited: Interval[] } | null;
  * and those that end before the horizon, which no credit can reach any more,
  * are removed, so the table holds a few rows per person.
  */
-async function recordCredit(
+export async function recordCredit(
   tx: Prisma.TransactionClient,
   clock: WorkClock,
   credit: Credit,
