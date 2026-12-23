@@ -176,7 +176,9 @@ Factual errors and unsafe advice weigh more than style.`,
 Draw a tight box around every **car** and **person** you can see.
 
 - Include parts that are hidden behind other objects if you can tell where they are.
-- Skip objects smaller than about 10 pixels.`,
+- Skip objects smaller than about 10 pixels.
+
+Say the **paint** of every car. Tick **half hidden** when something stands in front, and write the **plate** when you can read it.`,
   scenes: `# Street scene check
 
 Look at the whole picture and pick the **one** label that fits.
