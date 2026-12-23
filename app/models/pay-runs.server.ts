@@ -8,7 +8,7 @@ import { prisma, utc } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
 import { tellOwner } from './pay-lines.server';
-import { carriedOutEntry, lineEntry, reviewWork } from './pay-report.server';
+import { carriedOutEntry, lineEntry, practiceWork, reviewWork } from './pay-report.server';
 import type { PayoutRange } from './payouts.server';
 
 /**
@@ -28,7 +28,7 @@ import type { PayoutRange } from './payouts.server';
  * The work is marked by the `UPDATE ... payRunId IS NULL` that also decides
  * what the lines hold: the lines are computed from exactly the rows marked,
  * so no work is in two runs and no run pays work it did not mark. The pay for
- * reviews and the pay lines of the period are taken the same way, after the
+ * reviews and practice and the pay lines of the period are taken the same way, after the
  * work. Nobody's total is below zero in a run: what is missing is carried over
  * into the next period, by a line the close makes.
  */
@@ -96,6 +96,7 @@ export async function closePayRun(
         computePayouts(work).lines,
         computePayouts(extras.reviews).lines,
         extras.lines.map(lineEntry),
+        computePayouts(extras.practice).lines,
       );
       const totalCents = totalPaid(statements);
       const actor = await tx.user.findUniqueOrThrow({
@@ -117,6 +118,7 @@ export async function closePayRun(
               [
                 ...line.projects.map((block) => ({ kind: 'WORK' as const, ...block })),
                 ...line.reviews.map((block) => ({ kind: 'REVIEW' as const, ...block })),
+                ...line.practice.map((block) => ({ kind: 'PRACTICE' as const, ...block })),
               ].map((block) => ({
                 kind: block.kind,
                 userId: line.userId,
@@ -154,7 +156,10 @@ export async function closePayRun(
           from: range.from,
           to: range.to,
           totalCents,
-          lines: statements.reduce((sum, s) => sum + s.projects.length + s.reviews.length, 0),
+          lines: statements.reduce(
+            (sum, s) => sum + s.projects.length + s.reviews.length + s.practice.length,
+            0,
+          ),
           people: statements.length,
           ...(extras.lines.length > 0 ? { payLines: extras.lines.length } : {}),
           ...(carriedCents < 0 ? { carriedCents } : {}),
@@ -170,11 +175,13 @@ export async function closePayRun(
 type Extras = {
   reviews: Awaited<ReturnType<typeof reviewWork>>;
   reviewIds: string[];
+  practice: Awaited<ReturnType<typeof practiceWork>>;
+  practiceIds: string[];
   lines: PayLine[];
 };
 
 /**
- * Locks the pay for reviews and the pay lines of the period that no run has,
+ * Locks the pay for reviews, the pay for practice and the pay lines of the period that no run has,
  * each in id order, and reads them. Whoever writes one holds the pay run lock
  * shared, so nothing is on its way in while the close holds it.
  */
@@ -183,14 +190,17 @@ async function lockExtras(
   orgId: string,
   period: { start: Date; end: Date },
 ): Promise<Extras> {
-  const reviews = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT r.id FROM "ReviewPay" r
+  const open = Prisma.sql`
     JOIN "Project" p ON p.id = r."projectId"
     WHERE p."orgId" = ${orgId}
       AND r."payRunId" IS NULL
       AND r."payableAt" >= ${utc(period.start)} AND r."payableAt" < ${utc(period.end)}
     ORDER BY r.id
     FOR UPDATE OF r`;
+  const reviews = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT r.id FROM "ReviewPay" r ${open}`;
+  const practice = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT r.id FROM "PracticePay" r ${open}`;
   const lines = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM "PayLine"
     WHERE "orgId" = ${orgId}
@@ -199,7 +209,10 @@ async function lockExtras(
     ORDER BY id
     FOR UPDATE`;
   const reviewIds = reviews.map((r) => r.id);
+  const practiceIds = practice.map((r) => r.id);
   return {
+    practiceIds,
+    practice: await practiceWork(Prisma.sql`r.id = ANY(${practiceIds}::text[])`, tx),
     reviewIds,
     reviews: await reviewWork(Prisma.sql`r.id = ANY(${reviewIds}::text[])`, tx),
     lines: await tx.payLine.findMany({ where: { id: { in: lines.map((l) => l.id) } } }),
@@ -211,12 +224,20 @@ async function markExtras(tx: Prisma.TransactionClient, runId: string, extras: E
   const reviews = await tx.$executeRaw`
     UPDATE "ReviewPay" SET "payRunId" = ${runId}
     WHERE id = ANY(${extras.reviewIds}::text[]) AND "payRunId" IS NULL`;
+  const practice = await tx.practicePay.updateMany({
+    where: { id: { in: extras.practiceIds }, payRunId: null },
+    data: { payRunId: runId },
+  });
   const lines = await tx.payLine.updateMany({
     where: { id: { in: extras.lines.map((l) => l.id) }, payRunId: null },
     data: { payRunId: runId },
   });
-  if (reviews !== extras.reviewIds.length || lines.count !== extras.lines.length) {
-    throw new Error('Pay run: reviews or pay lines changed while closing');
+  if (
+    reviews !== extras.reviewIds.length ||
+    practice.count !== extras.practiceIds.length ||
+    lines.count !== extras.lines.length
+  ) {
+    throw new Error('Pay run: reviews, practice or pay lines changed while closing');
   }
 }
 
@@ -298,6 +319,8 @@ export function payRunWithLines(orgId: string, runId: string) {
   });
 }
 
+const ROW_TYPES = { WORK: 'work', REVIEW: 'review', PRACTICE: 'practice' } as const;
+
 /**
  * Everything in a closed run as the rows of its file. The blocks are the
  * copies made when it was closed; a pay line is its own copy, since it never
@@ -321,7 +344,7 @@ export async function payRunRows(
   const rows: PayRow[] = [
     ...run.lines.map((l) => ({
       ...l,
-      type: l.kind === 'REVIEW' ? ('review' as const) : ('work' as const),
+      type: ROW_TYPES[l.kind],
     })),
     ...[...lines.map(lineEntry), ...carried.map(carriedOutEntry)].map((e) => ({
       ...e,

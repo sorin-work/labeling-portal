@@ -10,7 +10,7 @@ import type { Route } from './+types/payouts-export';
 /**
  * CSV with one row per annotator, project and rate, ready for a payroll
  * import. A project whose rate changed within the range has one row per rate.
- * Pay for reviews, bonuses and corrections are rows of their own.
+ * Pay for reviews and practice, bonuses and corrections are rows of their own.
  */
 export async function loader({ request }: Route.LoaderArgs) {
   const { membership, user } = await requireRole(request, ['ADMIN', 'PROJECT_MANAGER']);
@@ -38,6 +38,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       return [
         ...line.projects.map((block) => ({ name, email, type: 'work' as const, ...block })),
         ...line.reviews.map((block) => ({ name, email, type: 'review' as const, ...block })),
+        ...line.practice.map((block) => ({ name, email, type: 'practice' as const, ...block })),
         ...line.entries.map((entry) => ({ ...entry, name, email, type: 'entry' as const })),
       ];
     }),

@@ -72,7 +72,7 @@ function Sum({ label, cents, strong }: { label: string; cents: number; strong?: 
 
 /** What there is besides the work; nothing for whoever has none of it. */
 function Extras({ extras }: { extras: Route.ComponentProps['loaderData']['extras'] }) {
-  const { reviews, entries } = extras;
+  const { reviews, practice, entries } = extras;
   return (
     <>
       {reviews.length > 0 && (
@@ -105,6 +105,36 @@ function Extras({ extras }: { extras: Route.ComponentProps['loaderData']['extras
                     </td>
                     <td className="px-4 py-2 text-right">{formatCents(r.amountCents)}</td>
                   </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {practice.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+            Your practice
+          </h2>
+          <div className="overflow-x-auto rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
+            <table className={tableClass}>
+              <thead className={headClass}>
+                <tr>
+                  <th className="px-4 py-2">Project</th>
+                  <th className="px-4 py-2">State</th>
+                  <th className="px-4 py-2 text-right">First tries</th>
+                  <th className="px-4 py-2 text-right">Active time</th>
+                  <th className="px-4 py-2 text-right">Rate</th>
+                  <th className="px-4 py-2 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {practice.map((block) => (
+                  <BlockRows
+                    key={`${block.projectId}-${block.payMode}-${block.rateCents}-${String(block.closedAt?.getTime())}`}
+                    blocks={[block]}
+                    state={paidState(block.closedAt)}
+                  />
                 ))}
               </tbody>
             </table>
@@ -153,8 +183,10 @@ const headClass = 'bg-slate-50 text-left text-xs uppercase tracking-wide text-sl
 
 export default function Earnings({ loaderData }: Route.ComponentProps) {
   const { range, payable, waiting, sentBack, split, extras } = loaderData;
-  const hasExtras = extras.reviews.length > 0 || extras.entries.length > 0;
-  const balanceCents = payable.totalCents + extras.reviewCents + extras.entryCents;
+  const hasExtras =
+    extras.reviews.length > 0 || extras.practice.length > 0 || extras.entries.length > 0;
+  const balanceCents =
+    payable.totalCents + extras.reviewCents + extras.practiceCents + extras.entryCents;
   const notPayable = waiting.tasks + sentBack.tasks;
 
   return (
@@ -187,6 +219,7 @@ export default function Earnings({ loaderData }: Route.ComponentProps) {
           hint={[
             `${tasks(payable.tasks)} accepted`,
             extras.decisions > 0 && decisions(extras.decisions),
+            extras.practised > 0 && `${tasks(extras.practised)} for practice`,
             extras.entries.length > 0 && 'bonuses and corrections',
           ]
             .filter(Boolean)
@@ -219,6 +252,7 @@ export default function Earnings({ loaderData }: Route.ComponentProps) {
         <dl className="max-w-md divide-y divide-slate-100 rounded-lg bg-white px-4 text-sm shadow-sm ring-1 ring-slate-200">
           <Sum label="Your work" cents={payable.totalCents} />
           <Sum label="Your reviews" cents={extras.reviewCents} />
+          {extras.practice.length > 0 && <Sum label="Your practice" cents={extras.practiceCents} />}
           <Sum label="Bonuses and corrections" cents={extras.entryCents} />
           <Sum label="Together" cents={balanceCents} strong />
         </dl>
@@ -330,6 +364,10 @@ export default function Earnings({ loaderData }: Route.ComponentProps) {
             the rate of the moment you made it, also if a dispute overturns it later. Spot checks,
             quality audits, adjudication and settling disputes are not paid this way, and neither
             are the decisions of admins and project managers.
+          </li>
+          <li>
+            Practice is paid only where a project says so on its practice page: your first try at
+            each practice task, on the day you made it, right or wrong. Trying again is not paid.
           </li>
           <li>
             A bonus or a correction is made by an admin, never by the person it is for. It is not

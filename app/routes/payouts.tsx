@@ -102,7 +102,7 @@ const linkButton =
 
 /** How many rows somebody has: with more than one there is a total. */
 const rowsOf = (line: PayStatement) =>
-  line.projects.length + line.reviews.length + line.entries.length;
+  line.projects.length + line.reviews.length + line.practice.length + line.entries.length;
 
 function Person({ name, email }: { name: string; email: string }) {
   return (
@@ -113,10 +113,11 @@ function Person({ name, email }: { name: string; email: string }) {
   );
 }
 
-/** What somebody gets besides their work: reviews by project and rate, then the lines. */
+/** What somebody gets besides their work: reviews and practice by project and rate, then the lines. */
 function ExtraRows({ line }: { line: PayStatement }) {
   const first = line.projects.length === 0;
   const top = (i: number) => (first && i === 0 ? 'border-t border-slate-200' : '');
+  const blocks = line.reviews.length + line.practice.length;
   return (
     <>
       {line.reviews.map((r, i) => (
@@ -136,10 +137,33 @@ function ExtraRows({ line }: { line: PayStatement }) {
           <td className="px-4 py-2 text-right">{formatCents(r.amountCents)}</td>
         </tr>
       ))}
-      {line.entries.map((e, i) => (
-        <tr key={e.id} className={top(line.reviews.length + i)}>
+      {line.practice.map((p, i) => (
+        <tr
+          key={`practice-${p.projectId}-${p.payMode}-${p.rateCents}`}
+          className={top(line.reviews.length + i)}
+        >
           <td className="px-4 py-2 align-top">
             {first && line.reviews.length + i === 0 && <Person {...line} />}
+          </td>
+          <td className="px-4 py-2">
+            {p.projectName}
+            <div className="text-xs text-slate-500">practice</div>
+          </td>
+          <td className="px-4 py-2 text-right">{p.tasks}</td>
+          <td className="px-4 py-2 text-right">
+            {p.payMode === 'HOURLY' && formatDuration(p.seconds)}
+          </td>
+          <td className="px-4 py-2 text-right text-slate-500">
+            {formatCents(p.rateCents)}
+            {p.payMode === 'HOURLY' ? '/h' : '/task'}
+          </td>
+          <td className="px-4 py-2 text-right">{formatCents(p.amountCents)}</td>
+        </tr>
+      ))}
+      {line.entries.map((e, i) => (
+        <tr key={e.id} className={top(blocks + i)}>
+          <td className="px-4 py-2 align-top">
+            {first && blocks + i === 0 && <Person {...line} />}
           </td>
           <td colSpan={4} className="px-4 py-2">
             <EntryText entry={e} />
@@ -241,8 +265,8 @@ export default function Payouts({ loaderData, actionData }: Route.ComponentProps
       {openBefore && (
         <Alert tone="info">
           {openBefore.count === 1
-            ? 'One bonus, correction or paid review'
-            : `${openBefore.count} bonuses, corrections or paid reviews`}{' '}
+            ? 'One bonus, correction, paid review or paid practice task'
+            : `${openBefore.count} bonuses, corrections, paid reviews or paid practice tasks`}{' '}
           from before {range.from} {openBefore.count === 1 ? 'is' : 'are'} in no closed run and not
           in this report. Close the period that has {openBefore.count === 1 ? 'it' : 'them'}, or
           start this one on {openBefore.from}.
