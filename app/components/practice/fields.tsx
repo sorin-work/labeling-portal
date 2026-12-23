@@ -45,15 +45,18 @@ export function RightAnswerField({
   );
   return (
     <div className="space-y-3">
-      <LabelingInterface
-        schema={schema}
-        data={data}
-        value={value}
-        onChange={onChange}
-        onImageSize={setSize}
-        readOnly={pairwise}
-        viewKey={viewKey}
-      />
+      {/* of a comparison only what is compared: the choice is below */}
+      <div className={pairwise ? '[&_.task-answer]:hidden' : undefined}>
+        <LabelingInterface
+          schema={schema}
+          data={data}
+          value={value}
+          onChange={onChange}
+          onImageSize={setSize}
+          readOnly={pairwise}
+          viewKey={viewKey}
+        />
+      </div>
       {pairwise && (
         <fieldset className="flex flex-wrap gap-4 text-sm">
           <legend className="mb-1 font-medium text-slate-700">Right preference</legend>

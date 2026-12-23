@@ -148,7 +148,7 @@ describe('the round', () => {
   it('says what is done and what comes next', async () => {
     show({
       projectId: 'p1',
-      paid: true,
+      paid: 'PER_TASK',
       manages: false,
       round: [
         { id: 'x1', number: 1, state: 'later' },
@@ -165,7 +165,7 @@ describe('the round', () => {
   });
 
   it('says when there is nothing in it', async () => {
-    show({ projectId: 'p1', paid: false, manages: false, round: [] });
+    show({ projectId: 'p1', paid: null, manages: false, round: [] });
     await screen.findByText('Nothing to practise yet');
     await expectAccessible();
   });

@@ -21,7 +21,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     projectId: project.id,
     round: await practiceRound(project, current.user.id),
-    paid: paysPractice(project, role),
+    paid: paysPractice(project, role) ? project.payMode : null,
     manages: can(role, 'manageProjects'),
   };
 }
@@ -65,14 +65,16 @@ export default function ProjectPractice({ loaderData }: Route.ComponentProps) {
           <Card className="space-y-3 text-sm text-slate-700">
             <p>
               Answer these like real tasks. After each one you see what was right, what was not and
-              why, and you can try again. This is not a test: there is no pass mark and nobody
-              measures your time.
+              why, and you can try again. This is not a test: there is no pass mark and no time
+              limit.
             </p>
             <p>
               {manages
                 ? 'You manage this project, so your own answers are in no number.'
                 : 'The managers see how your first try at each task went, to find out where the instructions are not clear.'}
-              {paid && ' Your first try at each task is paid at the rate of the project.'}
+              {paid === 'PER_TASK' && ' Your first try at each task is paid like a task.'}
+              {paid === 'HOURLY' &&
+                ' The time you spend on your first try at each task is paid like other work.'}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               {next && (
