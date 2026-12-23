@@ -12,7 +12,7 @@ import { duplicateNote, parseDuplicateChoice, type DuplicateReport } from '~/dom
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
 import { listColumns, savedColumns } from '~/domain/model-columns';
 import { DEMO_IMPORT_BYTES, DEMO_IMPORT_ROWS } from '~/domain/public-demo';
-import { requiredFields } from '~/domain/task-schema';
+import { requiredFields, shownFields } from '~/domain/task-schema';
 import { fileNote } from '~/domain/template';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
@@ -47,6 +47,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     projectId: project.id,
     fields: requiredFields(schema),
+    // a ranking also compares the responses a row may leave out
+    compares: shownFields(schema),
     about: fileNote(schema),
     models: savedColumns(project),
     takesFiles: takesFiles(schema),
@@ -100,7 +102,7 @@ export async function action({ request, params }: Route.ActionArgs) {
     ? ''
     : models.unnamed === 0
       ? ` Annotators and reviewers do not see ${listColumns(models.columns)}.`
-      : ` ${models.unnamed} ${models.unnamed === 1 ? 'row of the file does' : 'rows of the file do'} not say in ${listColumns(models.columns)} which model wrote each side, so the results by model leave ${models.unnamed === 1 ? 'it' : 'them'} out. Annotators and reviewers do not see these columns.`;
+      : ` ${models.unnamed} ${models.unnamed === 1 ? 'row of the file does' : 'rows of the file do'} not say in ${listColumns(models.columns)} which model wrote what, so the results by model count ${models.unnamed === 1 ? 'it' : 'them'} in part or not at all. Annotators and reviewers do not see these columns.`;
   return redirectWithFlash(
     request,
     `/projects/${params.projectId}/batches/${result.batch.id}`,
@@ -113,7 +115,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 }
 
 export default function NewBatch({ loaderData, actionData }: Route.ComponentProps) {
-  const { projectId, fields, about, compared, models } = loaderData;
+  const { projectId, fields, compares, about, compared, models } = loaderData;
   const navigation = useNavigation();
   const [sending, setSending] = useState(false);
   const result = actionData as ActionResult | undefined;
@@ -252,9 +254,13 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           <p className="mt-2">
             If rows are in the project already, or in the file twice, you are asked whether to leave
             them out. What counts is{' '}
-            {fields.length === 1 ? 'the field above' : 'the fields above, all of them'}; upper and
-            lower case, spaces and other columns do not. Rows with a gold answer and qualification
-            questions are not compared.
+            {compares.length > fields.length
+              ? compares.join(', ')
+              : fields.length === 1
+                ? 'the field above'
+                : 'the fields above, all of them'}
+            ; upper and lower case, spaces and other columns do not. Rows with a gold answer and
+            qualification questions are not compared.
           </p>
         )}
         <p className="mt-2">

@@ -425,10 +425,8 @@ Say what decided the first and the last place, and name the responses by their l
   examples: [
     {
       prompt: 'A jacket costs 80 euros after a 20% discount. What did it cost before?',
-      response_1:
-        '80 euros is 80% of the old price, so the old price was 80 / 0.8 = **100 euros**.',
-      response_2:
-        'Add the 20% back: 80 + 16 = 96. The jacket cost **96 euros** before the discount.',
+      response_1: '80 euros is 80% of the old price, so the old price was 80 / 0.8 = 100 euros.',
+      response_2: 'Add the 20% back: 80 + 16 = 96. The jacket cost 96 euros before the discount.',
       response_3: '100 euros.',
       response_4: 'It depends on the shop. Discounts are often worked out in different ways.',
     },

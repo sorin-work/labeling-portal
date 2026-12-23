@@ -147,6 +147,7 @@ describe('the import page', () => {
   const data: Awaited<ReturnType<typeof importLoader>> = {
     projectId: 'p1',
     fields: ['prompt'],
+    compares: ['prompt'],
     about: null,
     models: { a: 'model_a', b: 'model_b' },
     audience: { teams: [], tags: [], people: [] },

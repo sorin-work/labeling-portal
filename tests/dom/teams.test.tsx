@@ -66,6 +66,7 @@ describe('who a batch is for', () => {
   const data: Awaited<ReturnType<typeof importLoader>> = {
     projectId: 'p1',
     fields: ['text'],
+    compares: ['text'],
     about: null,
     models: { a: 'model_a', b: 'model_b' },
     takesFiles: false,

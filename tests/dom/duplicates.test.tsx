@@ -14,6 +14,7 @@ afterEach(cleanup);
 const loaderData: Awaited<ReturnType<typeof importLoader>> = {
   projectId: 'p1',
   fields: ['text'],
+  compares: ['text'],
   about: null,
   models: null,
   audience: { teams: [], tags: [], people: [] },
