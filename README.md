@@ -185,6 +185,13 @@ or fix the work.
   none. Managers also see the cost so far, which is what the pay report says,
   and an estimate of the total. An optional due date and budget per project
   send the managers one notification when the forecast passes them
+- **All projects in one table** for managers: how far each is, answers in the
+  last seven days, a small line for eight weeks, the end, agreement, gold
+  accuracy, reviews that wait, cost against budget and what needs attention.
+  It sorts, filters and adds up by client or by labels of your own, and
+  remembers which columns you want. The same page has the organisation by
+  month: tasks, answers, hours, cost and people. Both download as CSV, and the
+  API has the table in one call
 - **Table of all tasks** in a project with columns to choose, filters that
   combine (batch, status, review, annotator, label, agreement, dates, gold,
   text and the fields of the imported row), sorting and views that can be

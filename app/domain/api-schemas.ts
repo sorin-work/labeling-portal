@@ -466,6 +466,53 @@ export const peopleList = z.object({
   ),
 });
 
+const day = z.iso.date();
+const limitState = z.enum(['within', 'part', 'past', 'unknown']).nullable();
+
+export const projectNumbers = z.object({
+  projects: z.array(
+    z.object({
+      id,
+      name: z.string(),
+      status: z.enum(PROJECT_STATUSES),
+      client: z.string().nullable(),
+      labels: z.array(z.string()),
+      tasks: count,
+      complete: count,
+      answersLast7Days: count.describe('Handed in on the last seven full days.'),
+      answersByWeek: z
+        .array(count)
+        .describe('The same for each of the last eight times seven days, the oldest first.'),
+      forecast: z.object({
+        kind: z
+          .enum(['range', 'done', 'none'])
+          .describe('none: there is too little to go by, or nobody can work on it.'),
+        earliest: day.nullable(),
+        latest: day.nullable().describe('Null with an earliest day: that day or later.'),
+      }),
+      dueDate: day.nullable(),
+      due: limitState.describe(
+        'The forecast against the due date: within it, in part, past it, or unknown.',
+      ),
+      agreement: z.object({
+        measure: z.enum(['kappa', 'mean']),
+        value: z.number().nullable(),
+      }),
+      gold: z.object({ accuracy: share, answers: count }),
+      waitingForReview: count,
+      money: z
+        .object({
+          soFarCents: z.number().int(),
+          budgetCents: count.nullable(),
+          budget: limitState,
+        })
+        .nullable()
+        .describe('Null when you may not see payouts.'),
+      attention: z.array(z.object({ kind: z.string(), count })),
+    }),
+  ),
+});
+
 // ---------- errors ----------
 
 export const errorBody = z

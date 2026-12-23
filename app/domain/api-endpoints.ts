@@ -58,6 +58,14 @@ export const ENDPOINTS = endpoints({
     description: 'The projects you can see, as on the projects page.',
     success: { description: 'The projects', body: body.projectList },
   },
+  projectNumbers: {
+    method: 'GET',
+    path: '/api/v1/projects/numbers',
+    scope: 'MANAGE',
+    summary: 'Numbers of all projects',
+    description: `The page over all projects in one call: progress, pace, forecast, agreement, gold accuracy, reviews that wait, cost and what needs attention. Archived projects are not in it. Recorded in the audit trail like the download of that page. ${MANAGERS}`,
+    success: { description: 'The numbers', body: body.projectNumbers },
+  },
   createProject: {
     method: 'POST',
     path: '/api/v1/projects',

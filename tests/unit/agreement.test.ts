@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  categoricalField,
   categoricalValue,
   cohensKappa,
   describeKappa,
@@ -73,6 +74,15 @@ describe('fleissKappa', () => {
     ];
     const items = table.map((row) => row.flatMap((count, cat) => Array(count).fill(`c${cat}`)));
     expect(fleissKappa(items)).toBeCloseTo(0.21, 2);
+  });
+
+  it('counts an item as often as it is said to be there', () => {
+    const items = [['a', 'a'], ['a', 'b'], ['b', 'b', 'a'], ['b']];
+    const times = [3, 1, 2, 5];
+    const repeated = items.flatMap((item, i) => Array<string[]>(times[i]).fill(item));
+    const same = { of: () => 0.25, byChance: () => 0.4 };
+    expect(fleissKappa(items, null, times)).toBeCloseTo(fleissKappa(repeated)!, 10);
+    expect(fleissKappa(items, same, times)).toBeCloseTo(fleissKappa(repeated, same)!, 10);
   });
 
   it('ignores items with a single rating', () => {
@@ -161,6 +171,10 @@ describe('categorical kinds', () => {
       // the template form has a main question; without one a form has no category,
       // and the template conversation asks where it went wrong
     ).toEqual(['text_classification', 'image_classification', 'pairwise', 'form', 'conversation']);
+    // the field the database compares is there for the same kinds
+    for (const schema of Object.values(SCHEMA_TEMPLATES)) {
+      expect(categoricalField(schema) !== null, schema.kind).toBe(isCategorical(schema));
+    }
     expect(isCategorical({ ...SCHEMA_TEMPLATES.form, mainInput: undefined })).toBe(false);
     expect(isCategorical({ ...SCHEMA_TEMPLATES.conversation, markWrongTurn: false })).toBe(false);
   });

@@ -194,6 +194,26 @@ describe('the due date and the budget in the trail', () => {
   });
 });
 
+describe('the client and the labels in the trail', () => {
+  it('names only what changed, with none for what was empty', () => {
+    expect(
+      describeActivity('project.sorting', { client: ['', 'Acme'], labels: [['pilot'], []] }),
+    ).toBe('changed the client from none to “Acme” and the labels from pilot to none');
+    expect(describeActivity('project.sorting', { labels: [[], ['a', 'b']] })).toBe(
+      'changed the labels from none to a, b',
+    );
+  });
+
+  it('says which table of all projects was downloaded', () => {
+    expect(describeActivity('export.numbers', { table: 'projects' })).toBe(
+      'downloaded the numbers of all projects',
+    );
+    expect(describeActivity('export.numbers', { table: 'months' })).toBe(
+      'downloaded the numbers of all projects by month',
+    );
+  });
+});
+
 describe('the task table in the trail', () => {
   it('says how many tasks were moved, from where, and which', () => {
     const detail = {

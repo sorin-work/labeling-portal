@@ -16,6 +16,7 @@ export default [
   route('projects/numbers.csv', 'routes/projects-numbers-export.ts'),
   route('templates/:templateId/export', 'routes/template-export.ts'),
   route('api/v1/projects', 'routes/api-v1-projects.ts'),
+  route('api/v1/projects/numbers', 'routes/api-v1-numbers.ts'),
   route('api/v1/projects/:projectId', 'routes/api-v1-project.ts'),
   route('api/v1/projects/:projectId/batches', 'routes/api-v1-batches.ts'),
   route('api/v1/projects/:projectId/export', 'routes/api-v1-export.ts'),

@@ -2327,7 +2327,7 @@ tenth of a second.
   priced by the same `computePayouts`. An hourly project closed month by month
   can differ from it by a cent per block and month, as each is rounded alone.
   The pay for its reviews and the pay lines that name the project are added
-  (`projectExtras` in `app/models/pay-report.server.ts`) and shown apart. The
+  (`projectsExtras` in `app/models/pay-report.server.ts`) and shown apart. The
   budget is compared with all of it.
 - **The cost to finish** (`app/domain/cost-forecast.ts`) is an estimate and
   the page says so. The low end pays for the answers still needed at the
@@ -2351,6 +2351,45 @@ tenth of a second.
   inside again or the limit is changed. In between nothing happens, so a
   range that wavers around the limit is one crossing. The budget notice names
   no amount.
+
+### All projects in one table
+
+`/projects/numbers` has a row for every project, and what the organisation did
+by month. `app/models/all-projects.server.ts` puts it together.
+
+- **The same function as the project's own page.** `projectForecasts`,
+  `projectsMoney`, `projectAgreements` and `projectGold` take a list of
+  projects and ask the database once for all of them; the Progress and the
+  Quality tab hand over a list of one. A number that is added here is added
+  the same way, and `tests/integration/all-projects.test.ts` compares every
+  row with the pages of its project over all demo projects.
+- **Kappa for many projects** cannot read every answer. The database counts
+  how many tasks have the same set of answers, which leaves a few rows per
+  project, and `fleissKappa` takes each with its count. Which field of an
+  answer it compares is `categoricalField`; a new kind needs its case there
+  next to the one in `categoricalValue`. The test holds the SQL against
+  `finalAnswer`.
+- **Nothing is kept.** With 50 projects, one of 20,000 tasks and 34,000
+  answers and 49 of 400 tasks, the numbers take about 0.4 seconds and the
+  months 0.1; with 40,000 tasks in the large one 0.6 and 0.15. So there is no
+  nightly table of finished days, and work that is sent back or corrected
+  later is right on the page at once. A project the filter leaves out is not
+  worked out.
+- **Sums** are only of what can be added: tasks, answers, reviews that wait,
+  money. A budget only when every project of the group has one. Agreement, gold
+  accuracy and ends stay empty.
+- **Months** are in UTC. A task counts when it was completed here, an answer in
+  the month it was last handed in, time with gold tasks, and people when they
+  handed something in or decided on a review. The cost is what became payable,
+  as `/payouts` has it for that month, without what a run carried over, which
+  is in an earlier month already.
+- **Who sees it.** Admins and project managers, who both see every project of
+  the organisation (`visibleProjectsWhere`). Money needs `viewPayouts` too;
+  without it it is not loaded and not in the CSV.
+- **The client and the labels** (`Project.clientName`, `ownLabels`) are words
+  to sort by. They give nobody access; clients who look on are
+  `ProjectClient`. A duplicate takes them along, a template does not. Chosen
+  columns are in `Membership.numbersColumns`, empty for all.
 
 ## Rate limits
 
@@ -3597,7 +3636,8 @@ app are data in `domain/builtin-templates.ts`.
 - **One list.** `PROJECT_PARTS` in `domain/project-setup.ts` says for every
   column of `Project`, and for every table that points at it, what happens
   when another project is made from it: `setup`, `pay`, `people`, `schema`
-  (worked out again), `label` (the copy has its own) or `own` (stays).
+  (worked out again), `sorting` (client and labels, for a duplicate only),
+  `label` (the copy has its own) or `own` (stays).
   "Duplicate project", the templates and the template files all read it.
 - **Adding a project setting.** A new column or relation of `Project` does not
   compile until it is in that list, and a unit test compares the list with
@@ -3652,7 +3692,8 @@ schema union:
 2. `app/domain/answers.ts`: the answer type and its validator, and
    `app/domain/drafts.ts`: how an unfinished answer is read back.
 3. `app/domain/consensus.ts`, `gold.ts`, `agreement.ts`: how answers merge,
-   how they are scored against gold, and whether they are categorical.
+   how they are scored against gold, and whether they are categorical
+   (`categoricalValue`, and in `categoricalField` where in the answer that is).
 4. `app/domain/export.ts` and `template.ts`: export columns and example rows.
    A format of its own for the kind is one more row in `EXPORT_FORMATS`; the
    download route and the export page read that table.

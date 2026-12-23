@@ -3,7 +3,7 @@ import { Link, redirect } from 'react-router';
 import { MonthsTable } from '~/components/all-projects/months-table';
 import { ColumnChoice, NumbersFilters } from '~/components/all-projects/numbers-filters';
 import { NumbersTable } from '~/components/all-projects/numbers-table';
-import { Button, cx, EmptyState, PageHeader } from '~/components/ui';
+import { cx, EmptyState, PageHeader } from '~/components/ui';
 import {
   addMonths,
   MONTHS_SHOWN,
@@ -103,8 +103,12 @@ export default function ProjectsNumbers({ loaderData }: Route.ComponentProps) {
             : 'What the whole organisation did in each month, in UTC.'
         }
         actions={
-          <a href={`/projects/numbers.csv${file.size > 0 ? `?${file}` : ''}`} download>
-            <Button variant="secondary">Download CSV</Button>
+          <a
+            href={`/projects/numbers.csv${file.size > 0 ? `?${file}` : ''}`}
+            download
+            className="inline-flex items-center justify-center rounded-md bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-sm ring-1 ring-slate-300 hover:bg-slate-50"
+          >
+            Download CSV
           </a>
         }
       />
@@ -142,9 +146,8 @@ function Projects({
       <NumbersFilters view={view} clients={clients} labels={labels} />
       <ColumnChoice offered={offeredColumns(money)} chosen={columns} />
       <p role="status" className="text-sm text-slate-600">
-        {rows.length === projects
-          ? `${projects} projects`
-          : `${rows.length} of ${projects} projects`}
+        {rows.length === projects ? '' : `${rows.length} of `}
+        {projects} {projects === 1 ? 'project' : 'projects'}
       </p>
       {rows.length === 0 ? (
         <EmptyState title="No project matches" />
