@@ -9,10 +9,11 @@ import { LlmCheckPanel } from '~/components/llm-check-panel';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
+import { likenessFor } from '~/domain/agreement';
 import { parseAnswerJson, type Answer } from '~/domain/answers';
 import { pickedLabels } from '~/domain/error-categories';
 import { tallyTotal } from '~/domain/attributes';
-import { formatGoldScore, parseGoldReason, scoreAttributes } from '~/domain/gold';
+import { exactMatches, formatGoldScore, parseGoldReason, scoreAttributes } from '~/domain/gold';
 import { toolName } from '~/domain/moving/common';
 import { finalAnswer, isAccepted, isWaitingForReview, standingFix } from '~/domain/outcome';
 import { withoutModels } from '~/domain/model-columns';
@@ -118,10 +119,22 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     canManage && task.status !== 'ADJUDICATION' ? row : withoutModels(project, row);
   const checks = await checksOf(project.id, task, task.assignments, current.user.id);
   const errorCategories = projectCategories(project);
+  const schema = projectSchema(project);
+  const result = task.consensus ?? task.majority;
 
   return {
     projectId: project.id,
-    schema: projectSchema(project),
+    schema,
+    // labels in a tree agree in part, so how many gave exactly the result is said too
+    exactly:
+      result !== null && likenessFor(schema)
+        ? exactMatches(
+            result,
+            task.assignments
+              .filter((a) => a.status === 'SUBMITTED' && isAccepted(a.reviewStatus) && a.answer)
+              .map((a) => finalAnswer<Answer>(a.answer, a.reviews)),
+          )
+        : null,
     gold,
     // a client sent it back and nobody has looked at it since
     clientReturn: can(role, 'review') ? await openReturnOf(project.id, task.id) : null,
@@ -437,6 +450,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
     canOpenBatch,
     adjudication,
     canEscalate,
+    exactly,
   } = loaderData;
   const navigation = useNavigation();
   const busy = navigation.state !== 'idle';
@@ -489,7 +503,11 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
               </span>
             )}
             {task.agreement !== null && (
-              <span> · agreement {Math.round(task.agreement * 100)}%</span>
+              <span>
+                {' '}
+                · agreement {Math.round(task.agreement * 100)}%
+                {exactly && ` (${exactly.same} of ${exactly.of} exactly the result)`}
+              </span>
             )}
           </span>
         }

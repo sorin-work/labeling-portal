@@ -15,6 +15,15 @@ import type { ConversationSchema, Dimension, TurnAnswer } from './conversation-s
 import { formInputs, isFreeText, shownIds, shownValues, valueOf } from './form-answer';
 import type { FormAnswer, FormInput, FormSchema, FormValue } from './form-schema';
 import { iou, round } from './geometry';
+import {
+  isTree,
+  labelIdPath,
+  mayAnswer,
+  settleLabels,
+  sharedPart,
+  withBranches,
+  type LabelNode,
+} from './label-tree';
 import type { BboxSchema, NerSchema, TaskSchema } from './task-schema';
 
 export type Consensus = {
@@ -64,6 +73,72 @@ export function classificationConsensus(
   // agreement for multi-label: mean share of annotators behind each chosen label
   const support = ranked.length ? ranked.reduce((s, [, c]) => s + c / n, 0) / ranked.length : 1;
   return { answer: { labels }, agreement: round(support, 4), annotators: n };
+}
+
+/**
+ * Labels of a tree. Who says "Shoes > Boots" says "Shoes" as well.
+ *
+ * With one label for each answer it is found level by level: of the answers
+ * still in the branch, the label that most of them have next is taken, and to
+ * stop at the branch counts as one more thing they can have next. Where two
+ * come out even, nobody knows which, and a person decides. The agreement is
+ * the mean of what each answer shares with the result (`sharedPart`), or,
+ * without a result, with the answer the others share most with. Boots against
+ * Sandals, both shoes, is 75% that way: one is right and one is half right.
+ *
+ * With several labels, a label counts when a majority has it or something
+ * under it, and of these the deepest that can be an answer are the result.
+ * The agreement is the share of annotators behind each label that is on the
+ * way to anybody's answer, averaged over these labels.
+ */
+export function treeConsensus(
+  schema: { labels: LabelNode[]; stopAtBranch?: boolean; multiple: boolean },
+  answers: ClassificationAnswer[],
+): Consensus {
+  const n = answers.length;
+  if (n === 0) return { answer: null, agreement: 0, annotators: 0 };
+  const tree = schema.labels;
+
+  if (schema.multiple) {
+    const given = new Set(answers.flatMap((a) => a.labels));
+    const ranked = tally(answers.flatMap((a) => [...withBranches(tree, a.labels)]));
+    const labels = ranked
+      .filter(([id, count]) => count >= majority(n) && (given.has(id) || mayAnswer(schema, id)))
+      .map(([id]) => id);
+    const support = ranked.length ? ranked.reduce((s, [, c]) => s + c / n, 0) / ranked.length : 1;
+    return {
+      answer: { labels: settleLabels(tree, labels) },
+      agreement: round(support, 4),
+      annotators: n,
+    };
+  }
+
+  const picked = answers.map((a) => a.labels[0]);
+  const share = (label: string) =>
+    picked.reduce((sum, other) => sum + sharedPart(tree, [label], [other]), 0) / n;
+  const winner = topOfTree(picked.map((label) => labelIdPath(tree, label)));
+  const agreement =
+    winner === null
+      ? Math.max(...[...new Set(picked)].map((label) => share(label)))
+      : share(winner);
+  return {
+    answer: winner === null ? null : { labels: [winner] },
+    agreement: round(agreement, 4),
+    annotators: n,
+  };
+}
+
+/** The label most of the answers lead to, given the ids on the way to each; null when two come out even. */
+function topOfTree(ways: string[][]): string | null {
+  const STOP = '';
+  let inBranch = ways;
+  for (let level = 0; ; level += 1) {
+    const ranked = tally(inBranch.map((way) => way[level] ?? STOP));
+    const [next, count] = ranked[0];
+    if (ranked.length > 1 && ranked[1][1] === count) return null;
+    if (next === STOP) return inBranch.find((way) => way.length === level)![level - 1];
+    inBranch = inBranch.filter((way) => way[level] === next);
+  }
 }
 
 /**
@@ -492,7 +567,9 @@ export function consensus(schema: TaskSchema, answers: Answer[]): Consensus {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
-      return classificationConsensus(answers as ClassificationAnswer[], schema.multiple);
+      return isTree(schema.labels)
+        ? treeConsensus({ ...schema, labels: schema.labels }, answers as ClassificationAnswer[])
+        : classificationConsensus(answers as ClassificationAnswer[], schema.multiple);
     case 'pairwise':
       return pairwiseConsensus(
         answers as PairwiseAnswer[],

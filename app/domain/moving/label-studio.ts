@@ -15,7 +15,6 @@ import {
   plural,
   renameField,
   schemaFor,
-  schemaLabels,
   smallestBox,
   textKey,
   type Found,
@@ -24,7 +23,12 @@ import {
   type Plan,
   type ReadOptions,
   type ReadResult,
+  labelsFor,
+  treeOf,
+  type MadeSchema,
 } from './common';
+import { labelTree, PATH_SEPARATOR, type LabelNode } from '../label-tree';
+import { treeFromPaths } from '../label-tree-text';
 
 /**
  * The JSON export of Label Studio: a list of tasks, each with its `data` and
@@ -196,7 +200,10 @@ function findPlans(
     }));
   const whole = taken.filter(isWhole);
   if (whole.length > 0) {
-    const simple = whole.length === 1 && whole[0].type === 'choices' && target?.kind !== 'form';
+    // a taxonomy is one label out of a tree, and a project has those as well
+    const type =
+      whole[0].type === 'choices' || (whole[0].type === 'taxonomy' && (!target || treeOf(target)));
+    const simple = whole.length === 1 && type && target?.kind !== 'form';
     plans.push({
       key: 'whole',
       label: whole.map((question) => question.name).join(', '),
@@ -395,21 +402,25 @@ function readBoxes(
 
 // Questions about the whole task ------------------------------------------------
 
-const paths = (value: unknown): string[] =>
+const paths = (value: unknown, between: string): string[] =>
   Array.isArray(value)
-    ? value.map((path) => (Array.isArray(path) ? path.map(String).join(' / ') : String(path)))
+    ? value.map((path) => (Array.isArray(path) ? path.map(String).join(between) : String(path)))
     : [];
 
 /** What was answered, before it is known what kind of input it becomes. */
-function rawValue(type: WholeType, items: Item[]): string[] | number | string | undefined {
+function rawValue(
+  type: WholeType,
+  items: Item[],
+  between: string,
+): string[] | number | string | undefined {
   const values = items.map((item) => item.value);
   switch (type) {
     case 'choices': {
-      const picked = values.flatMap((value) => paths(value.choices));
+      const picked = values.flatMap((value) => paths(value.choices, between));
       return picked.length ? picked : undefined;
     }
     case 'taxonomy': {
-      const picked = values.flatMap((value) => paths(value.taxonomy));
+      const picked = values.flatMap((value) => paths(value.taxonomy, between));
       return picked.length ? picked : undefined;
     }
     case 'pairwise': {
@@ -436,12 +447,18 @@ function rawValue(type: WholeType, items: Item[]): string[] | number | string | 
 
 type Given = Map<Question, string[] | number | string>;
 
-function givenBy(annotation: Annotation, questions: Array<Question & { type: WholeType }>): Given {
+/** `between` is what stands between the levels of a choice from a tree. */
+function givenBy(
+  annotation: Annotation,
+  questions: Array<Question & { type: WholeType }>,
+  between = ' / ',
+): Given {
   const given: Given = new Map();
   for (const question of questions) {
     const value = rawValue(
       question.type,
       annotation.items.filter((item) => nameOf(item) === question.name),
+      between,
     );
     if (value !== undefined) given.set(question, value);
   }
@@ -682,8 +699,6 @@ export async function readLabelStudio(
   return { ok: true, found };
 }
 
-type Made = { ok: true; schema: TaskSchema } | { ok: false; error: string };
-
 /** Reads the answers to the questions of one plan into the rows, and says what schema they need. */
 async function answerWith(
   plan: Offer,
@@ -691,7 +706,7 @@ async function answerWith(
   options: ReadOptions,
   problems: MoveProblem[],
   notes: string[],
-): Promise<Made> {
+): Promise<MadeSchema> {
   const { target } = options;
   const rows = tasks.map((task) => task.row);
   const datas = rows.map((row) => row.data);
@@ -702,7 +717,7 @@ async function answerWith(
       error: `“${plan.label}” is work of the kind “${KIND_LABELS[plan.kind]}”, and the project is of the kind “${KIND_LABELS[target.kind]}”. Choose another project, or make a new one.`,
     };
   }
-  const labels = new LabelNames(target ? schemaLabels(target) : []);
+  let labels = labelsFor(target);
   const wanted = target ? contentField(target) : null;
   const lose = (row: FoundRow, message: string) => {
     row.answers = [];
@@ -797,14 +812,29 @@ async function answerWith(
       const field = wanted ?? fieldNameFrom(from === '$undefined$' ? 'text' : from, 'text');
       renameField(rows, from, field);
       let multiple = false;
+      const inTree = question.type === 'taxonomy' || treeOf(target) !== null;
+      const pickedBy = (annotation: Annotation) =>
+        givenBy(annotation, [question], inTree ? PATH_SEPARATOR : undefined).get(question) as
+          string[] | undefined;
+      let tree: LabelNode[] | null = null;
+      if (inTree && !target) {
+        const used = tasks.flatMap((task) =>
+          task.annotations.flatMap((one) => pickedBy(one) ?? []),
+        );
+        const read = treeFromPaths([...used, ...(options.moreLabels ?? [])]);
+        if (read.problems.length > 0) {
+          return { ok: false, error: `The labels make no tree: ${read.problems[0].message}.` };
+        }
+        tree = read.tree;
+        labels = new LabelNames([], tree);
+      }
       for (const { row, annotations } of tasks) {
         if (annotations.length === 0) continue;
-        const given = annotations.flatMap(
-          (annotation) => (givenBy(annotation, [question]).get(question) as string[]) ?? [],
-        );
-        const picked = annotations
-          .map((annotation) => givenBy(annotation, [question]).get(question) as string[])
-          .filter(Boolean);
+        const picked = annotations.flatMap((annotation) => {
+          const list = pickedBy(annotation);
+          return list ? [list] : [];
+        });
+        const given = picked.flat();
         if (picked.length === 0) {
           lose(row, `Nobody answered “${question.name}”`);
           continue;
@@ -818,6 +848,20 @@ async function answerWith(
       }
       for (const label of options.moreLabels ?? []) labels.take(label);
       notes.push(...labels.notes());
+      if (tree) {
+        const used = rows.flatMap((row) => row.answers as Array<{ labels: string[] }>);
+        const { byId } = labelTree(tree);
+        const made = madeSchema({
+          kind: plan.kind,
+          [plan.kind === 'image_classification' ? 'imageField' : 'textField']: field,
+          labels: tree,
+          multiple,
+          stopAtBranch: used.some((answer) =>
+            answer.labels.some((id) => (byId.get(id)?.children.length ?? 0) > 0),
+          ),
+        });
+        return made.ok ? made : { ...made, asks: ['labels'] };
+      }
       return schemaFor(target, plan.kind, field, labels.list(), { multiple });
     }
     case 'form': {

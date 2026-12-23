@@ -11,6 +11,7 @@ import { WENT_WELL, WENT_WRONG } from './conversation';
 import type { ConversationSchema } from './conversation-schema';
 import { formInputs, isFreeText, valueOf } from './form-answer';
 import type { FormInput, FormSchema } from './form-schema';
+import { labelIds, labelText, withBranches } from './label-tree';
 import type { TaskSchema } from './task-schema';
 
 /**
@@ -172,12 +173,16 @@ export function answerParts(schema: TaskSchema): AnswerParts {
     case 'text_classification':
     case 'image_classification':
       return {
-        choices: named(schema.labels),
+        choices: labelIds(schema.labels).map((key) => ({
+          key,
+          name: labelText(schema.labels, key),
+        })),
         texts: [],
         severalChoices: schema.multiple,
         marks: null,
+        // a rule about a branch holds for every label in it
         read: (answer) => ({
-          chosen: count((answer as ClassificationAnswer).labels),
+          chosen: count([...withBranches(schema.labels, (answer as ClassificationAnswer).labels)]),
           written: NO_TEXT,
         }),
       };

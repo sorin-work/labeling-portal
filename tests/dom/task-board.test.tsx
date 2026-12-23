@@ -66,6 +66,7 @@ function page(query: string, more: Partial<Data> = {}): Data {
     batches: [{ id: 'b1', name: 'Batch 1' }],
     annotators: [],
     labels: ['car', 'person'],
+    labelPaths: null,
     manages: true,
     actions: manages,
     ...more,

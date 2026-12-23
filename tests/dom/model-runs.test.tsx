@@ -100,6 +100,25 @@ describe('the page of a run', () => {
     await expectAccessible(container);
   });
 
+  it('lists the labels of a large tree a hundred at a time', { timeout: 30_000 }, async () => {
+    const user = userEvent.setup();
+    runPage({
+      results: {
+        answers: 0,
+        judged: 9,
+        right: 1,
+        score: 0.1,
+        agreed: 0,
+        missing: 0,
+        parts: mixed(130),
+      },
+    });
+    const table = await screen.findByRole('table', { name: 'Label, label by label' });
+    expect(within(table).getAllByRole('row')).toHaveLength(101);
+    await user.click(screen.getByRole('button', { name: 'Show all 130 labels' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(131);
+  });
+
   it('stays readable with sixty labels', { timeout: 30_000 }, async () => {
     const user = userEvent.setup();
     const { container } = runPage({

@@ -5,7 +5,15 @@ import { jsonShapeProblem, MAX_IMPORT_ROWS, type ImportRow } from '../import';
 import { parsePrediction } from '../prelabel';
 import { imageFields, requiredFields, type TaskSchema } from '../task-schema';
 
-import { plural, schemaLabels, type Found, type FoundRow, type MoveProblem } from './common';
+import {
+  plural,
+  schemaLabels,
+  type Found,
+  type FoundRow,
+  type MoveProblem,
+  treeOf,
+} from './common';
+import { findLabel, labelIds, labelText } from '../label-tree';
 
 /**
  * From what a file says to rows that can be stored: every answer goes through
@@ -66,8 +74,14 @@ function checkMerged(schema: TaskSchema, data: Record<string, unknown>, value: u
 }
 
 /** Says in this app's words what its own check says about a label from elsewhere. */
-function explain(error: string): string {
+function explain(schema: TaskSchema, error: string): string {
   const unknown = /^Unknown (?:label|entity type): (.*)$/s.exec(error);
+  const tree = treeOf(schema);
+  if (unknown && tree) {
+    const found = findLabel(tree, unknown[1]);
+    // several labels of a tree can have one name
+    if (!found.ok && found.error !== error) return found.error;
+  }
   if (unknown) return `The project has no label “${unknown[1]}”`;
   if (error === 'Spans cannot overlap') return 'Two entities overlap, and here they cannot';
   return error;
@@ -84,7 +98,7 @@ function oneAnswer(
     const strict = validateAnswer(schema, data, given);
     const checked =
       strict.ok || found.tool !== 'labeling_portal' ? strict : checkMerged(schema, data, given);
-    if (!checked.ok) return { ok: false, error: explain(checked.error) };
+    if (!checked.ok) return { ok: false, error: explain(schema, checked.error) };
     answers.push(checked.answer);
   }
   if (answers.length === 1) return { ok: true, answer: answers[0] };
@@ -234,8 +248,10 @@ export function countLabels(
   schema: TaskSchema,
   rows: FoundRow[],
 ): Array<{ label: string; count: number; known: boolean }> {
-  const counts = new Map(schemaLabels(schema).map((label) => [label, 0]));
-  const known = new Set(counts.keys());
+  const tree = treeOf(schema);
+  // a tree can have two thousand labels, and those nobody used say nothing here
+  const counts = new Map(tree ? [] : schemaLabels(schema).map((label) => [label, 0]));
+  const known = new Set(tree ? labelIds(tree) : counts.keys());
   const add = (label: unknown) => {
     if (typeof label === 'string') counts.set(label, (counts.get(label) ?? 0) + 1);
   };
@@ -250,6 +266,10 @@ export function countLabels(
     boxes?.forEach((box) => add(box.label));
   }
   return [...counts]
-    .map(([label, count]) => ({ label, count, known: known.has(label) }))
+    .map(([label, count]) => ({
+      label: tree ? labelText(tree, label) : label,
+      count,
+      known: known.has(label),
+    }))
     .sort((a, b) => b.count - a.count);
 }

@@ -73,6 +73,12 @@ const ON_PARENT: Array<{ file: string; text: string; on: string[]; where: string
     where: 'the key cap on a chosen label',
   },
   {
+    file: 'app/components/labeling/tree-choices.tsx',
+    text: 'indigo-100',
+    on: ['indigo-600'],
+    where: 'the key cap and the path on a chosen label',
+  },
+  {
     file: 'app/components/labeling/form.tsx',
     text: 'indigo-100',
     on: ['indigo-600'],

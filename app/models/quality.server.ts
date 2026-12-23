@@ -5,6 +5,7 @@ import {
   categoricalValue,
   fleissKappa,
   isCategorical,
+  likenessFor,
   pairwiseKappas,
 } from '~/domain/agreement';
 import type { Answer } from '~/domain/answers';
@@ -37,6 +38,8 @@ export type AnnotatorStats = {
   tasksPerHour: number | null;
   goldAttempts: number;
   goldAccuracy: number | null;
+  /** labels in a tree: the share of gold tasks that were exactly right, where half right counts half above */
+  goldExact?: number | null;
   /** gold accuracy below the pass score after enough attempts */
   flagged: boolean;
   /**
@@ -127,9 +130,16 @@ async function loadQualityRows(projectId: string, categorical: boolean): Promise
   }));
 }
 
+/** The share of the gold answers that were given exactly, for scores that also know half right. */
+export function exactShare(scores: readonly number[]): number | null {
+  if (scores.length === 0) return null;
+  return round(scores.filter((score) => score === 1).length / scores.length, 4);
+}
+
 export async function projectQuality(project: Project) {
   const schema = projectSchema(project);
   const categorical = isCategorical(schema);
+  const likeness = likenessFor(schema);
   const assignments = await loadQualityRows(project.id, categorical);
 
   type Acc = AnnotatorStats & { seconds: number[]; scores: number[]; gold: number[] };
@@ -230,6 +240,7 @@ export async function projectQuality(project: Project) {
         ...s,
         goldAttempts: gold.length,
         goldAccuracy: goldMean === null ? null : round(goldMean, 4),
+        ...(likeness ? { goldExact: exactShare(gold) } : {}),
         flagged: isGoldFlagged(goldMean, gold.length),
         reviewedShare: s.reviewable ? round(s.reviewedSubmissions / s.reviewable, 4) : null,
         approvalRate: s.reviewed ? round(s.approved / s.reviewed, 4) : null,
@@ -242,14 +253,17 @@ export async function projectQuality(project: Project) {
 
   const names = new Map(annotators.map((a) => [a.userId, a.name]));
   const pairs = categorical
-    ? pairwiseKappas(ratings).map((p) => ({
+    ? pairwiseKappas(ratings, 3, likeness).map((p) => ({
         ...p,
+        ...(p.exact == null ? {} : { exact: round(p.exact, 3) }),
         a: names.get(p.a) ?? p.a,
         b: names.get(p.b) ?? p.b,
         kappa: p.kappa === null ? null : round(p.kappa, 3),
       }))
     : [];
-  const fleiss = categorical ? fleissKappa([...perTask.values()]) : null;
+  const perItem = [...perTask.values()];
+  const fleiss = categorical ? fleissKappa(perItem, likeness) : null;
+  const exactFleiss = likeness ? fleissKappa(perItem) : null;
 
   const [completed, adjudicated, imported, waiting] = await Promise.all([
     prisma.task.aggregate({
@@ -282,6 +296,8 @@ export async function projectQuality(project: Project) {
       // a form: which question the kappa is about, or null when it names none
       words: agreementWords(schema),
       fleiss: fleiss === null ? null : round(fleiss, 3),
+      // labels in a tree: the kappa for which only the same answer counts
+      ...(likeness ? { exactFleiss: exactFleiss === null ? null : round(exactFleiss, 3) } : {}),
       pairs,
       meanTaskAgreement:
         completed._avg.agreement === null ? null : round(completed._avg.agreement, 3),

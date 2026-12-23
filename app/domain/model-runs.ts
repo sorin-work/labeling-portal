@@ -16,6 +16,7 @@ import type { FormAnswer, FormInput, FormSchema, FormValue } from './form-schema
 import { iou } from './geometry';
 import { scoreAgainstGold } from './gold';
 import type { TaskSchema } from './task-schema';
+import { isTree, labelIds, labelText } from './label-tree';
 
 /**
  * How good a model is on tasks that people labeled. One answer of the model
@@ -122,7 +123,10 @@ export function runParts(schema: TaskSchema): RunPart[] {
           key: 'label',
           title: schema.multiple ? 'Labels' : 'Label',
           type: schema.multiple ? 'many' : 'one',
-          values: plain(schema.labels),
+          values: labelIds(schema.labels).map((id) => ({
+            value: id,
+            label: labelText(schema.labels, id),
+          })),
         },
       ];
     case 'ner':
@@ -200,10 +204,14 @@ export function nothingToCompare(schema: TaskSchema): string | null {
 export function aboutRight(schema: TaskSchema): string {
   switch (schema.kind) {
     case 'text_classification':
-    case 'image_classification':
-      return schema.multiple
+    case 'image_classification': {
+      const right = schema.multiple
         ? 'A task is right when the model gave exactly the labels of the result.'
         : 'A task is right when the model gave the label of the result.';
+      return isTree(schema.labels)
+        ? `${right} The right branch with another label is not right, but counts in part in the mean score, as in a gold task.`
+        : right;
+    }
     case 'ner':
       return 'A task is right when the model marked exactly the entities of the result. An entity counts as found with the same type and the same first and last character, as in a gold task.';
     case 'bbox':
@@ -480,6 +488,15 @@ const f1Of = (found: number, items: number, said: number) =>
 
 const isFound = (cell: CellCount) => cell.t !== null && cell.t === cell.m && !cell.off;
 const total = (cells: readonly CellCount[]) => cells.reduce((sum, cell) => sum + cell.n, 0);
+
+/**
+ * A part with only the values that turn up in the cells. A tree can have
+ * thousands of labels, and a page is not sent those nobody used.
+ */
+export function partInUse(part: RunPart, counts: readonly CellCount[]): RunPart {
+  const used = new Set(counts.flatMap(({ p, t, m }) => (p === part.key ? [t, m] : [])));
+  return { ...part, values: part.values.filter(({ value }) => used.has(value)) };
+}
 
 /** Precision, recall and the rest of one part, from the cells of all tasks. */
 export function partResult(part: RunPart, counts: readonly CellCount[]): PartResult {

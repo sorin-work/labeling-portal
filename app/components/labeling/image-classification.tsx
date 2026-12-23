@@ -2,8 +2,8 @@ import type { ClassificationAnswer } from '~/domain/answers';
 import type { ImageClassificationSchema } from '~/domain/task-schema';
 
 import type { LabelingProps } from './index';
-import { LabelChoices, useLabelChoices } from './label-choices';
-import { TaskAnswer, TaskPanes, TaskSource } from './panes';
+import { ClassificationPanes } from './label-choices';
+import { TaskSource } from './panes';
 import { TaskImage, useImageFailed, useReportImageFailed } from './task-image';
 
 /**
@@ -25,14 +25,8 @@ export function ImageClassification({
   // nothing can be labelled on a picture nobody can see: labels and keys are
   // off while it has failed, and the page offers only Skip
   const locked = Boolean(readOnly) || image.failed;
-  const { selected, toggle, inUse } = useLabelChoices({
-    schema,
-    value,
-    onChange,
-    readOnly: locked,
-  });
   return (
-    <TaskPanes {...inUse}>
+    <ClassificationPanes schema={schema} value={value} onChange={onChange} readOnly={locked}>
       <TaskSource label="Picture">
         <TaskImage
           image={image}
@@ -41,9 +35,6 @@ export function ImageClassification({
           className="task-picture block max-h-[70vh] max-w-full rounded-md ring-1 ring-slate-200"
         />
       </TaskSource>
-      <TaskAnswer>
-        <LabelChoices schema={schema} selected={selected} toggle={toggle} readOnly={locked} />
-      </TaskAnswer>
-    </TaskPanes>
+    </ClassificationPanes>
   );
 }

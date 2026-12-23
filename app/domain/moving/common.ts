@@ -1,3 +1,4 @@
+import { answerLabels, findLabel, isTree, type LabelNode } from '../label-tree';
 import { KIND_LABELS, parseTaskSchema, type TaskSchema } from '../task-schema';
 
 /**
@@ -167,12 +168,18 @@ export function inputIdFrom(raw: string, taken: Set<string>): string {
  * The labels of a file with one spelling each. A project takes no two labels
  * that only differ in upper and lower case, so the first spelling stands for
  * both, and `merged` says so.
+ *
+ * With a tree the labels are its own and nothing is added to them: a file may
+ * name one by its id, its path or a name only one has, and gets the id.
  */
 export class LabelNames {
   private readonly names = new Map<string, string>();
   readonly merged = new Set<string>();
 
-  constructor(first: Iterable<string> = []) {
+  constructor(
+    first: Iterable<string> = [],
+    private readonly tree: LabelNode[] | null = null,
+  ) {
     for (const label of first) this.take(label);
   }
 
@@ -180,6 +187,8 @@ export class LabelNames {
   take(raw: unknown): string | null {
     if (typeof raw !== 'string') return null;
     const label = raw.trim();
+    const own = this.tree && findLabel(this.tree, label);
+    if (own?.ok) return own.id;
     if (label === '' || label.length > 64) return null;
     const known = this.names.get(label.toLowerCase());
     if (known === undefined) {
@@ -345,11 +354,26 @@ export function renameField(rows: FoundRow[], from: string, to: string): void {
   }
 }
 
-/** The labels a schema lets people choose from; none for the kinds without such a list. */
+/** The labels of a schema when they are a tree, or null. */
+export function treeOf(schema: TaskSchema | null | undefined): LabelNode[] | null {
+  return schema && 'labels' in schema && isTree(schema.labels) ? schema.labels : null;
+}
+
+/** What the labels of a file are matched with: those of the project it goes into, if there is one. */
+export function labelsFor(target: TaskSchema | null | undefined): LabelNames {
+  const tree = treeOf(target);
+  return tree ? new LabelNames([], tree) : new LabelNames(target ? schemaLabels(target) : []);
+}
+
+/**
+ * The labels a schema lets people choose from, by their ids where they are a
+ * tree; none for the kinds without such a list.
+ */
 export function schemaLabels(schema: TaskSchema): string[] {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
+      return answerLabels(schema);
     case 'bbox':
       return schema.labels;
     case 'ner':

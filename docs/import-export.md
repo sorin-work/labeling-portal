@@ -13,8 +13,8 @@ write the same schema.
 
 | `kind`                 | Fields it reads                                   | Other settings                                                      |
 | ---------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
-| `text_classification`  | `textField`                                       | `labels` (2-30), `multiple`                                         |
-| `image_classification` | `imageField` (http(s) URL or `/path`)             | `labels` (2-30), `multiple`                                         |
+| `text_classification`  | `textField`                                       | `labels` (2-30, or a tree, see below), `multiple`                   |
+| `image_classification` | `imageField` (http(s) URL or `/path`)             | `labels` (2-30, or a tree, see below), `multiple`                   |
 | `ner`                  | `textField`                                       | `entities` (`name`, optional `color` and `attributes`, see below)   |
 | `pairwise`             | `promptField`, `responseAField`, `responseBField` | `dimensions` (rubric, scored 1-5), `allowTie`, `minRationaleLength` |
 | `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels), `attributes` (see below)           |
@@ -71,6 +71,54 @@ attributes open: in a gold answer they are then not scored, and in a
 suggestion the annotator is asked for them. A value of the wrong type, a
 choice that is not in the list or a key the label does not have fails the
 line.
+
+### Labels in a tree
+
+`labels` of a classification is a list of names, or a tree of labels with an
+`id`, a `name` and `children`:
+
+```json
+{
+  "kind": "text_classification",
+  "textField": "title",
+  "labels": [
+    {
+      "id": "shoes",
+      "name": "Shoes",
+      "children": [
+        { "id": "boots", "name": "Boots" },
+        { "id": "shoes_other", "name": "Other" }
+      ]
+    },
+    { "id": "bags", "name": "Bags" }
+  ],
+  "multiple": false,
+  "stopAtBranch": true
+}
+```
+
+- An answer holds ids: `{"labels": ["shoes_other"]}`. An id is unique in the
+  tree, whatever its capitals, and has up to 64 characters without `>`, `|`,
+  `[` and `]`. A name is unique among the labels next to it and has no `>` or
+  `|`.
+- A tree has up to 2,000 labels on up to 8 levels.
+- Only a label with nothing under it can be an answer. With `stopAtBranch` a
+  branch can be one too.
+- With `multiple` an answer never has a label and the branch it is in: the
+  deeper one says both.
+
+The builder reads a tree from indented lines or from a CSV with a header
+line, and shows what it understood before anything is used. The CSV has one of
+these forms, with commas, semicolons or tabs:
+
+| Columns             | A row                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| one for each level  | `Shoes,Boots`. An empty cell in front takes the branch of the row above                              |
+| `path`              | `Shoes > Boots`                                                                                      |
+| `name` and `parent` | `Boots,Shoes`. The parent is an id or a name only one label has, and is empty for a label at the top |
+
+A column `id` is optional in all three. Without it a label keeps the id it has
+at the same place in the tree, and a new one gets an id made from its name.
 
 ### Custom forms
 
@@ -329,6 +377,10 @@ and `suggestion_unchanged`.
 | Custom form    | the main answer      | `{"values": {"verdict": "fix", "polite": 4}}`                       |
 | Conversation   | `7` or `none`        | `{"turns": [{"turn": 7, "ratings": {"helpfulness": 2}}]}`           |
 
+For labels in a tree both forms take the id, the path (`Shoes > Boots`) or the
+name, where only one label has it. A name that several labels have fails the
+line, and the error names their paths.
+
 The short form of a custom form is the answer to its main question: the value
 of a choice, or `yes` or `no`. The full form may leave questions out, and they
 are then not scored, but it needs at least one that can be: free text cannot.
@@ -569,8 +621,12 @@ Each annotation has `annotator`, `answer`, `review_status` (`approved`,
 `fixed` or `not_required`), `qa_score` (1 to 5 or `null`), `active_seconds`
 and `submitted_at`. An answer has the shape of a gold answer above; entity
 spans also carry the covered `text`, boxes and spans the `attributes` they
-have, and a pairwise answer has `scores` and
-`rationale`.
+have, and a pairwise answer has `scores` and `rationale`. Where the labels are
+a tree, an answer has `paths` and `names` beside `labels`, in the same order:
+
+```json
+{ "labels": ["shoes_other"], "paths": [["Shoes", "Other"]], "names": ["Other"] }
+```
 
 With `versions=yes` each annotation also has `claimed_under_version`, the
 version of the instructions when the annotator took the task, and
@@ -593,6 +649,7 @@ version is not known and on the consensus row.
 | Kind           | Answer columns                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------ |
 | Classification | `labels` (joined with `\|`)                                                                      |
+| The same, tree | `labels` (the ids), `label_paths` (`Shoes > Other`) and `label_names`, joined with `\|`          |
 | Entities       | `entities` (`TYPE:text; TYPE:text`)                                                              |
 | Pairwise       | `preference`, `a_<dimension>` and `b_<dimension>` per rubric, `rationale`                        |
 | Boxes          | `boxes` (JSON list)                                                                              |

@@ -36,6 +36,7 @@ import {
 } from './form-answer';
 import type { FormAnswer, FormSchema } from './form-schema';
 import { round } from './geometry';
+import { findLabel, isTree, labelText, sharedPart, type LabelNode } from './label-tree';
 import type { TaskSchema } from './task-schema';
 
 function decode(raw: unknown): unknown {
@@ -102,8 +103,30 @@ export function parseConversationAnswer(
 }
 
 /**
+ * The labels of an expected answer or a suggestion, for a tree: a file has
+ * ids where it comes from an export, and paths or names where a person wrote
+ * it. What has another form is left for the validator to refuse.
+ */
+function readTreeLabels(
+  labels: LabelNode[],
+  value: unknown,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const written = (value as { labels?: unknown } | null)?.labels;
+  if (!Array.isArray(written)) return { ok: true, value };
+  const ids: unknown[] = [];
+  for (const label of written) {
+    if (typeof label !== 'string') return { ok: true, value };
+    const found = findLabel(labels, label);
+    if (!found.ok) return found;
+    ids.push(found.id);
+  }
+  return { ok: true, value: { labels: ids } };
+}
+
+/**
  * Reads a gold answer from an import row. Besides full answer objects, short
- * forms are accepted: "label" or "a|b" for classification, "A", "B" or "tie"
+ * forms are accepted: "label" or "a|b" for classification, with the path or
+ * the id of a label where the labels are a tree, "A", "B" or "tie"
  * for pairwise preferences, the main question's answer for a form, and the
  * turn where it went wrong, or "none", for a conversation. The attributes of
  * a box or an entity may be left open, required ones too: what is open is
@@ -117,11 +140,13 @@ export function parseGold(
   const value = decode(raw);
   switch (schema.kind) {
     case 'text_classification':
-    case 'image_classification':
-      return validateClassification(
-        schema,
-        typeof value === 'string' ? { labels: value.split('|').map((l) => l.trim()) } : value,
-      );
+    case 'image_classification': {
+      const written =
+        typeof value === 'string' ? { labels: value.split('|').map((l) => l.trim()) } : value;
+      if (!isTree(schema.labels)) return validateClassification(schema, written);
+      const read = readTreeLabels(schema.labels, written);
+      return read.ok ? validateClassification(schema, read.value) : read;
+    }
     case 'ner':
       return validateNer(schema, data, value, true);
     case 'pairwise': {
@@ -288,7 +313,9 @@ function scoreConversation(
 
 /**
  * How well an answer matches the gold answer, from 0 to 1.
- * - classification: 1 for the same label set, otherwise label-set overlap (Jaccard)
+ * - classification: 1 for the same label set, otherwise label-set overlap (Jaccard);
+ *   in a tree what both share of the ways to their labels (`sharedPart`), so the
+ *   right branch with the wrong leaf is half right
  * - entities: span F1 on exact boundaries and type
  * - pairwise: 1 for the same preference; half credit when one side said "tie"
  * - boxes: F1 of boxes matched by label and IoU >= 0.5
@@ -303,6 +330,10 @@ export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answe
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
+      if (isTree(schema.labels)) {
+        const [given, right] = [answer as ClassificationAnswer, gold as ClassificationAnswer];
+        return round(sharedPart(schema.labels, given.labels, right.labels), 4);
+      }
       return round(
         jaccard((answer as ClassificationAnswer).labels, (gold as ClassificationAnswer).labels),
         4,
@@ -345,6 +376,14 @@ export function sameAnswer(a: unknown, b: unknown): boolean {
   );
 }
 
+/** How many of these answers are the result and not only close to it. */
+export function exactMatches(
+  result: unknown,
+  answers: readonly unknown[],
+): { same: number; of: number } {
+  return { same: answers.filter((a) => sameAnswer(a, result)).length, of: answers.length };
+}
+
 function tally(names: string[]): string {
   const counts = new Map<string, number>();
   for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -358,7 +397,9 @@ export function describeGoldAnswer(schema: TaskSchema, answer: unknown): string 
     case 'text_classification':
     case 'image_classification': {
       const labels = (answer as Partial<ClassificationAnswer>).labels ?? [];
-      return labels.length ? labels.join(', ') : 'nothing';
+      return labels.length
+        ? labels.map((label) => labelText(schema.labels, label)).join(', ')
+        : 'nothing';
     }
     case 'ner': {
       const spans = (answer as Partial<NerAnswer>).spans ?? [];

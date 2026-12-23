@@ -11,10 +11,13 @@ import {
   runParts,
   shareText,
   type CellCount,
+  partInUse,
 } from '~/domain/model-runs';
 import type { ConversationSchema } from '~/domain/conversation-schema';
 import type { FormSchema } from '~/domain/form-schema';
 import { SCHEMA_TEMPLATES, type TaskSchema } from '~/domain/task-schema';
+
+import { treeSchema } from './label-tree-fixture';
 
 /** The parts of a run over these pairs of a result and an answer of the model. */
 function results(schema: TaskSchema, pairs: Array<[truth: Answer, model: Answer]>) {
@@ -72,6 +75,39 @@ describe('one label per task', () => {
   it('keeps a label of older results that is not in the schema any more', () => {
     const [old] = results(schema, [[labels('mixed'), labels('neutral')]]);
     expect(old.labels.map((label) => label.value)).toEqual(['neutral', 'mixed']);
+  });
+});
+
+describe('labels in a tree', () => {
+  const [result] = results(treeSchema(), [
+    [labels('chelsea'), labels('chelsea')],
+    [labels('chelsea'), labels('hiking')],
+    [labels('chelsea'), labels('hiking')],
+    [labels('bags_other'), labels('shoes_other')],
+  ]);
+
+  it('names a label by its path, since two branches can both have an "Other"', () => {
+    expect(result.labels.map(({ value, label }) => [value, label])).toEqual([
+      ['chelsea', 'Shoes > Boots > Chelsea'],
+      ['hiking', 'Shoes > Boots > Hiking'],
+      ['shoes_other', 'Shoes > Other'],
+      ['bags_other', 'Bags > Other'],
+    ]);
+    expect(result.confusions[0]).toEqual({ truth: 'chelsea', model: 'hiking', n: 2 });
+  });
+
+  it('scores the right branch in part and does not call it right', () => {
+    const near = compareAnswer(treeSchema(), labels('chelsea'), labels('hiking'));
+    expect(near.score).toBeCloseTo(4 / 6, 3);
+    expect(near.cells).toEqual([{ p: 'label', t: 'chelsea', m: 'hiking', n: 1 }]);
+    expect(aboutRight(treeSchema())).toContain('counts in part');
+  });
+
+  it('sends a page only the labels that turn up', () => {
+    const [part] = runParts(treeSchema());
+    expect(part.values).toHaveLength(10);
+    const counts = [{ p: 'label', t: 'totes', m: 'chelsea', off: false, n: 1 }];
+    expect(partInUse(part, counts).values.map(({ value }) => value)).toEqual(['chelsea', 'totes']);
   });
 });
 

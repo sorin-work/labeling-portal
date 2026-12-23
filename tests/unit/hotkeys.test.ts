@@ -56,6 +56,11 @@ const SCHEMAS: TaskSchema[] = [
       },
     ],
   },
+  {
+    ...SCHEMA_TEMPLATES.text_classification,
+    labels: names(30).map((id) => ({ id, name: id, children: [{ id: `${id}-1`, name: 'Under' }] })),
+    stopAtBranch: true,
+  },
 ];
 const [classification, , pairwise, boxes] = SCHEMAS;
 

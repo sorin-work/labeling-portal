@@ -19,6 +19,7 @@ import {
   type Shares,
 } from '~/domain/dataset-versions';
 import { finalLabel, type ExportTask } from '~/domain/export';
+import { labelText } from '~/domain/label-tree';
 import {
   filterParams,
   filterParts,
@@ -42,6 +43,7 @@ import {
   type ExportOptions,
 } from './export.server';
 import { runFilterWords } from './model-runs.server';
+import { projectSchema } from './projects.server';
 
 /**
  * Versions of a dataset. A version is made by a job in one read of the
@@ -125,6 +127,7 @@ export async function filterInWords(
     }),
     filter.run ? runFilterWords(project, filter.run) : null,
   ]);
+  const schema = projectSchema(project);
   const nameIn = (list: Array<{ id: string; name: string }>) => (id: string) =>
     list.find((entry) => entry.id === id)?.name ?? 'one that is not in this project';
   return filterParts(withStatus ? filter : { ...filter, status: [] }, {
@@ -133,6 +136,7 @@ export async function filterInWords(
     status: (status) => TASK_STATUS_BADGES[status].label,
     review: (status) => REVIEW_BADGES[status].label,
     run,
+    label: (id) => ('labels' in schema ? labelText(schema.labels, id) : id),
   })
     .map((part) => part.label)
     .join('; ');

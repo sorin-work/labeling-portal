@@ -17,6 +17,8 @@ export const MAX_GRID = 12;
 /** Of those, how many are listed in one go, and next to each label. */
 const LISTED = 15;
 const PER_LABEL = 3;
+/** Lines of the table of labels in one go: a tree has more labels than a list can. */
+const LABELS_LISTED = 100;
 
 /** What a part counts, for the sentences about it. */
 const THINGS: Record<PartType, [one: string, many: string]> = {
@@ -54,6 +56,7 @@ function inOrder(labels: LabelResult[], order: Order): LabelResult[] {
 /** One line per label: how often it was found, and what it was taken for. */
 function LabelTable({ base, result }: { base: string; result: PartResult }) {
   const [order, setOrder] = useState<Order>('schema');
+  const [all, setAll] = useState(false);
   const id = useId();
   const { part, labels, confusions } = result;
   const nameOf = (value: string) => part.values.find((v) => v.value === value)?.label ?? value;
@@ -116,81 +119,94 @@ function LabelTable({ base, result }: { base: string; result: PartResult }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {inOrder(labels, order).map((row) => {
-              const slice = (of: 'found' | 'missed' | 'extra') =>
-                ({ of, part: part.key, value: row.value }) as const;
-              const taken = confusions.filter((c) => c.truth === row.value);
-              return (
-                <tr key={row.value}>
-                  <th
-                    scope="row"
-                    className="max-w-60 min-w-28 px-3 py-2 text-left font-medium break-words"
-                  >
-                    {row.label}
-                  </th>
-                  <td className={cellClass}>{formatCount(row.found + row.missed)}</td>
-                  <td className={cellClass}>
-                    <CountLink
-                      n={row.found}
-                      base={base}
-                      slice={slice('found')}
-                      label={`${row.label} found`}
-                    />
-                  </td>
-                  <td className={cellClass}>
-                    <CountLink
-                      n={row.missed}
-                      base={base}
-                      slice={slice('missed')}
-                      label={`${row.label} missed`}
-                    />
-                  </td>
-                  <td className={cellClass}>
-                    <CountLink
-                      n={row.extra}
-                      base={base}
-                      slice={slice('extra')}
-                      label={`${row.label} wrongly said`}
-                    />
-                  </td>
-                  <td className={cellClass}>{shareText(row.precision)}</td>
-                  <td className={cellClass}>{shareText(row.recall)}</td>
-                  <td className={cx(cellClass, 'font-medium')}>{shareText(row.f1)}</td>
-                  {mixed && (
-                    <td className="min-w-48 px-3 py-2">
-                      {taken.length === 0 ? (
-                        <span className="text-slate-500">–</span>
-                      ) : (
-                        <ul className="space-y-0.5">
-                          {taken.slice(0, PER_LABEL).map((c) => (
-                            <li key={c.model} className="break-words">
-                              {nameOf(c.model)}{' '}
-                              <CountLink
-                                n={c.n}
-                                base={base}
-                                slice={{
-                                  of: 'cell',
-                                  part: part.key,
-                                  truth: c.truth,
-                                  model: c.model,
-                                }}
-                                label={`${row.label} taken for ${nameOf(c.model)}`}
-                              />
-                            </li>
-                          ))}
-                          {taken.length > PER_LABEL && (
-                            <li className="text-slate-500">and {taken.length - PER_LABEL} more</li>
-                          )}
-                        </ul>
-                      )}
+            {inOrder(labels, order)
+              .slice(0, all ? undefined : LABELS_LISTED)
+              .map((row) => {
+                const slice = (of: 'found' | 'missed' | 'extra') =>
+                  ({ of, part: part.key, value: row.value }) as const;
+                const taken = confusions.filter((c) => c.truth === row.value);
+                return (
+                  <tr key={row.value}>
+                    <th
+                      scope="row"
+                      className="max-w-60 min-w-28 px-3 py-2 text-left font-medium break-words"
+                    >
+                      {row.label}
+                    </th>
+                    <td className={cellClass}>{formatCount(row.found + row.missed)}</td>
+                    <td className={cellClass}>
+                      <CountLink
+                        n={row.found}
+                        base={base}
+                        slice={slice('found')}
+                        label={`${row.label} found`}
+                      />
                     </td>
-                  )}
-                </tr>
-              );
-            })}
+                    <td className={cellClass}>
+                      <CountLink
+                        n={row.missed}
+                        base={base}
+                        slice={slice('missed')}
+                        label={`${row.label} missed`}
+                      />
+                    </td>
+                    <td className={cellClass}>
+                      <CountLink
+                        n={row.extra}
+                        base={base}
+                        slice={slice('extra')}
+                        label={`${row.label} wrongly said`}
+                      />
+                    </td>
+                    <td className={cellClass}>{shareText(row.precision)}</td>
+                    <td className={cellClass}>{shareText(row.recall)}</td>
+                    <td className={cx(cellClass, 'font-medium')}>{shareText(row.f1)}</td>
+                    {mixed && (
+                      <td className="min-w-48 px-3 py-2">
+                        {taken.length === 0 ? (
+                          <span className="text-slate-500">–</span>
+                        ) : (
+                          <ul className="space-y-0.5">
+                            {taken.slice(0, PER_LABEL).map((c) => (
+                              <li key={c.model} className="break-words">
+                                {nameOf(c.model)}{' '}
+                                <CountLink
+                                  n={c.n}
+                                  base={base}
+                                  slice={{
+                                    of: 'cell',
+                                    part: part.key,
+                                    truth: c.truth,
+                                    model: c.model,
+                                  }}
+                                  label={`${row.label} taken for ${nameOf(c.model)}`}
+                                />
+                              </li>
+                            ))}
+                            {taken.length > PER_LABEL && (
+                              <li className="text-slate-500">
+                                and {taken.length - PER_LABEL} more
+                              </li>
+                            )}
+                          </ul>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
           </tbody>
         </table>
       </div>
+      {labels.length > LABELS_LISTED && (
+        <button
+          type="button"
+          onClick={() => setAll(!all)}
+          className="mt-2 text-sm text-indigo-700 hover:underline"
+        >
+          {all ? 'Show fewer labels' : `Show all ${formatCount(labels.length)} labels`}
+        </button>
+      )}
     </div>
   );
 }

@@ -119,6 +119,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     canOpenBatch: true,
     canUseAsGold: false,
     adjudication: null,
+    exactly: null,
     canEscalate: false,
     clientReturn: null,
     task: {

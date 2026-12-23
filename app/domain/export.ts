@@ -13,6 +13,7 @@ import { ratingOf } from './conversation';
 import { toCsvLine, type CsvCell } from './csv';
 import { formInputs, valueOf } from './form-answer';
 import type { FormAnswer, FormValue } from './form-schema';
+import { isTree, labelNames, PATH_SEPARATOR } from './label-tree';
 import { spanText } from './spans';
 import type { SchemaKind, TaskSchema } from './task-schema';
 import { bioTags } from './tokenize';
@@ -107,13 +108,27 @@ export function finalLabel(task: ExportTask): Answer | null {
 
 // JSON Lines ----------------------------------------------------------------
 
-/** Adds the covered text to each span so exports are readable on their own. */
+/**
+ * Adds what makes an answer readable on its own: the covered text to each
+ * span, and the way to each label of a tree and its name. A list of labels is
+ * readable as it is.
+ */
 export function withSpanText(
   schema: TaskSchema,
   data: Record<string, unknown>,
   answer: Answer | null,
 ) {
-  if (!answer || schema.kind !== 'ner') return answer;
+  if (!answer) return answer;
+  if ('labels' in schema && isTree(schema.labels)) {
+    const tree = schema.labels;
+    const { labels } = answer as ClassificationAnswer;
+    return {
+      labels,
+      paths: labels.map((id) => labelNames(tree, id)),
+      names: labels.map((id) => labelNames(tree, id).at(-1)),
+    };
+  }
+  if (schema.kind !== 'ner') return answer;
   const text = String(data[schema.textField] ?? '');
   return {
     spans: (answer as NerAnswer).spans.map((s) => ({ ...s, text: spanText(text, s) })),
@@ -173,7 +188,7 @@ export function answerColumns(schema: TaskSchema): string[] {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
-      return ['labels'];
+      return isTree(schema.labels) ? ['labels', 'label_paths', 'label_names'] : ['labels'];
     case 'ner':
       return ['entities'];
     case 'pairwise':
@@ -215,8 +230,16 @@ export function answerCells(
   if (!answer) return empty;
   switch (schema.kind) {
     case 'text_classification':
-    case 'image_classification':
-      return [(answer as ClassificationAnswer).labels.join('|')];
+    case 'image_classification': {
+      const { labels } = answer as ClassificationAnswer;
+      if (!isTree(schema.labels)) return [labels.join('|')];
+      const names = labels.map((id) => labelNames(schema.labels, id));
+      return [
+        labels.join('|'),
+        names.map((path) => path.join(PATH_SEPARATOR)).join('|'),
+        names.map((path) => path.at(-1)).join('|'),
+      ];
+    }
     case 'ner': {
       const text = String(data[schema.textField] ?? '');
       return [

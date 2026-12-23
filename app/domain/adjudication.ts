@@ -1,4 +1,5 @@
 import { hasAttributes } from './attributes';
+import { isTree } from './label-tree';
 import type { TaskSchema } from './task-schema';
 
 export const MAX_EXTRA_ANNOTATORS = 3;
@@ -101,6 +102,11 @@ export function agreementExplained(schema: TaskSchema | null): string {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
+      if (isTree(schema.labels)) {
+        return schema.multiple
+          ? 'For each label that anyone chose, and each branch such a label is in, the share of annotators who are behind it, averaged over these.'
+          : 'How much each answer has in common with the result, averaged. The right branch with another label counts in part: two different labels right under one branch are 75%, two with nothing in common 50%.';
+      }
       return schema.multiple
         ? 'For each label that anyone chose, the share of annotators who chose it, averaged over those labels. "a, b" against "a" is 75%.'
         : 'The share of annotators behind the most chosen label: 50% for one against one, 67% for two against one, 33% for three different labels.';

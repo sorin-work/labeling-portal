@@ -120,6 +120,7 @@ scored from 0 to 1:
 
 - **Classification**: 1 for the same labels; otherwise the overlap of the two
   label sets (Jaccard).
+- **Labels in a tree**: what both answers share, see below.
 - **Entities**: F1 over spans that match exactly (start, end and type).
 - **Pairwise**: 1 for the same preference, 0.5 when one side is a tie, else 0.
 - **Boxes**: F1 over boxes matched one to one with the same label and an
@@ -149,6 +150,25 @@ wrong, one the gold answer leaves open is not counted. The task page and the
 annotator's gold check say it beside the score ("Attributes 3 of 4"), and the
 quality page adds it up. Nothing else uses it: the qualification test and the
 gold flag go by the score alone.
+
+### Half right in a tree of labels
+
+Where labels are in a tree, the right branch with the wrong label is half
+right. An answer is taken with every branch on its way, and two answers score
+
+`2 x labels on both ways / (labels on the one + labels on the other)`
+
+| Answer                 | Expected                | Shared | Score        |
+| ---------------------- | ----------------------- | ------ | ------------ |
+| Shoes > Boots          | Shoes > Boots           | 2      | 1            |
+| Shoes > Sandals        | Shoes > Boots           | 1      | 2 / 4 = 0.5  |
+| Shoes (stopped there)  | Shoes > Boots           | 1      | 2 / 3 = 0.67 |
+| Shoes > Boots > Hiking | Shoes > Boots > Chelsea | 2      | 4 / 6 = 0.67 |
+| Bags > Other           | Shoes > Other           | 0      | 0            |
+
+With several labels, every label on any way counts once. Only the exact answer
+scores 1, so the quality page and its CSV (`gold_exact`) can say next to the
+average how many gold tasks were exactly right.
 
 The qualification test uses the same scores; the attempt passes when the
 average, in percent, reaches the project's pass mark.
@@ -291,6 +311,12 @@ are categorical is decided by `categoricalValue` in
 `app/domain/agreement.ts`, which names every kind and has no default.
 `isCategorical`, which the quality page asks, is derived from it, so the
 two cannot disagree.
+
+For labels in a tree both kappas are weighted: a pair of answers counts with
+what they share (the score above) in place of 1 or 0, in what was seen and in
+what chance would give. The page shows the plain kappa, for which only the same
+answer counts, next to it. The bands are read from the weighted one. Projects
+with a list of labels have the plain kappa they always had.
 
 ## Quality audits
 
@@ -594,6 +620,17 @@ merged:
 - Classification and pairwise: majority vote (no answer on a tie); rubric
   scores are averaged, for the dimensions the rubric has now and over the
   answers that have a score for them.
+- Labels in a tree, one per task: level by level. Of the answers that agree so
+  far, the label most of them have on the next level wins, and stopping at a
+  branch counts as a vote. A tie on any level leaves the task without a
+  consensus. The agreement is the mean of what each answer shares with the
+  result; on a tie, with the answer that shares the most with all of them. Two
+  annotators in the same branch agree 75%, two with nothing in common 50%, as
+  in a list.
+- Labels in a tree, several per task: the labels more than half are behind,
+  where a label also counts for the branches it is in; of these the deepest
+  that can be an answer. The agreement is the mean share of people behind each
+  label on any way.
 - Entities: spans marked by a majority of annotators.
 - Boxes: boxes clustered by label and overlap; clusters drawn by a majority are
   averaged.

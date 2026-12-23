@@ -21,6 +21,7 @@ import {
   runParts,
   type CellCount,
   type RunCell,
+  partInUse,
 } from '~/domain/model-runs';
 import { finalAnswer } from '~/domain/outcome';
 import { parsePrediction } from '~/domain/prelabel';
@@ -731,10 +732,11 @@ export async function runResults(run: RunWithVersion, schema: TaskSchema) {
     cellCounts([run.id]),
     countMissing(run),
   ]);
+  const counts = cells.get(run.id)!;
   return {
     ...numbers.get(run.id)!,
     missing,
-    parts: runParts(schema).map((part) => partResult(part, cells.get(run.id)!)),
+    parts: runParts(schema).map((part) => partResult(partInUse(part, counts), counts)),
   };
 }
 
@@ -862,6 +864,8 @@ export async function compareRuns(runs: RunWithVersion[], schema: TaskSchema) {
   const count = (holds: (right: string[]) => boolean) =>
     rows.reduce((sum, row) => sum + (holds(row.right ?? []) ? row.n : 0), 0);
   const tasks = count(() => true);
+  const every = [...cells.values()].flat();
+  const parts = runParts(schema).map((part) => partInUse(part, every));
   return {
     tasks,
     /** answered by all, but not compared with the same result */
@@ -877,7 +881,7 @@ export async function compareRuns(runs: RunWithVersion[], schema: TaskSchema) {
       judged: own.get(run.id)!.judged,
       right: count((right) => right.includes(run.id)),
       score: tasks === 0 ? null : rows.reduce((sum, row) => sum + row.score[i], 0) / tasks,
-      parts: runParts(schema).map((part) => partResult(part, cells.get(run.id)!)),
+      parts: parts.map((part) => partResult(part, cells.get(run.id)!)),
     })),
   };
 }

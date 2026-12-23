@@ -1,17 +1,16 @@
 import {
   contentField,
   fieldNameFrom,
-  LabelNames,
   looksLikePicture,
   renameField,
   schemaFor,
   textKey,
   pictureKey,
-  schemaLabels,
   type FoundRow,
   type MoveProblem,
   type ReadOptions,
   type ReadResult,
+  labelsFor,
 } from './common';
 import { taggedText, typeLabels } from './conll';
 
@@ -103,7 +102,7 @@ export function readHuggingFace(
   const kind = words ? 'ner' : picture ? 'image_classification' : 'text_classification';
   const field = wanted ?? (words ? 'text' : fieldNameFrom(content, picture ? 'image_url' : 'text'));
   const known = words ? typeLabels(target) : null;
-  const labels = known?.labels ?? new LabelNames(target ? schemaLabels(target) : []);
+  const labels = known?.labels ?? labelsFor(target);
   const idKey = ID_NAMES.find((name) => all.includes(name));
   let multiple = false;
   let numbers = false;

@@ -21,6 +21,7 @@ import type { ConversationSchema } from './conversation-schema';
 import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
 import type { FormSchema } from './form-schema';
 import { iou } from './geometry';
+import { labelText } from './label-tree';
 import { spanText } from './spans';
 import type {
   BboxSchema,
@@ -90,9 +91,10 @@ function diffLabels(
   before: ClassificationAnswer,
   after: ClassificationAnswer,
 ): AnswerDiff {
-  const removed = before.labels.filter((l) => !after.labels.includes(l));
-  const added = after.labels.filter((l) => !before.labels.includes(l));
-  const same = after.labels.filter((l) => before.labels.includes(l));
+  const name = (label: string) => labelText(schema.labels, label);
+  const removed = before.labels.filter((l) => !after.labels.includes(l)).map(name);
+  const added = after.labels.filter((l) => !before.labels.includes(l)).map(name);
+  const same = after.labels.filter((l) => before.labels.includes(l)).map(name);
   // where only one label can be picked, another one is one change and not two
   if (!schema.multiple && removed.length === 1 && added.length === 1) {
     return {

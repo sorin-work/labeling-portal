@@ -4,6 +4,17 @@ import { attributeList } from './attributes';
 import { conversationSchema, type ConversationSchema } from './conversation-schema';
 import { formFields } from './form-answer';
 import { formSchema, type FormSchema } from './form-schema';
+import {
+  answerLabels,
+  isTree,
+  MAX_TREE_DEPTH,
+  MAX_TREE_LABELS,
+  NOT_IN_ID,
+  NOT_IN_NAME,
+  type Labeled,
+  type LabelNode,
+  type LabelSet,
+} from './label-tree';
 
 /**
  * A project's task schema says which labeling interface annotators get and
@@ -39,16 +50,140 @@ function uniqueBy<T>(key: (item: T) => string, message: string) {
   };
 }
 
-export const textClassificationSchema = z.object({
-  kind: z.literal('text_classification'),
-  textField: fieldName,
-  labels: z
-    .array(labelName)
-    .min(2, 'Add at least two labels')
-    .max(30)
-    .superRefine(uniqueBy((l) => l, 'Duplicate label')),
-  multiple: z.boolean().default(false),
-});
+const labelList = z
+  .array(labelName)
+  .min(2, 'Add at least two labels')
+  .max(30)
+  .superRefine(uniqueBy((l) => l, 'Duplicate label'));
+
+const nodeName = labelName.refine(
+  (name) => !NOT_IN_NAME.test(name),
+  'Labels of a tree cannot have > or | in them',
+);
+const nodeId = z
+  .string()
+  .trim()
+  .min(1, 'Every label of a tree needs an id')
+  .max(64)
+  .refine((id) => !NOT_IN_ID.test(id), 'Ids cannot have >, |, [ or ] in them');
+
+/**
+ * A label with what is under it, written out level by level and not as a
+ * schema that calls itself: how deep it reads is then bounded, whatever is
+ * posted.
+ */
+function nodeSchema(levels: number): z.ZodType<LabelNode, LabelNode> {
+  return z.object({
+    id: nodeId,
+    name: nodeName,
+    children:
+      levels > 1
+        ? z.array(nodeSchema(levels - 1)).optional()
+        : z.array(z.unknown()).max(0, `Labels go at most ${MAX_TREE_DEPTH} levels deep`).optional(),
+  }) as z.ZodType<LabelNode, LabelNode>;
+}
+
+/** Ids are unique in the whole tree, names only among the labels of one branch. */
+function checkTree(tree: LabelNode[], ctx: z.RefinementCtx) {
+  const ids = new Set<string>();
+  const add = (message: string) => ctx.addIssue({ code: 'custom', message });
+  const walk = (nodes: LabelNode[], branch: string | null): boolean => {
+    const names = new Set<string>();
+    for (const node of nodes) {
+      if (ids.size >= MAX_TREE_LABELS) {
+        add(`A tree can have at most ${MAX_TREE_LABELS} labels`);
+        return false;
+      }
+      if (ids.has(node.id.toLowerCase())) {
+        add(`Duplicate id: ${node.id}`);
+        return false;
+      }
+      if (names.has(node.name.toLowerCase())) {
+        add(`Duplicate label${branch === null ? '' : ` in “${branch}”`}: ${node.name}`);
+        return false;
+      }
+      ids.add(node.id.toLowerCase());
+      names.add(node.name.toLowerCase());
+      if (!walk(node.children ?? [], node.name)) return false;
+    }
+    return true;
+  };
+  walk(tree, null);
+}
+
+const labelNodes = z.array(nodeSchema(MAX_TREE_DEPTH)).superRefine(checkTree);
+
+const NODE_JSON = {
+  id: { type: 'string', minLength: 1, maxLength: 64, description: 'What answers hold.' },
+  name: { type: 'string', minLength: 1, maxLength: 64 },
+};
+
+/**
+ * Reads labels as the one or the other. What the first entry is decides, so
+ * that a mistake is reported the way it is for that form alone; a union of
+ * both would only say that neither fits.
+ */
+export function listOrTree(list: z.ZodType, tree: z.ZodType) {
+  return z.unknown().check((ctx) => {
+    const first: unknown = Array.isArray(ctx.value) ? ctx.value[0] : null;
+    const read = (typeof first === 'object' && first !== null ? tree : list).safeParse(ctx.value);
+    if (read.success) ctx.value = read.data;
+    else {
+      for (const { path, message } of read.error.issues) {
+        ctx.issues.push({ code: 'custom', input: ctx.value, path, message });
+      }
+    }
+  });
+}
+
+const labelSet = listOrTree(labelList, labelNodes).meta({
+  anyOf: [
+    {
+      type: 'array',
+      minItems: 2,
+      maxItems: 30,
+      items: { type: 'string', minLength: 1, maxLength: 64 },
+      description: 'A list of names.',
+    },
+    {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        properties: {
+          ...NODE_JSON,
+          children: {
+            type: 'array',
+            items: { type: 'object', properties: NODE_JSON, required: ['id', 'name'] },
+            description: `The labels under it, each of which can have children again, ${MAX_TREE_DEPTH} levels in all.`,
+          },
+        },
+        required: ['id', 'name'],
+      },
+      description: `A tree of at most ${MAX_TREE_LABELS} labels. Ids are unique in the whole tree, names among the labels of one branch.`,
+    },
+  ],
+}) as unknown as z.ZodType<LabelSet, LabelSet>;
+
+const STOP_AT_BRANCH =
+  'Only for labels in a tree: an answer may be a label that has others under it.';
+
+/** With a tree there have to be two labels to choose between, and both can be under one branch. */
+function twoToPick(schema: Labeled, ctx: z.RefinementCtx) {
+  if (isTree(schema.labels) && answerLabels(schema).length < 2) {
+    ctx.addIssue({ code: 'custom', path: ['labels'], message: 'Add at least two labels' });
+  }
+}
+
+export const textClassificationSchema = z
+  .object({
+    kind: z.literal('text_classification'),
+    textField: fieldName,
+    labels: labelSet,
+    multiple: z.boolean().default(false),
+    stopAtBranch: z.boolean().optional().describe(STOP_AT_BRANCH),
+  })
+  .superRefine(twoToPick);
 
 export const nerSchema = z.object({
   kind: z.literal('ner'),
@@ -110,16 +245,15 @@ export const bboxSchema = z
  * gold scoring and agreement; only the interface shows an image. The image is
  * a URL that the annotator's browser loads; the server never fetches it.
  */
-export const imageClassificationSchema = z.object({
-  kind: z.literal('image_classification'),
-  imageField: fieldName,
-  labels: z
-    .array(labelName)
-    .min(2, 'Add at least two labels')
-    .max(30)
-    .superRefine(uniqueBy((l) => l, 'Duplicate label')),
-  multiple: z.boolean().default(false),
-});
+export const imageClassificationSchema = z
+  .object({
+    kind: z.literal('image_classification'),
+    imageField: fieldName,
+    labels: labelSet,
+    multiple: z.boolean().default(false),
+    stopAtBranch: z.boolean().optional().describe(STOP_AT_BRANCH),
+  })
+  .superRefine(twoToPick);
 
 export const taskSchema = z.discriminatedUnion('kind', [
   textClassificationSchema,
@@ -227,6 +361,11 @@ export function mainField(schema: TaskSchema): string {
   }
 }
 
+/** The kinds whose answer is one or more labels of the whole task. */
+export function isClassification(schema: TaskSchema): schema is ClassificationSchema {
+  return schema.kind === 'text_classification' || schema.kind === 'image_classification';
+}
+
 /** The kinds whose tasks are an image (an http(s) URL or a path on this site). */
 export function isImageKind(schema: TaskSchema): schema is ImageClassificationSchema | BboxSchema {
   return schema.kind === 'image_classification' || schema.kind === 'bbox';
@@ -252,8 +391,8 @@ export function imageFields(schema: TaskSchema): string[] {
 }
 
 export const SCHEMA_TEMPLATES: {
-  text_classification: TextClassificationSchema;
-  image_classification: ImageClassificationSchema;
+  text_classification: TextClassificationSchema & { labels: string[] };
+  image_classification: ImageClassificationSchema & { labels: string[] };
   ner: NerSchema;
   pairwise: PairwiseSchema;
   bbox: BboxSchema;

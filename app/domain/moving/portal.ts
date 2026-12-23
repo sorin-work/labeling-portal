@@ -7,7 +7,9 @@ import {
   type MoveProblem,
   type ReadOptions,
   type ReadResult,
+  treeOf,
 } from './common';
+import { findLabel, labelTree, PATH_SEPARATOR, type LabelNode } from '../label-tree';
 
 /**
  * This app's own JSON Lines or CSV export, from another installation or
@@ -45,6 +47,28 @@ type Task = {
 function resultOf(task: Task): unknown {
   if (task.status !== 'complete') return null;
   return task.consensus ?? (task.answers.length === 1 ? task.answers[0] : null);
+}
+
+/**
+ * An answer with the ids this project has for its labels. An export has the
+ * path of each label of a tree beside its id, so a tree that was built again
+ * by hand, with other ids, is no reason to lose the work.
+ */
+function withOwnIds(answer: unknown, tree: LabelNode[]): unknown {
+  if (!isObject(answer) || !Array.isArray(answer.labels)) return answer;
+  const { labels, paths } = answer;
+  const { byId } = labelTree(tree);
+  const pathOf = (i: number) => {
+    const path: unknown = Array.isArray(paths) ? paths[i] : null;
+    return Array.isArray(path) ? path.join(PATH_SEPARATOR) : null;
+  };
+  return {
+    labels: labels.map((label: unknown, i) => {
+      if (typeof label !== 'string' || byId.has(label)) return label;
+      const found = findLabel(tree, pathOf(i) ?? label);
+      return found.ok ? found.id : label;
+    }),
+  };
 }
 
 function fromJsonLines(text: string, problems: MoveProblem[]): Task[] {
@@ -127,6 +151,7 @@ export function readPortal(
   const problems: MoveProblem[] = [];
   const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   const tasks = kind === 'csv' ? fromCsv(body, problems) : fromJsonLines(body, problems);
+  const tree = treeOf(options.target);
   const rows: FoundRow[] = [];
   for (const task of tasks) {
     const wrong = jsonShapeProblem(task.data) ?? jsonShapeProblem(task.consensus);
@@ -139,7 +164,7 @@ export function readPortal(
       line: task.line,
       externalId: task.externalId == null ? null : String(task.externalId),
       data: task.data as Record<string, unknown>,
-      answers: result === null ? [] : [result],
+      answers: result === null ? [] : [tree ? withOwnIds(result, tree) : result],
     });
   }
   return {

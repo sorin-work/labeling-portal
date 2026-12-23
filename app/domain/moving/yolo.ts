@@ -5,12 +5,12 @@ import {
   LabelNames,
   plural,
   schemaFor,
-  schemaLabels,
   smallestBox,
   type FoundRow,
   type MoveProblem,
   type ReadOptions,
   type ReadResult,
+  labelsFor,
 } from './common';
 
 /**
@@ -130,7 +130,7 @@ type Shares = { label: string; x: number; y: number; w: number; h: number };
 
 export async function readYolo(archive: Archive, options: ReadOptions = {}): Promise<ReadResult> {
   const { target } = options;
-  const labels = new LabelNames(target ? schemaLabels(target) : []);
+  const labels = labelsFor(target);
   const field = (target && contentField(target)) || 'image_url';
   const problems: MoveProblem[] = [];
   const notes: string[] = [];

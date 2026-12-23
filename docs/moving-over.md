@@ -49,16 +49,18 @@ cannot be read would otherwise look finished with a box missing.
 
 Export as **JSON**. JSON-MIN leaves out where things are, and is refused.
 
-| In Label Studio                                                                                               | Here                                                            |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `labels` on a text                                                                                            | Entities                                                        |
-| `rectanglelabels` on a picture                                                                                | Bounding boxes, from percent to pixels. A turned box is refused |
-| one `choices`                                                                                                 | Text or image classification                                    |
-| several questions of `choices`, `rating`, `number`, `textarea`, `datetime`, `pairwise`, `taxonomy`            | A custom form with one question for each                        |
-| polygons, brushes, points, ellipses, relations, video, audio, time series, questions about a single region, … | Refused by name. The rest of the file still comes over          |
+| In Label Studio                                                                                               | Here                                                                                    |
+| ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `labels` on a text                                                                                            | Entities                                                                                |
+| `rectanglelabels` on a picture                                                                                | Bounding boxes, from percent to pixels. A turned box is refused                         |
+| one `choices`                                                                                                 | Text or image classification                                                            |
+| one `taxonomy`                                                                                                | Text or image classification with [labels in a tree](import-export.md#labels-in-a-tree) |
+| several questions of `choices`, `rating`, `number`, `textarea`, `datetime`, `pairwise`, `taxonomy`            | A custom form with one question for each                                                |
+| polygons, brushes, points, ellipses, relations, video, audio, time series, questions about a single region, … | Refused by name. The rest of the file still comes over                                  |
 
 - The export does not hold the labeling setup. The labels are those the
-  answers use, so add the ones nobody picked under "Further labels". A
+  answers use, so add the ones nobody picked under "Further labels". For a
+  taxonomy write their whole path, such as `Shoes > Boots`. A
   question that somebody left open becomes an optional one.
 - A project here asks one thing. When a file has entities **and** questions
   about the whole text, the page asks which of them you want. For the other
@@ -107,13 +109,20 @@ set: give the names in their order. `-1` is no label.
 Parquet is not read, because reading it takes a large library. The page says
 how to turn it into JSON Lines with two lines of Python.
 
+## Into a project with a tree of labels
+
+A file can name a label by its id, by its path (`Shoes > Boots`) or by its
+name where only one label has it. A name that several labels have is listed
+with their paths, and the task comes without an answer.
+
 ## From another Labeling Portal
 
 The JSON Lines and CSV exports go into a project with a schema that fits. Set
 that up first with a [template](routes.md) of the old project. The consensus of
 each finished task comes over, the single annotations do not. COCO, YOLO and
 CoNLL exports are read like those of any other tool and give back the same
-labels.
+labels. Where labels are in a tree and the project has other ids for them, they
+are found by their paths.
 
 This is another way in than the import page of a project, which turns the
 results of an export into gold tasks

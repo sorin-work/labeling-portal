@@ -1,7 +1,9 @@
 import { hasAttributes, MAX_ATTRIBUTE_CHOICES, mostChoices } from './attributes';
 import { MAX_TAGS } from './conversation-schema';
 import { mostOptions } from './form-answer';
+import { isTree, labelTree, type Labeled, type LabelNode } from './label-tree';
 import {
+  isClassification,
   KIND_LABELS,
   type ConversationSchema,
   type SchemaKind,
@@ -479,6 +481,43 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
 };
 
 /**
+ * Classification with labels in a tree. The numbers go to what is on the
+ * screen and not to a label, so there are nine of them however many labels
+ * the project has. Letters stay free for the way around.
+ */
+export const LABEL_TREE_KEYS: KeyBinding[] = [
+  {
+    action: 'label',
+    keys: LABEL_KEYS.slice(0, 9),
+    label: 'Pick the label with that number on the screen, or open it if it has labels under it',
+  },
+  { action: 'stop', keys: ['0'], label: 'Pick the branch that is open, without going deeper' },
+  { action: 'up', keys: ['u'], label: 'Go up one level' },
+  { action: 'find', keys: ['f'], label: 'Find a label by its name' },
+  {
+    action: 'walk',
+    keys: ARROWS,
+    label: 'In the list: go through the labels, into one and back up',
+    passive: true,
+  },
+];
+
+function labelTreeKeys(schema: Labeled & { labels: LabelNode[] }): KeyBinding[] {
+  const { roots, all } = labelTree(schema.labels);
+  const most = Math.max(roots.length, ...all.map((label) => label.children.length));
+  return LABEL_TREE_KEYS.flatMap((b): KeyBinding[] => {
+    switch (b.action) {
+      case 'label':
+        return [{ ...b, keys: b.keys.slice(0, most) }];
+      case 'stop':
+        return schema.stopAtBranch ? [b] : [];
+      default:
+        return [b];
+    }
+  });
+}
+
+/**
  * Keys of the task builder on the project form. They belong to the builder and
  * not to the page: they act while the focus is inside it, those with
  * `when: 'canvas'` only while it is on a component of the canvas, and the one
@@ -603,6 +642,9 @@ function conversationKeys(schema: ConversationSchema): KeyBinding[] {
 /** The interface keys for one project: as many label keys as it has labels, no tie key without ties. */
 export function interfaceKeys(schema: TaskSchema): KeyBinding[] {
   if (schema.kind === 'conversation') return conversationKeys(schema);
+  if (isClassification(schema) && isTree(schema.labels)) {
+    return labelTreeKeys({ ...schema, labels: schema.labels });
+  }
   return INTERFACE_KEYS[schema.kind]
     .filter((b) => b.action !== 'preferTie' || (schema.kind === 'pairwise' && schema.allowTie))
     .filter((b) => !ATTRIBUTE_ACTIONS.includes(b.action) || hasAttributes(schema))

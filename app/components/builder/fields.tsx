@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { createContext, useId, useState, type ReactNode } from 'react';
 
 import { cx, Input } from '../ui';
 
@@ -6,6 +6,12 @@ import { cx, Input } from '../ui';
  * The controls of the builder. None of them has a name, so nothing of them is
  * posted: the project form posts the schema text and nothing else.
  */
+
+/**
+ * The id of the project form, which the builder stands outside of. A control
+ * that must keep the project from being saved belongs to it by this id.
+ */
+export const ProjectFormId = createContext<string | undefined>(undefined);
 
 export const boxClass =
   'block w-full rounded-md border-0 bg-white px-3 py-2 text-sm shadow-sm ring-1 ring-slate-300 focus:ring-2 focus:ring-indigo-600';
