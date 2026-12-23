@@ -222,6 +222,11 @@ describe('a gold task', () => {
 });
 
 const settings: Data<typeof settingsLoader> = {
+  sorting: {
+    clientName: 'Oak Street Shop',
+    ownLabels: 'pilot, support',
+    known: { clients: ['Wayfarer Travel'], labels: ['medical'] },
+  },
   modelColumns: { saved: { a: 'model_a', b: 'model_b' }, fields: ['model_a', 'model_b', 'topic'] },
   version: 'v1',
   errorCategories: {
@@ -317,6 +322,7 @@ const annotator = (userId: string, name: string, flagged: boolean) => ({
 });
 
 const quality: Data<typeof qualityLoader> = {
+  gold: { accuracy: 0.9, answers: 12 },
   resultsLink: true,
   runsLink: true,
   wrong: {

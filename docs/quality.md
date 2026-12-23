@@ -31,6 +31,10 @@ somebody doubted. They have their own column and stay out of Reviewed,
 Approval, Sent back and QA score, out of the reviewer's dashboard numbers and
 out of the label export's QA score.
 
+The gold accuracy at the top is the mean score of all answers to gold tasks
+that are not retired. Each answer counts once, so somebody with many weighs
+more than somebody with few.
+
 Click a name for that person's recent work in the project. The table can be
 sorted by any column and downloaded as CSV.
 

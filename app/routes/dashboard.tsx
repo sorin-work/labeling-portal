@@ -284,9 +284,16 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
       )}
 
       <section>
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          {canAnnotate ? 'Your projects' : 'Projects'}
-        </h2>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+            {canAnnotate ? 'Your projects' : 'Projects'}
+          </h2>
+          {can(role, 'manageProjects') && projects.length > 0 && (
+            <Link to="/projects/numbers" className="text-sm text-indigo-700 hover:underline">
+              All projects in numbers
+            </Link>
+          )}
+        </div>
         {projects.length === 0 ? (
           <EmptyState title="Nothing here yet">
             {can(role, 'manageProjects')

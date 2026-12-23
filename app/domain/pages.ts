@@ -44,6 +44,12 @@ export const APP_PAGES: readonly AppPage[] = [
   { to: '/teams', label: 'Teams', needs: 'manageTeams', header: true },
   { to: '/audit', label: 'Audit', needs: 'viewAudit', header: true, also: 'trail log history' },
   { to: '/projects/new', label: 'New project', needs: 'manageProjects', also: 'create' },
+  {
+    to: '/projects/numbers',
+    label: 'All projects in numbers',
+    needs: 'manageProjects',
+    also: 'progress forecast cost budget agreement months portfolio',
+  },
   { to: '/templates', label: 'Templates', needs: 'manageProjects' },
   {
     to: '/projects/move',

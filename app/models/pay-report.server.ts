@@ -195,17 +195,32 @@ export async function openBefore(
   return { count: lines._count._all + reviews._count._all, from: toDay(first) };
 }
 
-/** What a project cost besides its labeling: pay for reviews, and the lines that name it. */
-export async function projectExtras(projectId: string, db: Db = prisma) {
+export type ProjectExtras = { reviewCents: number; lineCents: number };
+
+/** What projects cost besides their labeling: pay for reviews, and the lines that name them. */
+export async function projectsExtras(
+  projectIds: string[],
+  db: Db = prisma,
+): Promise<Map<string, ProjectExtras>> {
   const [reviews, lines] = await Promise.all([
-    db.reviewPay.aggregate({ where: { projectId }, _sum: { rateCents: true } }),
-    db.payLine.aggregate({
-      where: { projectId, state: 'COUNTS' },
+    db.reviewPay.groupBy({
+      by: ['projectId'],
+      where: { projectId: { in: projectIds } },
+      _sum: { rateCents: true },
+    }),
+    db.payLine.groupBy({
+      by: ['projectId'],
+      where: { projectId: { in: projectIds }, state: 'COUNTS' },
       _sum: { amountCents: true },
     }),
   ]);
-  return {
-    reviewCents: reviews._sum.rateCents ?? 0,
-    lineCents: lines._sum.amountCents ?? 0,
-  };
+  return new Map(
+    projectIds.map((id) => [
+      id,
+      {
+        reviewCents: reviews.find((r) => r.projectId === id)?._sum.rateCents ?? 0,
+        lineCents: lines.find((l) => l.projectId === id)?._sum.amountCents ?? 0,
+      },
+    ]),
+  );
 }

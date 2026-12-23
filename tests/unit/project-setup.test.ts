@@ -96,6 +96,11 @@ describe('the list of what a copy of a project gets', () => {
     for (const own of ['id', 'orgId', 'name', 'status', 'dueDate', 'budgetCents', 'createdAt']) {
       expect(copied).not.toContain(own);
     }
+    // more work for the same client; a template is for any
+    for (const part of ['clientName', 'ownLabels']) {
+      expect(copied).toContain(part);
+      expect(SETUP_PARTS).not.toContain(part);
+    }
   });
 });
 

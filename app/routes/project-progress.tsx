@@ -3,7 +3,8 @@ import { Link } from 'react-router';
 
 import { COST_COLORS, CostBar } from '~/components/cost-bar';
 import { DayColumns } from '~/components/day-columns';
-import { Badge, Card, EmptyState } from '~/components/ui';
+import { BudgetBadge, DueBadge } from '~/components/limit-badges';
+import { Card, EmptyState } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { formatEstimate } from '~/domain/cost-forecast';
 import {
@@ -11,8 +12,8 @@ import {
   HISTORY_DAYS,
   noForecastReason,
   openEndReason,
+  weekPace,
   type Forecast,
-  type LimitState,
 } from '~/domain/forecast';
 import { formatCents } from '~/domain/payouts';
 import { requireUser } from '~/lib/auth.server';
@@ -80,28 +81,6 @@ function Heading({ children }: { children: ReactNode }) {
   return (
     <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{children}</h2>
   );
-}
-
-const STATE_TONE = { within: 'emerald', part: 'amber', past: 'rose', unknown: 'slate' } as const;
-
-function DueBadge({ state, today, due }: { state: LimitState; today: string; due: string }) {
-  const text = {
-    within: 'In time',
-    part: 'May be late',
-    past: today > due ? 'Overdue' : 'Likely late',
-    unknown: 'No forecast to compare',
-  }[state];
-  return <Badge tone={STATE_TONE[state]}>{text}</Badge>;
-}
-
-function BudgetBadge({ state, over }: { state: LimitState; over: boolean }) {
-  const text = {
-    within: 'Inside the budget',
-    part: 'May go over',
-    past: over ? 'Over the budget' : 'Likely over the budget',
-    unknown: 'No estimate to compare',
-  }[state];
-  return <Badge tone={STATE_TONE[state]}>{text}</Badge>;
 }
 
 function ForecastText({ forecast }: { forecast: Forecast }) {
@@ -213,7 +192,8 @@ export default function ProjectProgress({ loaderData }: Route.ComponentProps) {
         <Heading>Answers per day</Heading>
         <p className="mb-3 mt-1 text-sm text-slate-600">
           The last {HISTORY_DAYS} days and today so far, in UTC. An answer handed in again after a
-          send-back counts on its last day. Gold tasks are only in the table.
+          send-back counts on its last day. Gold tasks are only in the table. Handed in on the last
+          seven full days: <strong>{count(weekPace(days))}</strong>.
         </p>
         {worked ? (
           <>

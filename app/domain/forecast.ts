@@ -136,6 +136,18 @@ export function stretches(days: WorkDay[]): WorkDay[][] {
   return days.slice(STRETCH - 1).map((_, i) => days.slice(i, i + STRETCH));
 }
 
+/**
+ * The pace as one number: answers handed in on the last seven full days. Days
+ * off and pauses are in it, since it says what was done and not what could be.
+ */
+export function weekPace(days: readonly WorkDay[]): number {
+  // the last one is today, which is not over
+  return days
+    .slice(0, -1)
+    .slice(-STRETCH)
+    .reduce((total, d) => total + d.handedIn, 0);
+}
+
 /** Room on each end: wider while there are less than two weeks to look at. */
 export function marginFor(days: number): number {
   return days >= PACE_DAYS ? 0.1 : 0.25;

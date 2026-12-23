@@ -7,7 +7,7 @@ import { CategoryCounts } from '~/components/category-counts';
 import { CheckCounts } from '~/components/check-counts';
 import { ModelRunsLink } from '~/components/model-runs/common';
 import { QualityByVersion } from '~/components/instructions/quality-by-version';
-import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
+import { Card, cx, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { describeKappa } from '~/domain/agreement';
 import { categoryTable } from '~/domain/error-categories';
@@ -110,6 +110,7 @@ const COLUMNS: Array<{ key: SortKey; label: string }> = [
 export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
   const { annotators, agreement, skipReasons, daily, lowestGold, suggestions, checks, projectId } =
     loaderData;
+  const { gold } = loaderData;
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({
     key: 'submitted',
     desc: true,
@@ -151,7 +152,12 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
         </p>
       )}
       {loaderData.runsLink && <ModelRunsLink projectId={projectId} />}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div
+        className={cx(
+          'grid gap-4',
+          gold.answers > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3',
+        )}
+      >
         {agreement.categorical ? (
           <Stat
             label="Fleiss' kappa"
@@ -187,6 +193,13 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           value={String(annotators.reduce((s, a) => s + a.submitted, 0))}
           hint={`${annotators.length} annotators`}
         />
+        {gold.answers > 0 && (
+          <Stat
+            label="Gold accuracy"
+            value={pct(gold.accuracy)}
+            hint={`The mean of ${gold.answers} ${gold.answers === 1 ? 'answer' : 'answers'} to gold tasks`}
+          />
+        )}
       </div>
 
       <Card>
