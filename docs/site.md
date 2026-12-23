@@ -23,12 +23,12 @@ npm run site:dev      # http://localhost:4422
 npm run site:build    # writes site/build/client
 ```
 
-| File                       | What is in it                             |
-| -------------------------- | ----------------------------------------- |
-| `site/app/routes/home.tsx` | All texts, the features and the questions |
-| `site/app/demo-tasks.ts`   | The made-up tasks people can try          |
-| `site/app/links.ts`        | The address of the repository             |
-| `site/public/shots/`       | Pictures of the app with the demo data    |
+| File                       | What is in it                                          |
+| -------------------------- | ------------------------------------------------------ |
+| `site/app/routes/home.tsx` | All texts, the features and the questions              |
+| `site/app/demo-tasks.ts`   | The made-up tasks people can try                       |
+| `site/app/links.ts`        | The addresses of the repository, the site and the demo |
+| `site/public/shots/`       | Pictures of the app with the demo data                 |
 
 When a feature ships, look at "What can it not do yet?" and at the numbers in
 the texts (kinds of task, templates, roles). Say only what the app does today.
@@ -48,9 +48,14 @@ your own.
 | Build output directory | `site/build/client`                |
 | `NODE_VERSION`         | `22`                               |
 | `VITE_SITE_URL`        | the final address, with `https://` |
+| `VITE_DEMO_URL`        | a public demo, if you run one      |
 
 `VITE_SITE_URL` is for the picture and the title that show when somebody shares
 the link. Without it the page works and those are left out.
+
+`VITE_DEMO_URL` is the address of an installation that runs as a
+[public demo](public-demo.md). With it the page gets a "Try it" button that
+leads there; without it nothing mentions one.
 
 GitHub Pages is fine while the project is free and open source. Its terms do
 not allow a site whose main purpose is selling software as a service, so it is

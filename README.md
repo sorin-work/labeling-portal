@@ -260,6 +260,9 @@ or fix the work.
   person on People. A new password, set by an admin or by the person, signs
   out every other browser too. API tokens keep working and are listed with a
   way to revoke them
+- **Public demo**, for whoever wants to show the app: strangers get an
+  organisation of their own with the demo data for a day, and change between
+  the roles with one click. See [Public demo](#public-demo)
 - Needs-attention list for managers, demo data
 
 Ideas for what could come next are in [ROADMAP.md](ROADMAP.md).
@@ -332,6 +335,7 @@ npm run dev              # http://localhost:4421
 | `COOKIE_SECURE`          | `true` in production  | Set `false` when serving over plain http                                |
 | `SEED_DEMO`              | `false`               | Docker only: create the demo organisation on start                      |
 | `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page                              |
+| `PUBLIC_DEMO`            | `false`               | `true` makes this a demo for strangers, see [Public demo](#public-demo) |
 | `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
 | `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
 | `E2E_DATABASE_URL`       | local `labeling_e2e`  | Database for the browser tests (it is emptied at every run)             |
@@ -354,6 +358,14 @@ npm run dev              # http://localhost:4421
 page of plain files, apart from the app, with the app's own labeling
 interfaces to try. `npm run site:dev` shows it on http://localhost:4422. How
 to change and publish it is in [docs/site.md](docs/site.md).
+
+## Public demo
+
+`PUBLIC_DEMO=true` turns an installation into a demo that anyone can try: each
+visitor gets an organisation of their own with the demo data for a day, without
+an account. It needs a database that holds nothing else, and mail, webhooks,
+API tokens, the language model, uploads and large imports are off. How to run
+one is in [docs/public-demo.md](docs/public-demo.md).
 
 ## Background jobs
 
@@ -664,6 +676,7 @@ More detail: [architecture](docs/architecture.md),
 [routes and permissions](docs/routes.md),
 [import and export formats](docs/import-export.md),
 [pictures the portal keeps](docs/files.md),
+[public demo](docs/public-demo.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).
 

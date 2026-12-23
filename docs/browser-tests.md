@@ -64,6 +64,10 @@ some other database.
   a forgotten password by mail, comparing two versions, and pages that need
   something set up.
 
+- **`demo.spec.ts`** starts a second server with `PUBLIC_DEMO=true`, at
+  `E2E_PORT` plus 1000 and with a database beside the other one
+  (`labeling_demo_e2e`), and goes through a demo as two strangers.
+
 The pages are looked at first, on the demo data as it was put in. The other
 tests run after them, also when a page failed.
 
