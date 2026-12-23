@@ -259,7 +259,14 @@ function BulkDialog({
                     >
                       keep the finished ones as a version of the dataset
                     </Link>
-                    , which nothing done later changes.
+                    , which nothing done later changes, or{' '}
+                    <Link
+                      to={`/projects/${projectId}/export/schedules/new?${filterParams(selection.filter)}`}
+                      className="text-indigo-700 underline"
+                    >
+                      let the project export them on a schedule
+                    </Link>
+                    .
                   </p>
                 )}
               </>
