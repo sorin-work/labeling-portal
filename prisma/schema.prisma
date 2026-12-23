@@ -364,6 +364,8 @@ model Membership {
   orgId     String
   userId    String
   role      Role
+  /// the columns they chose on /projects/numbers; empty: the usual ones
+  numbersColumns String[] @default([])
   createdAt DateTime     @default(now())
   org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -451,6 +453,10 @@ model Project {
   /// the columns of a row that say which model wrote each side of a comparison
   /// (domain/model-columns.ts); nobody who judges the work is shown them
   modelColumns             Json?
+  /// who the work is for, in a manager's own words, and labels of one's own: what
+  /// /projects/numbers filters and groups by (domain/project-labels.ts)
+  clientName               String                 @default("")
+  ownLabels                String[]               @default([])
   /// the clients of the project may download its finished labels
   clientsMayExport         Boolean                @default(false)
   createdAt                DateTime               @default(now())

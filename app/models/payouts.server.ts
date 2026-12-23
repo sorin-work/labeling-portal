@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { computePayouts, type PaidWork } from '~/domain/payouts';
-import { prisma } from '~/lib/db.server';
+import { prisma, utc } from '~/lib/db.server';
 
 import { SENT_BACK, UNDECIDED, WAITING } from './review-state.server';
 
@@ -175,6 +175,47 @@ export async function paidSplit(orgId: string, userId: string, range: PayoutRang
       ...ownBlocks((byRun.get(run.id) ?? []).map(toPaidWork)),
     })),
   };
+}
+
+/**
+ * What the accepted work of an organisation comes to in each month (`YYYY-MM`)
+ * from a day on: `payoutReport` of that month, for all months in one
+ * statement. The blocks are the ones of the report, since they are added up
+ * per person, project, pay mode and rate, and priced by the same function.
+ */
+export async function payableByMonth(orgId: string, from: Date): Promise<Map<string, number>> {
+  type Row = Pick<WorkRow, 'status' | 'rateCents' | 'payMode'> & {
+    month: string;
+    userId: string;
+    projectId: string;
+    count: number;
+    seconds: number;
+  };
+  const rows = await prisma.$queryRaw<Row[]>`
+    SELECT to_char(a."payableAt", 'YYYY-MM') AS month, a."userId", a."projectId",
+           a.status::text AS status, a."rateCents", a."payMode"::text AS "payMode",
+           count(*)::int AS count, sum(a."activeSeconds")::float8 AS seconds
+    FROM "Assignment" a JOIN "Project" p ON p.id = a."projectId"
+    WHERE p."orgId" = ${orgId} AND a.status IN ('SUBMITTED', 'RELEASED')
+      AND a."payableAt" >= ${utc(from)}
+    GROUP BY 1, 2, 3, 4, 5, 6`;
+  const months = new Map<string, PaidWork[]>();
+  for (const { month, userId, projectId, count, seconds, ...row } of rows) {
+    const item = {
+      ...toPaidWork({
+        ...row,
+        payRunId: null,
+        activeSeconds: seconds,
+        user: { id: userId, name: '', email: '' },
+        project: { id: projectId, name: '' },
+      }),
+      count,
+    };
+    const list = months.get(month);
+    if (list) list.push(item);
+    else months.set(month, [item]);
+  }
+  return new Map([...months].map(([month, work]) => [month, computePayouts(work).totalCents]));
 }
 
 export type ProjectCost = { soFarCents: number; waitingCents: number; sentBackCents: number };

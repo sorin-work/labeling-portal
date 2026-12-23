@@ -111,3 +111,67 @@ export async function createLargeProject(tasks = 20_000) {
   const fresh = await prisma.project.findUniqueOrThrow({ where: { id: project.id } });
   return { org, project: fresh, users, reviewer, tasks };
 }
+
+/**
+ * `count` more projects next to a large one, each with a part of its tasks,
+ * answers and reviews: a stretch that starts somewhere else in every project,
+ * so that some are done and others have hardly begun. A due date, a budget and
+ * paid reviews on some, so that a page over all of them has it all to work out.
+ */
+export async function addManyProjects({ org, project }: LargeFixture, count = 49, tasks = 400) {
+  const ids = Array.from({ length: count }, (_, i) => `many-${i + 1}`);
+  await prisma.project.createMany({
+    data: ids.map((id, i) => ({
+      id,
+      orgId: org.id,
+      name: `Project ${i + 1}`,
+      kind: project.kind,
+      schema: project.schema as Prisma.InputJsonValue,
+      status: 'ACTIVE' as const,
+      overlap: 2,
+      rateCents: 12,
+      budgetCents: i % 2 === 0 ? 10_000 : null,
+      dueDate: i % 3 === 0 ? new Date('2027-06-30T00:00:00Z') : null,
+      reviewRateCents: i % 4 === 0 ? 5 : null,
+      clientName: `Client ${i % 6}`,
+      ownLabels: i % 2 === 0 ? ['pilot'] : [],
+    })),
+  });
+  await prisma.$executeRaw`
+    INSERT INTO "ProjectMember" (id, "projectId", "userId")
+    SELECT n.id || m.id, n.id, m."userId"
+    FROM "ProjectMember" m, unnest(${ids}::text[]) AS n(id) WHERE m."projectId" = ${project.id}`;
+  await prisma.$executeRaw`
+    INSERT INTO "Batch" (id, "projectId", name, format)
+    SELECT n.id || '-b', n.id, 'batch', 'JSONL' FROM unnest(${ids}::text[]) AS n(id)`;
+  const total = await prisma.task.count({ where: { projectId: project.id } });
+  // the rows of the large project with other ids; what is not named is as in a new row
+  const part = Prisma.sql`
+    unnest(${ids}::text[]) WITH ORDINALITY AS n(id, i)
+    JOIN "Task" t ON t."projectId" = ${project.id}
+      AND t.position > (n.i - 1) * ${Math.floor((total - tasks) / count)}::int
+      AND t.position <= (n.i - 1) * ${Math.floor((total - tasks) / count)}::int + ${tasks}::int`;
+  await prisma.$executeRaw`
+    INSERT INTO "Task" (id, "projectId", "batchId", position, "externalId", data, status,
+                        "isGold", "goldAnswer", consensus, agreement, "completedAt")
+    SELECT n.id || t.id, n.id, n.id || '-b', t.position, t."externalId", t.data, t.status,
+           t."isGold", t."goldAnswer", t.consensus, t.agreement, t."completedAt"
+    FROM ${part}`;
+  await prisma.$executeRaw`
+    INSERT INTO "Assignment" (id, "projectId", "taskId", "userId", status, "claimedAt",
+                              "expiresAt", "submittedAt", answer, "activeSeconds",
+                              "reviewStatus", "goldScore", "rateCents", "payMode", "payableAt")
+    SELECT n.id || a.id, n.id, n.id || t.id, a."userId", a.status, a."claimedAt",
+           a."expiresAt", a."submittedAt", a.answer, a."activeSeconds",
+           a."reviewStatus", a."goldScore", a."rateCents", a."payMode", a."payableAt"
+    FROM ${part} JOIN "Assignment" a ON a."taskId" = t.id AND a.status = 'SUBMITTED'`;
+  await prisma.$executeRaw`
+    INSERT INTO "Review" (id, "assignmentId", "reviewerId", decision, "qaScore",
+                          "correctedAnswer", "createdAt")
+    SELECT n.id || r.id, n.id || a.id, r."reviewerId", r.decision, r."qaScore",
+           r."correctedAnswer", r."createdAt"
+    FROM ${part} JOIN "Assignment" a ON a."taskId" = t.id
+    JOIN "Review" r ON r."assignmentId" = a.id`;
+  await prisma.$executeRaw`ANALYZE`;
+  return ids;
+}

@@ -29,6 +29,9 @@ export default function Projects({ loaderData }: Route.ComponentProps) {
   const { projects, canManage, archived, showArchived } = loaderData;
   const newButton = canManage ? (
     <div className="flex flex-wrap items-center justify-center gap-4">
+      <Link to="/projects/numbers" className="text-sm text-indigo-700 hover:underline">
+        All projects in numbers
+      </Link>
       <Link to="/projects/move" className="text-sm text-indigo-700 hover:underline">
         Move work over from another tool
       </Link>

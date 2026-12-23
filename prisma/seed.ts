@@ -66,6 +66,7 @@ import {
 import { seedModelResults } from './seed-model-results';
 import { seedPay } from './seed-pay';
 import { seedScheduledExports } from './seed-scheduled-exports';
+import { seedSorting } from './seed-sorting';
 import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
 import { seedTeams } from './seed-teams';
@@ -404,6 +405,8 @@ export async function seedOrganisation(
     org.id,
     users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   );
+
+  await seedSorting(prisma, org.id);
 
   // last: every task is there now
   await seedContentHashes(prisma, org.id);
