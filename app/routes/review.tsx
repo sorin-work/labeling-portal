@@ -371,10 +371,16 @@ function ReviewPage({ loaderData, actionData }: Route.ComponentProps) {
   useEffect(() => {
     if (!armed) return;
     // focus goes to the hint, so that Enter cannot press some other button
-    armedHint.current?.focus();
+    const hint = armedHint.current;
+    hint?.focus();
     const disarm = () => setArmed(false);
     window.addEventListener('pointerdown', disarm);
-    return () => window.removeEventListener('pointerdown', disarm);
+    // something else opened over the page, such as the search
+    hint?.addEventListener('blur', disarm);
+    return () => {
+      window.removeEventListener('pointerdown', disarm);
+      hint?.removeEventListener('blur', disarm);
+    };
   }, [armed]);
   // a picture that did not load can be sent back, not approved or fixed
   const [imageFailed, setImageFailed] = useState(false);
