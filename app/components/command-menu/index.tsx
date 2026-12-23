@@ -18,9 +18,11 @@ import {
   type RecentPlace,
   type SearchResult,
 } from '~/domain/search';
+import { isTheme } from '~/domain/theme';
 import { onMac } from '~/lib/platform';
 
 import { useHotkeyDialog, usePageHotkeys } from '../labeling/use-hotkeys';
+import { useTheme } from '../theme';
 import { cx } from '../ui';
 import { useDialogFocus } from '../use-dialog-focus';
 import { forgetRecent, loadRecent, remember } from './recent';
@@ -134,6 +136,7 @@ function SearchDialog({
 }) {
   const navigate = useNavigate();
   const submit = useSubmit();
+  const { choose: chooseTheme } = useTheme();
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -163,7 +166,10 @@ function SearchDialog({
       setAsking(index);
       return;
     }
-    if (item.post) {
+    if (isTheme(item.post?.theme)) {
+      // without leaving the page: it may hold half a task
+      chooseTheme(item.post.theme);
+    } else if (item.post) {
       void submit(item.post, { method: 'post', action: item.to });
     } else {
       const place = recentPlace({ ...item, group: 'pages' });

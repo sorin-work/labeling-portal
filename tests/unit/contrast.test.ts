@@ -1,5 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
@@ -11,36 +10,25 @@ import {
   parseColor,
   type Rgba,
 } from '~/domain/contrast';
-import { ENTITY_COLORS, ENTITY_TINT } from '~/domain/palette';
+import {
+  BOX_COLORS,
+  CHART_ALL,
+  CHART_BASELINE,
+  CHART_COLUMN,
+  CHART_PART,
+  COST_COLORS,
+  darkPartner,
+  ENTITY_COLORS,
+  ENTITY_TINT,
+  paint,
+} from '~/domain/palette';
 
-// ---------- the stylesheet ----------
-
-/** Tailwind's palette, read from the theme the app's stylesheet imports. */
-const palette = new Map<string, Rgba>();
-for (const [, name, value] of readFileSync('node_modules/tailwindcss/theme.css', 'utf8').matchAll(
-  /--color-([a-z]+(?:-\d+)?):\s*([^;]+);/g,
-)) {
-  const color = parseColor(value);
-  if (color) palette.set(name, color);
-}
-const color = (name: string): Rgba => {
-  const found = palette.get(name);
-  if (!found) throw new Error(`no colour ${name} in the theme`);
-  return found;
-};
+import { BOTH, fill, ink, sources, surfaces, type ThemeName } from './theme-colors';
 
 // ---------- the class names in the code ----------
 
-function sources(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return sources(path);
-    return path.endsWith('.tsx') ? [path] : [];
-  });
-}
-
 /** Each quoted string in the code that holds a colour class, with where it is. */
-const strings = sources('app').flatMap((file) =>
+const strings = sources('app', ['.tsx']).flatMap((file) =>
   [...readFileSync(file, 'utf8').matchAll(/(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/g)]
     .map((m) => ({ file, text: m[2] }))
     .filter(({ text }) => /\b(?:text|bg)-(?:white|black|[a-z]+-\d{2,3})\b/.test(text)),
@@ -53,12 +41,6 @@ const classesOf = (text: string, kind: 'text' | 'bg'): ColorClass[] =>
       new RegExp(`(?:^|\\s)((?:[a-z-]+:)*)${kind}-(white|black|[a-z]+-\\d{2,3})(?=\\s|$)`, 'g'),
     ),
   ].map((m) => ({ variant: m[1], name: m[2] }));
-
-/**
- * The surfaces text sits on when its own class string sets no background:
- * the page (`bg-slate-50` on `body`) and cards, tables and forms (white).
- */
-const SURFACES = ['white', 'slate-50'];
 
 /**
  * Text that sits on a background set further out, on a parent element, and
@@ -119,10 +101,13 @@ const ON_PARENT: Array<{ file: string; text: string; on: string[]; where: string
 /** States WCAG does not ask contrast of: a control that cannot be used. */
 const EXEMPT_VARIANTS = ['disabled:', 'aria-disabled:'];
 
-type Pair = { text: string; bg: string; file: string; variant: string };
+/** Files whose dark bars and toasts are the same in both themes (`theme-light`). */
+const SAME_IN_BOTH = ['app/components/flash.tsx', 'app/components/demo.tsx'];
+
+type Pair = { text: string; bg: string | null; file: string; variant: string; same: boolean };
 
 /**
- * Every text colour on the background it is drawn on, in every state a
+ * Every text colour on the background it is drawn on (null: any of the surfaces), in every state a
  * class string names (hover, focus, ...). In a state, the text colour and the
  * background are the ones for that state when the string has them, and the
  * plain ones otherwise: a hover background without a hover text colour keeps
@@ -145,9 +130,10 @@ function pairs(): Pair[] {
       const bgs = pick(backgrounds);
       for (const fg of fgs) {
         const parent = ON_PARENT.find((p) => p.file === file && p.text === fg);
-        const on = bgs.length > 0 ? bgs : (parent?.on ?? SURFACES);
+        const same = SAME_IN_BOTH.includes(file) || /(?:^|\s)theme-light(?:\s|$)/.test(text);
+        const on = bgs.length > 0 ? bgs : (parent?.on ?? [null]);
         for (const bg of on) {
-          found.set(`${variant}${fg} on ${bg} in ${file}`, { text: fg, bg, file, variant });
+          found.set(`${variant}${fg} on ${bg} in ${file}`, { text: fg, bg, file, variant, same });
         }
       }
     }
@@ -155,12 +141,32 @@ function pairs(): Pair[] {
   return [...found.values()];
 }
 
+/** The backgrounds of a pair in a theme. */
+const backgrounds = (bg: string | null, theme: ThemeName) =>
+  bg === null ? surfaces(theme) : [{ name: bg, color: fill(bg, theme) }];
+
+/** What is under a ratio, in words; `on` are the surfaces of the theme unless it is given. */
+function under(
+  least: number,
+  marks: Array<{ name: string; color: Rgba }>,
+  on: Array<{ name: string; color: Rgba }>,
+): string[] {
+  return marks.flatMap((mark) =>
+    on
+      .map((bg) => ({ bg, ratio: contrastRatio(mark.color, bg.color) }))
+      .filter(({ ratio }) => ratio < least)
+      .map(({ bg, ratio }) => `${mark.name} on ${bg.name}: ${ratio.toFixed(2)}`),
+  );
+}
+
+const read = (css: string) => parseColor(css)!;
+
 describe('colour contrast', () => {
   it('reads the palette and works ratios out the way WCAG does', () => {
-    expect(contrastRatio(color('black'), color('white'))).toBeCloseTo(21, 5);
+    expect(contrastRatio(ink('black', 'light'), ink('white', 'light'))).toBeCloseTo(21, 5);
     // published values for Tailwind v4's slate on white
-    expect(contrastRatio(color('slate-400'), color('white'))).toBeLessThan(3);
-    expect(contrastRatio(color('slate-500'), color('white'))).toBeGreaterThan(4.5);
+    expect(contrastRatio(ink('slate-400', 'light'), fill('white', 'light'))).toBeLessThan(3);
+    expect(contrastRatio(ink('slate-500', 'light'), fill('white', 'light'))).toBeGreaterThan(4.5);
   });
 
   it('finds the class strings of the app', () => {
@@ -172,32 +178,103 @@ describe('colour contrast', () => {
     );
   });
 
-  it('gives every text colour on its background at least 4.5:1', () => {
-    const failing = pairs()
-      .map((p) => ({ ...p, ratio: contrastRatio(color(p.text), color(p.bg)) }))
-      .filter((p) => p.ratio < AA_TEXT)
-      .map((p) => `${p.variant}text-${p.text} on ${p.bg}: ${p.ratio.toFixed(2)} (${p.file})`);
+  it.each(BOTH)('gives every text colour on its background at least 4.5:1 in %s', (theme) => {
+    const failing = pairs().flatMap((p) => {
+      const as = p.same ? 'light' : theme;
+      const mark = { name: `${p.variant}text-${p.text}`, color: ink(p.text, as) };
+      return under(AA_TEXT, [mark], backgrounds(p.bg, as)).map((what) => `${what} (${p.file})`);
+    });
     expect(failing).toEqual([]);
   });
 
-  it('shows the focus ring at 3:1 or more on every surface', () => {
+  it.each(BOTH)('shows the focus ring at 3:1 or more on every surface in %s', (theme) => {
     // app.css: `outline: 2px solid var(--color-indigo-600)`
-    for (const bg of [...SURFACES, 'slate-100']) {
-      expect(contrastRatio(color('indigo-600'), color(bg))).toBeGreaterThanOrEqual(AA_NON_TEXT);
-    }
+    const ring = { name: 'the ring', color: ink('indigo-600', theme) };
+    const on = [...surfaces(theme), { name: 'slate-100', color: fill('slate-100', theme) }];
+    expect(under(AA_NON_TEXT, [ring], on)).toEqual([]);
     // on the bar of the demo it is not, so the ring there is white
-    expect(contrastRatio(color('indigo-600'), color('slate-900'))).toBeLessThan(AA_NON_TEXT);
+    expect(contrastRatio(ink('indigo-600', 'light'), fill('slate-900', 'light'))).toBeLessThan(
+      AA_NON_TEXT,
+    );
     const bar = readFileSync('app/components/demo.tsx', 'utf8');
     expect(bar.match(/<button/g)).toHaveLength(bar.match(/\bRING,/g)!.length);
   });
 
-  it('keeps entity text readable on the default entity colours', () => {
+  it('shows what is chosen, and how far something is, at 3:1 in dark', () => {
+    const marks = ['ring slate-800', 'ring indigo-600', 'ring indigo-400'].map((name) => ({
+      name,
+      color: ink(name.split(' ')[1], 'dark'),
+    }));
+    expect(under(AA_NON_TEXT, marks, surfaces('dark'))).toEqual([]);
+    // the filled part of a bar on its track
+    const bars = ['indigo-600', 'emerald-500'].map((name) => ({ name, color: fill(name, 'dark') }));
+    expect(under(AA_NON_TEXT, bars, surfaces('dark').slice(0, 2))).toEqual([]);
+  });
+
+  it.each(BOTH)('keeps entity text readable on the default entity colours in %s', (theme) => {
     // a mark is the entity colour at ENTITY_TINT over the text box (slate-50);
     // its text is slate-900 and the type above it slate-600
     for (const hex of ENTITY_COLORS) {
-      const mark = over(parseColor(`${hex}${ENTITY_TINT}`)!, color('slate-50'));
-      expect(contrastRatio(color('slate-900'), mark)).toBeGreaterThanOrEqual(AA_TEXT);
-      expect(contrastRatio(color('slate-600'), mark), hex).toBeGreaterThanOrEqual(AA_TEXT);
+      const mark = over(read(painted(hex, theme, ENTITY_TINT)), fill('slate-50', theme));
+      expect(contrastRatio(ink('slate-900', theme), mark)).toBeGreaterThanOrEqual(AA_TEXT);
+      expect(contrastRatio(ink('slate-600', theme), mark), hex).toBeGreaterThanOrEqual(AA_TEXT);
     }
   });
+
+  it('gives any colour somebody can pick a partner that works in dark', () => {
+    const steps = ['00', '33', '66', '99', 'cc', 'ff'];
+    const all = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => `#${r}${g}${b}`)));
+    const wrong = [...all, ...ENTITY_COLORS, ...BOX_COLORS].flatMap((hex) => {
+      const partner = darkPartner(hex);
+      // the square in front of its name
+      const square = under(AA_NON_TEXT, [{ name: hex, color: read(partner) }], surfaces('dark'));
+      // the text on its tint
+      const tint = over(read(`${partner}${ENTITY_TINT}`), fill('slate-50', 'dark'));
+      const text = ['slate-600', 'slate-900'].map((name) => ({ name, color: ink(name, 'dark') }));
+      return [...square, ...under(AA_TEXT, text, [{ name: `the tint of ${hex}`, color: tint }])];
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it('leaves the colours the app picks as they are in dark', () => {
+    expect([...ENTITY_COLORS, ...BOX_COLORS].filter((hex) => darkPartner(hex) !== hex)).toEqual([]);
+    expect(darkPartner('not a colour')).toBe('not a colour');
+  });
+
+  it('shows the bars and lines of the charts at 3:1 in dark', () => {
+    const on = [
+      { name: 'a card', color: fill('white', 'dark') },
+      { name: 'the track', color: fill('slate-100', 'dark') },
+    ];
+    const named = (name: string, { dark }: { dark: string }) => ({ name, color: read(dark) });
+    expect(
+      under(
+        AA_NON_TEXT,
+        [
+          ...COST_COLORS.map((color, i) => named(`cost ${i}`, color)),
+          named('all', CHART_ALL),
+          named('part', CHART_PART),
+          named('column', CHART_COLUMN),
+          named('baseline', CHART_BASELINE),
+        ],
+        on,
+      ),
+    ).toEqual([]);
+    expect(
+      contrastRatio(read(CHART_PART.dark), read(CHART_ALL.dark)),
+      'the part before all of it',
+    ).toBeGreaterThanOrEqual(AA_NON_TEXT);
+  });
+
+  it.each(BOTH)('keeps the counts readable where a model was wrong most, in %s', (theme) => {
+    // components/model-runs/part-section.tsx: up to 0.22 of rose over the card
+    const most: Rgba = { r: 244 / 255, g: 63 / 255, b: 94 / 255, a: 0.22 };
+    const cell = { name: 'the cell', color: over(most, fill('white', theme)) };
+    const text = [{ name: 'indigo-700', color: ink('indigo-700', theme) }];
+    expect(under(AA_TEXT, text, [cell])).toEqual([]);
+  });
 });
+
+function painted(hex: string, theme: ThemeName, alpha: string): string {
+  return paint(hex, alpha)[theme === 'light' ? '--paint' : '--paint-dark'];
+}

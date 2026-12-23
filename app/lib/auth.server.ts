@@ -1,4 +1,4 @@
-import type { ApiScope, Membership, Role, User } from '@prisma/client';
+import type { ApiScope, Membership, Role, Theme, User } from '@prisma/client';
 import { redirect } from 'react-router';
 
 import { DEMO_OFF } from '~/domain/public-demo';
@@ -17,6 +17,8 @@ export type CurrentUser = {
   membership: Pick<Membership, 'id' | 'orgId' | 'role'>;
   /** the organisation asks the second step of this role and it is not on yet */
   mustSetUpTwoStep?: boolean;
+  /** light or dark, for the pages; not set for a token */
+  theme?: Theme;
   /** a visitor of the public demo, and when their organisation goes away */
   demo?: { endsAt: Date };
   /** the token of a request to the JSON API, for the audit trail; never set on a page */
@@ -27,7 +29,7 @@ export type CurrentUser = {
 export type TokenRef = { id: string; name: string };
 
 /** The pages someone the two-step rule applies to can still open before setting it up. */
-const SETUP_PATHS = ['/account', '/logout'];
+const SETUP_PATHS = ['/account', '/logout', '/theme'];
 
 /** Checks an email/password pair and returns the user with their first membership. */
 export async function authenticate(email: string, password: string) {
@@ -57,7 +59,14 @@ export async function getCurrentUser(request: Request): Promise<CurrentUser | nu
     where: { orgId_userId: { orgId, userId } },
     include: {
       user: {
-        select: { id: true, email: true, name: true, sessionVersion: true, totpEnabledAt: true },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          sessionVersion: true,
+          totpEnabledAt: true,
+          theme: true,
+        },
       },
       org: {
         select: { twoStepRequired: true, demo: { select: { startedAt: true, endsAt: true } } },
@@ -81,6 +90,7 @@ export async function getCurrentUser(request: Request): Promise<CurrentUser | nu
   return {
     user,
     membership: { id: rest.id, orgId: rest.orgId, role: rest.role },
+    theme: account.theme,
     ...(mustSetUpTwoStep ? { mustSetUpTwoStep } : {}),
     ...(endsAt ? { demo: { endsAt } } : {}),
   };

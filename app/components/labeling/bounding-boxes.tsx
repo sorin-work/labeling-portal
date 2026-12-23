@@ -51,7 +51,7 @@ import {
   type History,
 } from '~/domain/history';
 import { interfaceShortcut, isNativeKey, isTextEntry, labelKeys } from '~/domain/hotkeys';
-import { BOX_COLORS } from '~/domain/palette';
+import { BOX_COLORS, paint } from '~/domain/palette';
 import type { BboxSchema } from '~/domain/task-schema';
 
 import { cx } from '../ui';
@@ -702,7 +702,7 @@ export function BoundingBoxes({
                   active === label ? 'ring-2 ring-slate-800' : 'ring-slate-300',
                 )}
               >
-                <span className="h-3 w-3 rounded-sm" style={{ backgroundColor: colorOf(label) }} />
+                <span className="paint-bg h-3 w-3 rounded-sm" style={paint(colorOf(label))} />
                 {keys[index] && (
                   <kbd className="font-mono text-xs text-slate-500">{keys[index]}</kbd>
                 )}
@@ -784,7 +784,8 @@ export function BoundingBoxes({
             ref={viewportRef}
             data-viewport
             tabIndex={-1}
-            className="relative inline-block max-w-full select-none overflow-hidden outline-none"
+            // what lies over a picture is chosen for the picture, not for the page
+            className="theme-light relative inline-block max-w-full select-none overflow-hidden outline-none"
             style={{
               cursor: cursor ?? viewCursor,
               // touch draws and moves here instead of scrolling the page; a
@@ -968,8 +969,8 @@ export function BoundingBoxes({
                 >
                   <span
                     aria-hidden
-                    className="h-3 w-3 rounded-sm"
-                    style={{ backgroundColor: colorOf(box.label) }}
+                    className="paint-bg h-3 w-3 rounded-sm"
+                    style={paint(colorOf(box.label))}
                   />
                   {readOnly ? (
                     <span>{inWords(box, i, boxes.length)}</span>

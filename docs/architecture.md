@@ -1654,8 +1654,8 @@ What a keyboard or screen reader user gets, and where it is checked.
   hover or focus background is checked with the text colour in effect then):
   its own class string first, else a parent background listed for that file,
   else the page and card surfaces. It works the ratios out
-  (`domain/contrast.ts`). It also checks the focus ring (3:1) and the text on
-  the default entity colours. Small key tests in `tests/dom` cover the
+  (`domain/contrast.ts`), in light and in dark. It also checks the focus ring
+  (3:1) and the text on the default entity colours. Small key tests in `tests/dom` cover the
   entity cursor, the radio groups, the shortcut list, the box list and the
   next task.
 - **Not checked by machine.** Anything that needs layout: the size of
@@ -1663,6 +1663,57 @@ What a keyboard or screen reader user gets, and where it is checked.
   types or what is under a box on an image. Box labels on the picture are
   drawn in the label's colour over the image and cannot be checked; the list
   under the picture is the readable version.
+
+## Light and dark
+
+Everybody chooses light, dark, or as their system has it, on the account page or
+in the search (`User.theme`, `domain/theme.ts`). The server writes the choice into
+`<html data-theme>`, so the first paint is right without a script. Pages without a
+person (signing in, the demo's front page) follow the system. The product page
+in `site/` has no `data-theme` and is always light, and so is anything printed.
+Mails do not use the stylesheet.
+
+- **Components do not say which theme they are in.** They use Tailwind's names,
+  and `app/theme.css` gives each name a second value with `light-dark()`. The
+  names are places on a scale:
+
+  | For                         | Name                                                                          |
+  | --------------------------- | ----------------------------------------------------------------------------- |
+  | The page, a well in a card  | `bg-slate-50`                                                                 |
+  | A card                      | `bg-white`; with `shadow-lg` it lies over the page and is lighter             |
+  | Under the pointer           | `hover:bg-slate-50`, `hover:bg-slate-100`                                     |
+  | Chosen                      | `bg-indigo-50`                                                                |
+  | A line, the edge of a field | `border-slate-200`, `border-slate-300`                                        |
+  | Text, quiet text            | `text-slate-900` to `600`, `text-slate-500`                                   |
+  | A box about something       | `bg-rose-50`, `border-rose-200`, `text-rose-800`; amber, emerald, sky, indigo |
+  | A filled button             | `bg-indigo-600`, `bg-rose-600` with `text-white`                              |
+
+  In light every value is Tailwind's own. The other families of Tailwind have no
+  second value; add the family to `theme.css` before using it.
+
+- **One name, two jobs.** White is a card and also the text on a button, and
+  `indigo-600` is a button and also a ring. `--background-color-*` and
+  `--text-color-*` give such a use a value of its own. That is why `bg-white`
+  gets dark and `text-white` does not.
+- **Colours that are not on the scale**, of labels, entities and charts, are in
+  `domain/palette.ts`. `paint(colour)` with the class `paint-bg`, `paint-fill` or
+  `paint-stroke` shows them. A chart names both values; a colour from a
+  schema gets its partner from `darkPartner`, which changes only one that is too
+  dark or too light to be seen.
+- **A picture in a task is never touched**, and what is drawn over it is the same
+  in both themes. `theme-light` on an element keeps all that is in it light: the
+  frame of a picture, the toast, the bar of the demo.
+- **`dark:`** is for the little the names cannot say, such as the white edge
+  a QR code needs.
+- **A choice counts from the click on.** `components/theme.tsx` posts it to
+  `/theme` with a plain `fetch`, one after the other, and the page stays as it is.
+- **Browsers from before spring 2024** do not know `light-dark()` and show the
+  light theme.
+
+Tests: `tests/unit/theme.test.ts` names file and line of a colour in `app/` that has
+no value for dark, and checks that the light half is Tailwind's own.
+`tests/unit/contrast.test.ts` works out text (4.5:1) and marks (3:1) on every
+surface in both themes. `tests/browser/dark.spec.ts` runs axe on the main pages.
 
 ## Boxes on an image
 

@@ -1,3 +1,5 @@
+import { CHART_ALL, CHART_PART, paint } from '~/domain/palette';
+
 type Bar = { label: string; value: number; secondary?: number };
 
 /**
@@ -36,14 +38,16 @@ export function BarChart({ bars, height = 120 }: { bars: Bar[]; height?: number 
                 y={height - h}
                 width={width * 0.7}
                 height={h}
-                fill="#c7d2fe"
+                className="paint-fill"
+                style={paint(CHART_ALL)}
               />
               <rect
                 x={i * width + width * 0.15}
                 y={height - h2}
                 width={width * 0.7}
                 height={h2}
-                fill="#4f46e5"
+                className="paint-fill"
+                style={paint(CHART_PART)}
               />
             </g>
           );

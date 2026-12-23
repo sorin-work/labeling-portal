@@ -13,13 +13,14 @@ export const SEARCH_AFTER_MS = 150;
 
 export type ResultGroup =
   /** the project whose page is open */
-  'here' | 'tasks' | 'projects' | 'pages' | 'batches' | 'people' | 'templates';
+  'here' | 'tasks' | 'projects' | 'pages' | 'you' | 'batches' | 'people' | 'templates';
 
 export const GROUP_TITLES: Record<ResultGroup, string> = {
   here: 'This project',
   tasks: 'Tasks and submissions',
   projects: 'Projects',
   pages: 'Pages',
+  you: 'Your settings',
   batches: 'Batches',
   people: 'People',
   templates: 'Templates',

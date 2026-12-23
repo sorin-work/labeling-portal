@@ -69,6 +69,9 @@ some other database.
   the number on an error page, getting around with Ctrl+K and on a phone, and
   pages that need something set up.
 
+- **`dark.spec.ts`** opens the main pages of each role in dark and runs axe on
+  them, on the colours the browser worked out. It also chooses a theme and
+  looks at what the server sends without scripts, and on paper.
 - **`demo.spec.ts`** starts a second server with `PUBLIC_DEMO=true`, at
   `E2E_PORT` plus 1000 and with a database beside the other one
   (`labeling_demo_e2e`), and goes through a demo as two strangers.
