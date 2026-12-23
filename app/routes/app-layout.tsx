@@ -18,7 +18,12 @@ import { unreadCount } from '~/models/notifications.server';
 import type { Route } from './+types/app-layout';
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { user, membership, demo } = await requireUser(request, { clients: true });
+  const {
+    user,
+    membership,
+    demo,
+    theme = 'SYSTEM',
+  } = await requireUser(request, { clients: true });
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: membership.orgId },
     select: { name: true },
@@ -30,6 +35,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     {
       user,
       role: membership.role,
+      theme,
       orgName: org.name,
       flash: flash.message,
       unread,

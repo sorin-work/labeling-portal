@@ -22,6 +22,7 @@ import {
   type Scored,
   type SearchResult,
 } from '~/domain/search';
+import { THEME_SEARCH, THEMES } from '~/domain/theme';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma, utc } from '~/lib/db.server';
 import { titleCase } from '~/lib/format';
@@ -100,6 +101,12 @@ export async function search(
     const score = words.length > 0 ? matchScore(words, label, also) : here ? 0 : 1;
     return score > 0 ? [{ group: 'pages', label, to, score }] : [];
   });
+  // the menu does these itself, and the page stays (components/command-menu)
+  const themes = THEMES.filter((theme) => theme !== current.theme).flatMap((theme): Scored[] => {
+    const { label, also } = THEME_SEARCH[theme];
+    const score = matchScore(words, label, also);
+    return score > 0 ? [{ group: 'you', label, to: '/theme', post: { theme }, score }] : [];
+  });
   if (words.length === 0) {
     return arrangeResults([
       ...(here ? await partsOf(current, here, here, words, place) : []),
@@ -137,6 +144,7 @@ export async function search(
     ...tasks,
     ...named,
     ...pages,
+    ...themes,
     ...batches,
     ...people,
     ...templates,

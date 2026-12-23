@@ -9,6 +9,7 @@ import {
 } from 'react-router';
 
 import { RequestIdNote, RequestIdTag, rememberFailedRequests } from '~/components/request-id';
+import { ThemeTags, useTheme } from '~/components/theme';
 
 import type { Route } from './+types/root';
 import './app.css';
@@ -22,12 +23,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.ready = 'true';
   }, []);
+  const { theme } = useTheme();
   return (
-    <html lang="en">
+    <html lang="en" data-theme={theme}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <ThemeTags theme={theme} />
         <RequestIdTag />
         <Meta />
         <Links />
@@ -64,7 +67,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
       <p className="mt-2 text-slate-600">{details}</p>
       <RequestIdNote error={error} />
       {stack && (
-        <pre className="mt-6 overflow-x-auto rounded bg-slate-900 p-4 text-xs text-slate-100">
+        <pre className="theme-light mt-6 overflow-x-auto rounded bg-slate-900 p-4 text-xs text-slate-100">
           <code>{stack}</code>
         </pre>
       )}
