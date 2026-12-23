@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 
 import { Badge, cx } from '~/components/ui';
+import { projectRights, projectTabs, type ProjectPageKey } from '~/domain/pages';
 import { requireUser } from '~/lib/auth.server';
 import { KIND_NAMES, STATUS_TONES, titleCase } from '~/lib/format';
 import { can } from '~/lib/permissions';
@@ -52,65 +53,35 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       status: project.status,
       kind: project.kind,
     },
-    can: {
-      manage: can(role, 'manageProjects'),
-      review: can(role, 'review'),
-      quality: can(role, 'viewQuality'),
-      export: can(role, 'exportLabels'),
-    },
+    can: projectRights((capability) => can(role, capability)),
   };
 }
 
 export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
   const { project, can } = loaderData;
   const base = `/projects/${project.id}`;
-  const tabs = [
-    { to: base, label: 'Overview', show: true },
-    { to: `${base}/progress`, label: 'Progress', show: can.quality },
-    {
-      to: `${base}/review`,
-      label: 'Review',
-      show: can.review,
-      count: loaderData.pendingReviews + (loaderData.fromClient ?? 0),
-      // where the work is, stage by stage
-      title:
-        [
-          ...(loaderData.reviewStages ?? []).map((s) => `${s.name}: ${s.waiting} waiting`),
-          ...(loaderData.fromClient ? [`From the client: ${loaderData.fromClient}`] : []),
-        ].join(', ') || undefined,
-    },
-    {
-      to: `${base}/disputes`,
-      label: 'Disputes',
-      show: can.review,
-      count: loaderData.openDisputes,
-    },
-    {
-      to: `${base}/adjudication`,
-      label: 'Adjudication',
-      show: can.review && loaderData.lowAgreement,
-      count: loaderData.adjudication,
-    },
-    {
-      to: `${base}/comments`,
-      label: 'Comments',
-      show: can.review,
-      count: loaderData.openThreads,
-    },
-    { to: `${base}/quality`, label: 'Quality', show: can.quality },
-    {
-      to: `${base}/audits`,
-      label: 'Audits',
-      show: loaderData.audits?.show,
-      count: loaderData.audits?.open,
-    },
-    { to: `${base}/tasks`, label: 'Tasks', show: can.manage || can.review },
-    { to: `${base}/batches`, label: 'Batches', show: can.manage },
-    { to: `${base}/export`, label: 'Export', show: can.export },
-    { to: `${base}/members`, label: 'Members', show: can.manage },
-    { to: `${base}/activity`, label: 'Activity', show: can.manage },
-    { to: `${base}/settings`, label: 'Settings', show: can.manage },
-  ].filter((tab) => tab.show);
+  // what the tabs say beside their name; which there are is in domain/pages.ts
+  const counts: Partial<Record<ProjectPageKey, number>> = {
+    review: loaderData.pendingReviews + (loaderData.fromClient ?? 0),
+    disputes: loaderData.openDisputes,
+    adjudication: loaderData.adjudication,
+    comments: loaderData.openThreads,
+    audits: loaderData.audits?.open,
+  };
+  // where the work is, stage by stage
+  const waiting = [
+    ...(loaderData.reviewStages ?? []).map((s) => `${s.name}: ${s.waiting} waiting`),
+    ...(loaderData.fromClient ? [`From the client: ${loaderData.fromClient}`] : []),
+  ].join(', ');
+  const tabs = projectTabs(can, {
+    lowAgreement: loaderData.lowAgreement,
+    audits: loaderData.audits?.show,
+  }).map(({ key, path, label }) => ({
+    to: `${base}${path}`,
+    label,
+    count: counts[key],
+    title: (key === 'review' && waiting) || undefined,
+  }));
 
   // on a narrow screen the row scrolls: bring the open tab into it, and leave
   // the page itself where it is
@@ -143,7 +114,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
               key={tab.to}
               to={tab.to}
               end={tab.to === base}
-              title={'title' in tab ? tab.title : undefined}
+              title={tab.title}
               className={({ isActive }) =>
                 cx(
                   '-mb-px shrink-0 border-b-2 px-2 py-2 text-sm font-medium whitespace-nowrap',
@@ -154,7 +125,7 @@ export default function ProjectLayout({ loaderData }: Route.ComponentProps) {
               }
             >
               {tab.label}
-              {'count' in tab && tab.count ? (
+              {tab.count ? (
                 <span className="ml-1.5 rounded-full bg-indigo-100 px-1.5 text-xs text-indigo-700">
                   {tab.count}
                 </span>

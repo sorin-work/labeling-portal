@@ -259,7 +259,12 @@ export default function People({ loaderData, actionData }: Route.ComponentProps)
           )}
           <ul className="divide-y divide-slate-200 rounded-lg bg-white shadow-sm ring-1 ring-slate-200">
             {people.map((person) => (
-              <li key={person.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <li
+                key={person.id}
+                // where a search result leads
+                id={`person-${person.id}`}
+                className="flex scroll-mt-4 flex-wrap items-center gap-3 px-4 py-3 target:bg-indigo-50"
+              >
                 <div className="min-w-0 flex-1 basis-56 break-words">
                   <div className="font-medium">
                     {person.name} {person.id === me && <Badge tone="indigo">You</Badge>}

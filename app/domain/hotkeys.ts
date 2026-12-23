@@ -17,8 +17,8 @@ import {
  *
  * Key names: digits are '0' to '9', letters are lower case, other keys use
  * their `KeyboardEvent.key` name ('Delete', 'Escape', '?', 'ArrowLeft').
- * 'Mod+' is Ctrl or Cmd, and only 'Mod+Enter', 'Mod+z', 'Mod+Shift+z' and
- * 'Mod+y' exist. 'Shift+' is only written for the arrow keys and Tab; elsewhere Shift
+ * 'Mod+' is Ctrl or Cmd, and only 'Mod+Enter', 'Mod+z', 'Mod+Shift+z',
+ * 'Mod+y' and 'Mod+k' exist. 'Shift+' is only written for the arrow keys and Tab; elsewhere Shift
  * is part of typing the character. '*' stands for any other key.
  */
 
@@ -86,6 +86,16 @@ export const TAG_KEYS: readonly string[] = LABEL_KEYS.filter(
 ).slice(0, MAX_TAGS);
 
 // ---------- the tables ----------
+
+/** Work on every page of the app, whatever has the focus: the menu is in the header. */
+const APP_KEYS: KeyBinding[] = [
+  {
+    action: 'search',
+    keys: ['Mod+k'],
+    label: 'Search, or go to any page (on a Mac Cmd + K)',
+    typing: true,
+  },
+];
 
 const HELP_KEYS: KeyBinding[] = [
   { action: 'help', keys: ['?'], label: 'Show this list' },
@@ -486,9 +496,9 @@ export function builderHelp(): HelpSection['rows'] {
   return BUILDER_KEYS.map((b) => ({ keys: showKeys(b.keys), label: b.label }));
 }
 
-/** The keys of a page, with the cheat sheet's own. Pages without keys still have "?". */
+/** The keys of a page, with those of every page. Pages without keys still have "?" and Ctrl+K. */
 export function pageKeys(page: Page | null): KeyBinding[] {
-  return [...(page ? PAGES[page].keys : []), ...HELP_KEYS];
+  return [...(page ? PAGES[page].keys : []), ...APP_KEYS, ...HELP_KEYS];
 }
 
 function labelCount(schema: TaskSchema): number {
@@ -576,7 +586,8 @@ const SYMBOL_KEYS = ['?', '+', '-', '='];
  * or Alt, which belong to the browser and to screen readers. The exceptions
  * are Ctrl or Cmd with Enter (hand in) and with Z (undo, redo with Shift),
  * which the browser only uses inside text boxes, and there the key map leaves
- * them alone.
+ * them alone, and the key of the search: Cmd with K on a Mac, where Ctrl with
+ * K deletes the rest of the line in a text box, and Ctrl with K elsewhere.
  *
  * A digit is taken as typed, so a layout with its digits in another order
  * gets the label it shows. Only when the key did not type a digit is the
@@ -586,7 +597,7 @@ const SYMBOL_KEYS = ['?', '+', '-', '='];
  * Shift+6, "+" on Shift+1). Without Shift the digit wins, which costs AZERTY
  * its "-" on the 6 key; the number pad has another.
  */
-export function keyName(press: KeyPress): string | null {
+export function keyName(press: KeyPress, mac = false): string | null {
   if (press.isComposing || press.altKey) return null;
   if (MODIFIER_KEYS.includes(press.key)) return null;
   if (press.ctrlKey || press.metaKey) {
@@ -594,6 +605,9 @@ export function keyName(press: KeyPress): string | null {
     if (press.key.toLowerCase() === 'z') return press.shiftKey ? 'Mod+Shift+z' : 'Mod+z';
     // the other common redo key
     if (press.key.toLowerCase() === 'y' && !press.shiftKey) return 'Mod+y';
+    if (press.key.toLowerCase() === 'k' && !press.shiftKey) {
+      return Boolean(press.metaKey) === mac && Boolean(press.ctrlKey) !== mac ? 'Mod+k' : null;
+    }
     return null;
   }
   if (/^\d$/.test(press.key)) return press.key;
@@ -784,6 +798,7 @@ const KEY_WORDS: Record<string, string> = {
   'Mod+z': 'Ctrl + Z',
   'Mod+Shift+z': 'Ctrl + Shift + Z',
   'Mod+y': 'Ctrl + Y',
+  'Mod+k': 'Ctrl + K',
   'Shift+Tab': 'Shift + Tab',
   ArrowLeft: '←',
   ArrowRight: '→',

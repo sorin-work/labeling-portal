@@ -61,7 +61,7 @@ export async function clientProjectFrame(project: Project) {
       status: project.status,
       kind: project.kind,
     },
-    audits: (await sharedAudits(project.id)).length,
+    audits: await sharedAuditCount(project.id),
     openQuestions: await countClientThreads(project.id, 'OPEN'),
     mayExport: project.clientsMayExport,
   };
@@ -329,6 +329,11 @@ async function sharedAudits(projectId: string) {
     orderBy: [{ closedAt: 'desc' }, { id: 'desc' }],
   });
   return audits.filter((audit) => shareAuditRefusal(audit) === null);
+}
+
+/** How many: without any there is no page about quality. */
+export async function sharedAuditCount(projectId: string): Promise<number> {
+  return (await sharedAudits(projectId)).length;
 }
 
 /** The results of those audits: how much was wrong and what, never by whom. */

@@ -767,6 +767,8 @@ model Task {
   @@index([batchId, status, isGold, position])
   @@index([goldSourceId])
   @@index([projectId, status, escalatedAt])
+  // and "Task_external_id_idx" on (projectId, left(externalId, 100)), written in SQL
+  // (migration 20261224000068_search): an external id can be longer than an index row
 }
 
 /// Filters, sort and columns of the task table, kept under a name. Private to
@@ -885,6 +887,8 @@ model Assignment {
   @@index([payRunId])
   @@index([projectId, payableAt])
   @@index([projectId, userId, submittedAt])
+  // and "Assignment_ref_idx" on right(id, 6), the reference of a submission: written in SQL
+  // (migration 20261224000068_search), since the schema has no words for it
 }
 
 /// A rule check that found something on a piece of work, once per check and

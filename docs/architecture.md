@@ -895,7 +895,9 @@ meanings on one page.
   to `z`.
 - **What is not a shortcut.** Anything with Ctrl, Cmd or Alt belongs to the
   browser and to screen readers; the exceptions are Ctrl or Cmd with Enter and
-  with Z, which the browser only uses inside text boxes. A key that is held
+  with Z, which the browser only uses inside text boxes, and the key of the
+  [search](#search): Ctrl with K, on a Mac Cmd with K. There Ctrl with K
+  deletes the rest of a line, and is left alone. A key that is held
   down does not repeat, except the rows marked `repeat` (moving a box with
   the arrows, zooming). What is typed into a text box is text, also `?` and
   Escape while the list of shortcuts is open; only handing in and closing the
@@ -948,6 +950,78 @@ dimension.
   only on a component of its canvas, and `builderAction` decides that.
   `useKeyNeighbour` keeps the label keys out of the preview until somebody
   uses it.
+
+## Search
+
+Ctrl+K, or the magnifier in the header, opens one field on every page and for
+every role. It finds pages, projects, batches, templates, people, a task by
+its number, id or external id and a submission by its reference, and offers
+what can be done to the project whose page is open.
+
+- **One table of pages.** `app/domain/pages.ts` has the pages of the app, the
+  pages and tabs of a project, those of a client's project, and the actions.
+  The header, `project-layout.tsx`, `client-project.tsx` and the search read
+  it, so a tab is never in one and missing in another. A row names the right
+  the page asks for, and with `when` what has to be true of the project. A
+  unit test compares the table with `app/routes.ts`: a new page without a
+  parameter goes into the table, or gets a reason in the test.
+- **One route.** `GET /search?q=&at=` returns the results as JSON, `at` being
+  the address of the page. Who finds what is in `models/search.server.ts`: a
+  result is only there for who may open the page it leads to, and
+  `tests/integration/search.test.ts` opens every result as each role. What is
+  new to find gets its query there, starting from the projects the person may
+  open.
+- **Nobody learns what they may not open.** Annotators and clients have no
+  page of a task, so no task is looked for: a number, an id or an external id
+  finds nothing, whether it exists or not, and takes the same time. An
+  annotator finds their own work by its reference. For that their own rows are
+  read first and compared after, and the link is the same for a gold task as
+  for any other. Clients find their projects with the names they know, not a
+  batch that only holds gold tasks. No result holds anything of a task's row,
+  neither its text nor the names of models. An external id is shown to people
+  who read it on the task's page.
+- **Actions are the forms of the pages.** "Pause this project" posts
+  `intent=pause` to the settings page and "Next task" posts to
+  `/projects/:id/work`; the page's own action checks and does it. What others
+  notice takes a second Enter, and not from a key that is held down. Archiving
+  is left to the settings page.
+- **Texts are not searched.** That reads every task of a project and takes too
+  long for each key. Inside a project the last result leads to the task table
+  with what was typed as its filter.
+- **Typing.** The menu asks 150 ms after the last key and drops the answer to
+  an earlier query. Enter before the answer waits for it and then opens the
+  first result, if that is a link. One person may ask 150 times a minute. Each
+  sort of result has at most six rows.
+- **What was opened last** is offered while nothing is typed: the projects
+  somebody was in and what they opened from the menu, six at most. It is a list
+  of addresses and names in `localStorage`, under the person's id, without
+  external ids, mail addresses or anything typed. Signing out removes it, and
+  so does the next person who signs in to the same browser.
+- **Focus.** The field is a combobox: the focus stays in it, the arrows move
+  `aria-activedescendant`, and a live region says how many results there are
+  and what an action asks. Escape gives the focus back. While the menu is open
+  no key means anything to the page, and an approval that was armed on the
+  review page is called off.
+
+Two lookups had no index they could use. Measured in the database on 160,000
+tasks with 1.5 KB of text and 297,000 assignments in four projects, six runs
+each (twelve for the last two), on a machine that was busy with other work,
+so the spread is wide:
+
+| What                                 | Before, median (range) | With an index, median (range) |
+| ------------------------------------ | ---------------------- | ----------------------------- |
+| External id, in all projects         | 350 ms (190 to 540)    | 0.2 ms (0.1 to 14)            |
+| Reference, in all projects           | 210 ms (100 to 430)    | 0.2 ms (0.1 to 7)             |
+| Number, in all projects              | 0.1 ms (0.1 to 4)      | no new index                  |
+| An annotator's reference, 3,667 rows | 23 ms (8 to 2,600)     | no new index                  |
+
+The slowest of each with an index, and the 2.6 seconds, were the first run,
+with nothing in memory yet. The indexes take 8.8 MB and 2.5 MB there.
+
+`Task_external_id_idx` is on the first 100 characters, since an external id can
+be longer than an index row may be, and `Assignment_ref_idx` on `right(id, 6)`.
+Both are on expressions, which `schema.prisma` cannot say, so they are only in
+the migration, and a query has to write the expression the same way.
 
 ## Layouts of the labeling page
 
@@ -1534,6 +1608,8 @@ What a keyboard or screen reader user gets, and where it is checked.
   focusable element shows the `:focus-visible` ring from `app.css`;
   visually hidden radio buttons draw it on their visible part, and a box on
   the picture draws a dashed ring, since SVG shows no outline.
+- **The search** (Ctrl+K) is a combobox in a modal dialog, see
+  [Search](#search).
 - **What is said aloud.** One live region per interface: the word or words
   under the entity cursor and what was marked or removed; a box added,
   moved, resized, relabelled or removed, undo and redo, the zoom. The

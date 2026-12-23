@@ -21,6 +21,7 @@ import {
   type Page,
 } from '~/domain/hotkeys';
 import type { TaskSchema } from '~/domain/task-schema';
+import { onMac } from '~/lib/platform';
 
 /**
  * Several listeners share one page: the page itself, the cheat sheet and each
@@ -138,7 +139,7 @@ function useKeys(onKey: (key: string, context: KeyContext) => boolean | void, en
       // preventDefault, and its state change (the cheat sheet closing, a mode
       // ending) is already in force when the next listener runs.
       if (event.defaultPrevented) return;
-      const key = keyName(event);
+      const key = keyName(event, onMac());
       const target = focusTarget(event.target);
       if (key === null || isNativeKey(target, key)) return;
       const context = {

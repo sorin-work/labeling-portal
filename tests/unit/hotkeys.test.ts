@@ -387,6 +387,29 @@ describe('page keys', () => {
   });
 });
 
+describe('the search', () => {
+  it('opens from every page and mode, also while typing, but not over the cheat sheet', () => {
+    for (const page of [null, ...(Object.keys(PAGES) as Page[])]) {
+      for (const mode of [
+        '',
+        'labeling',
+        'skipping',
+        'viewing',
+        'approving',
+        'fixing',
+        'picking',
+      ]) {
+        for (const typing of [true, false]) {
+          expect(pageAction('Mod+k', at(page, mode, { typing })), `${page} ${mode}`).toBe('search');
+        }
+      }
+      expect(pageAction('Mod+k', at(page, '', { dialog: true }))).toBeNull();
+      const rows = helpSections(page, classification).flatMap((section) => section.rows);
+      expect(rows.filter((row) => row.keys === 'Ctrl + K')).toHaveLength(1);
+    }
+  });
+});
+
 describe('keyName', () => {
   const press = (key: string, code: string, more = {}) => ({ key, code, ...more });
 
@@ -446,6 +469,18 @@ describe('keyName', () => {
     expect(keyName(press('z', 'KeyZ', { metaKey: true }))).toBe('Mod+z');
     expect(keyName(press('y', 'KeyY', { ctrlKey: true }))).toBe('Mod+y');
     expect(keyName(press('Y', 'KeyY', { ctrlKey: true, shiftKey: true }))).toBeNull();
+  });
+
+  it('takes Ctrl+K for the search, on a Mac Cmd+K and not Ctrl+K', () => {
+    const ctrl = press('k', 'KeyK', { ctrlKey: true });
+    const cmd = press('k', 'KeyK', { metaKey: true });
+    expect(keyName(ctrl)).toBe('Mod+k');
+    expect(keyName(cmd)).toBeNull();
+    // Ctrl+K in a text box on a Mac deletes the rest of the line
+    expect(keyName(ctrl, true)).toBeNull();
+    expect(keyName(cmd, true)).toBe('Mod+k');
+    expect(keyName(press('K', 'KeyK', { ctrlKey: true, shiftKey: true }))).toBeNull();
+    expect(keyName(press('k', 'KeyK'))).toBe('k');
   });
 
   it('does not take a modifier pressed on its own for a key', () => {

@@ -36,6 +36,7 @@ export default [
   route('projects/:projectId/quality.csv', 'routes/project-quality-export.ts'),
   route('projects/:projectId/results.csv', 'routes/project-results-export.ts'),
   route('projects/:projectId/audits/:auditId/results.csv', 'routes/quality-audit-export.ts'),
+  route('search', 'routes/search.ts'),
   route('comment-threads', 'routes/comment-threads.ts'),
   route('work/:assignmentId/draft', 'routes/work-draft.ts'),
   route('my-work/:assignmentId/draft', 'routes/my-work-draft.ts'),

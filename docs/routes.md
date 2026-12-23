@@ -4,7 +4,7 @@ All pages are server-rendered React Router routes. Pages that change data post
 a form back to the same URL (the route's `action`). Scripts use the JSON API
 under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
-pages and their comment panel, described at the end, and `/layout-choice` are the other routes that
+pages and their comment panel, described at the end, `/layout-choice` and `/search` are the other routes that
 answer JSON. The table
 lists who can open each page. "Signed in" means the people who do the work:
 a client is refused (403, or 404 for a project) everywhere but on the pages
@@ -73,6 +73,7 @@ that name clients.
 | `/account`                          | Password, sessions, tokens, teams, mail  | signed in, clients too (without tokens)      |
 | `/notifications`                    | Your notifications; POST marks them read | signed in, clients too                       |
 | `/files/:sealed`                    | A picture the portal keeps               | the person it was made for, with the task    |
+| `/search?q=&at=`                    | What the search in the header shows      | signed in, clients too; each finds their own |
 | `/client`                           | The projects of a client                 | clients                                      |
 | `/client/projects/:id`              | Progress by batch, download              | clients added to the project                 |
 | `.../batches/:batchId`              | Finished tasks; accept or send back      | the same                                     |
