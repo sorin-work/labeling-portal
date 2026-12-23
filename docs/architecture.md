@@ -2840,8 +2840,9 @@ comparing are in `domain/dataset-versions.ts`).
 - **Scopes** (`domain/api-scopes.ts`) stand beside each other. `READ` and
   `IMPORT` are what tokens could do before; every call added since then needs
   `MANAGE`, the reads among them too, so no old token can do more than it
-  could. Only the versions of the dataset take `READ`, which could download
-  their labels before. `ApiToken.readOnly` is still written, for going back a version, and
+  could. Only the versions of the dataset and how far one batch is take
+  `READ`, which could download those labels, and count them, before.
+  `ApiToken.readOnly` is still written, for going back a version, and
   nothing reads it.
 - `requireApiUser` in `app/lib/auth.server.ts` is the only code that reads a
   token, and it only says who it is. It hashes the token, refuses a revoked
@@ -2892,6 +2893,12 @@ comparing are in `domain/dataset-versions.ts`).
   with another body 422. `createBatch` looks for the key inside its
   transaction too, and a second upload that loses the race on the unique key
   answers like a repeat.
+- **The Python client** (`python/`, [python](python.md)) sends every write
+  again when it gets no answer, whichever call it is, so a new write has to
+  take an `Idempotency-Key`. One of its tests asks the description for that,
+  and for every address and parameter the client uses. Importing, waiting and
+  exporting need `import` and `read` only: `GET .../batches/:batchId` is open
+  to `READ` for that, and says no more than an export of the batch.
 
 ## Backups
 

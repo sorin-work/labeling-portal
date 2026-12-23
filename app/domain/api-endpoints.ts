@@ -158,6 +158,14 @@ export const ENDPOINTS = endpoints({
     },
     errorBody: body.importErrorBody,
   },
+  getBatch: {
+    method: 'GET',
+    path: '/api/v1/projects/{projectId}/batches/{batchId}',
+    scope: 'READ',
+    summary: 'Read how far a batch is',
+    description: `Its tasks and how many of them are complete, for a script that waits for the last one. ${MANAGERS}`,
+    success: { description: 'The batch', body: body.batchProgress },
+  },
   changeBatch: {
     method: 'PATCH',
     path: '/api/v1/projects/{projectId}/batches/{batchId}',

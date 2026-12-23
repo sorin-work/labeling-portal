@@ -1,4 +1,4 @@
-import { Prisma, type Batch, type ImportFormat } from '@prisma/client';
+import { Prisma, type Batch, type ImportFormat, type TaskStatus } from '@prisma/client';
 
 import type { Answer } from '~/domain/answers';
 import type { AudienceChoice } from '~/domain/audience';
@@ -363,6 +363,30 @@ export async function listBatches(projectId: string) {
       coverage: coverage.get(batch.id) ?? null,
     };
   });
+}
+
+/** How far one batch is, counted as in `listBatches`; null when the project has no such batch. */
+export async function batchProgress(projectId: string, batchId: string) {
+  const [batch, counts] = await Promise.all([
+    prisma.batch.findFirst({
+      where: { id: batchId, projectId },
+      select: { id: true, name: true },
+    }),
+    prisma.task.groupBy({
+      by: ['status'],
+      where: { projectId, batchId, isGold: false, isQualification: false },
+      _count: { _all: true },
+    }),
+  ]);
+  if (!batch) return null;
+  const count = (status: TaskStatus) =>
+    counts.find((row) => row.status === status)?._count._all ?? 0;
+  return {
+    ...batch,
+    tasks: counts.reduce((n, row) => n + row._count._all, 0),
+    complete: count('COMPLETE'),
+    adjudication: count('ADJUDICATION'),
+  };
 }
 
 type QueueChange = { ok: true } | { ok: false; error: 'not_found' | 'unchanged' };

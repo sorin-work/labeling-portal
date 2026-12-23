@@ -244,6 +244,11 @@ or fix the work.
   suggestions, people with their numbers, label export, versions of the
   dataset and task lookup. Writes take an `Idempotency-Key`, and an OpenAPI
   description is served at `/api/v1/openapi.json`. See [docs/api.md](docs/api.md)
+- **Python client and command** in `python/`: import rows, files or data
+  frames, wait for a batch, read results as rows or data frames and download
+  exports, from Python 3.10 on or with `labeling import`, `status` and
+  `export`. A broken upload is tried again and never imported twice. See
+  [docs/python.md](docs/python.md)
 - **Webhooks** per project: a signed request to an address of yours when a
   task is complete, is opened again or a batch is done, tried again for a day
   when it does not arrive, with every attempt on a page. Public addresses only
@@ -668,6 +673,7 @@ npm test                 # unit + integration (needs TEST_DATABASE_URL)
 npm run test:unit        # domain logic only, no database
 npm run test:dom         # components and pages in jsdom, with axe
 npm run test:browser     # builds, then the main path and every page in Chromium
+npm run test:python      # builds, then the Python client against the running app
 npm run check            # lint, format, typecheck and tests without a browser, like CI
 npm run build
 ```
@@ -689,8 +695,12 @@ browser once. They empty their database at every run, so they have one of their
 own, `labeling_e2e` or what `E2E_DATABASE_URL` names, and refuse any other. See
 [docs/browser-tests.md](docs/browser-tests.md).
 
-CI runs them in a job of their own. It also proves that a backup restores: it
-puts the demo data into the test database, dumps it with `docker/backup.sh`,
+The Python client has its own checks and tests, which run against the
+production build and need a virtual environment
+([docs/python.md](docs/python.md#working-on-it)).
+
+CI runs these two in jobs of their own. It also proves that a backup restores:
+it puts the demo data into the test database, dumps it with `docker/backup.sh`,
 restores the dump into a scratch database and compares the row count of every
 table (`docker/check-backup.sh`). The same script runs the daily loop and the
 pruning against made-up clocks first (`docker/check-backup-loop.sh`). A third
@@ -714,6 +724,8 @@ tests/unit/      domain tests
 tests/integration/  loader/action tests against PostgreSQL
 tests/dom/       components and pages in jsdom, with axe
 tests/browser/   the main path and every page in a real browser
+tests/python/    starts the app for the tests of the Python client
+python/          the Python client and the command `labeling`
 docs/            architecture, routes, import/export formats, quality metrics,
                  a server of your own, monitoring, browser tests
 ```
@@ -725,6 +737,7 @@ More detail: [architecture](docs/architecture.md),
 [pictures the portal keeps](docs/files.md),
 [a server of your own](docs/server.md),
 [watching the server](docs/monitoring.md),
+[the Python client](docs/python.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).
 

@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+# the name on PyPI is not decided; this one is for installing from the repository
+name = "labeling-portal"
+description = "Client and command for the JSON API of a labeling portal"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = []
+dynamic = ["version"]
+classifiers = [
+  # PyPI refuses an upload with this one
+  "Private :: Do Not Upload",
+  "Programming Language :: Python :: 3",
+  "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+pandas = ["pandas>=2.0"]
+
+[project.scripts]
+labeling = "labeling_portal.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "labeling_portal._version.__version__" }
+
+[tool.setuptools.package-data]
+labeling_portal = ["py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "PT", "RET", "SIM", "RUF"]
+ignore = [
+  "S101", # assert is how pytest checks
+  "S311", # random spreads the waits and keeps no secret
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "PT012", "RUF001"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"

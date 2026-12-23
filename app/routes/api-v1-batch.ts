@@ -1,12 +1,18 @@
 import type { Batch } from '@prisma/client';
 
 import { ENDPOINTS } from '~/domain/api-endpoints';
-import { apiRoute, otherMethods } from '~/lib/api.server';
+import { apiRoute } from '~/lib/api.server';
 import { notFound } from '~/lib/http';
-import { changeBatch } from '~/models/batches.server';
+import { batchProgress, changeBatch } from '~/models/batches.server';
 import { requireProject } from '~/models/projects.server';
 
-export const loader = otherMethods(ENDPOINTS.changeBatch.path);
+/** GET /api/v1/projects/:projectId/batches/:batchId: how far it is. */
+export const loader = apiRoute(ENDPOINTS.getBatch, async ({ current, params }) => {
+  const project = await requireProject(current, params.projectId ?? '', 'exportLabels');
+  const batch = await batchProgress(project.id, params.batchId ?? '');
+  if (!batch) throw notFound('Batch not found');
+  return { batch };
+});
 
 /** PATCH /api/v1/projects/:projectId/batches/:batchId: pause, resume, priority. */
 export const action = apiRoute(

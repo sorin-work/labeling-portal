@@ -8,3 +8,9 @@ playwright-report
 package-lock.json
 prisma/migrations
 tests/fixtures
+python/.venv
+python/build
+python/dist
+.mypy_cache
+.pytest_cache
+.ruff_cache
