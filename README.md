@@ -58,6 +58,11 @@ or fix the work.
 - **Box editing**: move and resize boxes by dragging or with the arrow keys,
   zoom and pan the image, undo and redo. Reviewers and managers get the same
   zoomable picture without the editing
+- **Search and a command menu**: Ctrl+K (Cmd+K on a Mac) or the button in the
+  header opens one field on every page. It goes to pages, projects, batches,
+  templates and people, to a task by its number or id and to a submission by
+  the reference an annotator quotes, and offers what can be done here, such as
+  "Next task" or "Pause this project". Everybody finds only what they may open
 - **Accessible**: every labeling action works from the keyboard, entity spans
   included; radio groups are real radio groups; focus moves to the next task
   and changes are said aloud for screen readers; text meets 4.5:1 contrast.
