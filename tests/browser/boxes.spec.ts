@@ -16,6 +16,16 @@ import {
 
 const box = (page: Page, name: RegExp) => page.getByRole('button', { name });
 
+/** "a" gets ready and Enter approves, once the page has been there a moment. */
+const approve = (page: Page) =>
+  expect(async () => {
+    await page.keyboard.press('a');
+    const armed = page.getByText('Press Enter to approve this submission.');
+    await expect(armed).toBeVisible({ timeout: 1_000 });
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('You are all caught up.')).toBeVisible();
+  }).toPass();
+
 test('a box is drawn, moved and resized with the pointer', async ({ as }) => {
   const manager = await as('PROJECT_MANAGER');
   const annotator = await as('ANNOTATOR');
@@ -86,14 +96,7 @@ test('a box is drawn, moved and resized with the pointer', async ({ as }) => {
     await expect(reviewer.getByLabel('Zoom', { exact: true })).toBeVisible();
     await drag(reviewer, [20, 20], [90, 90]);
     await expect(reviewer.getByText('2 boxes')).toBeVisible();
-    // "a" gets ready and Enter approves, once the page has been there a moment
-    await expect(async () => {
-      await reviewer.keyboard.press('a');
-      const armed = reviewer.getByText('Press Enter to approve this submission.');
-      await expect(armed).toBeVisible({ timeout: 1_000 });
-      await reviewer.keyboard.press('Enter');
-      await expect(reviewer.getByText('You are all caught up.')).toBeVisible();
-    }).toPass();
+    await approve(reviewer);
   });
 
   const [task] = await exportTasks(manager, project);
@@ -200,6 +203,7 @@ test('what is asked about a box is answered beside it and exported with it', asy
   await test.step('a reviewer reads them', async () => {
     await startReviewing(reviewer, project);
     await expect(reviewer.getByText('Paint: orange, Plate: n 12').first()).toBeVisible();
+    await approve(reviewer);
   });
 
   const [task] = await exportTasks(manager, project);
