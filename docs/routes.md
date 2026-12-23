@@ -22,6 +22,7 @@ that name clients.
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
 | `/projects/move?project=`           | Move work over from another tool         | admin, project manager                       |
+| `/projects/numbers[.csv]`           | All projects in one table, or by month   | admin, project manager                       |
 | `/templates`                        | Templates: rename, remove, import        | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
 | `/projects/:id/instructions`        | What changed, the text; confirm it       | the same (confirm: annotators, admins)       |
@@ -228,6 +229,15 @@ still see the task. See [files](files.md).
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.
+`intent=sorting` with `clientName` and `ownLabels` (commas between them) saves
+under what the project is listed, or answers 400 with `sortingErrors`.
+
+`/projects/numbers` takes `status` (`current` without it, a status or `all`),
+`client`, `label`, `group` (`client` or `label`), `sort` and `dir=desc`; what it
+does not know is as if it were not there. `by=month` has the organisation by
+month, the last twelve, or all of them with `months=all`. The CSV takes the
+same address. A POST with `intent=columns` and a `column` for each one keeps
+the choice for the person.
 
 `intent=template` with `name` and `description` saves the project's setup as a
 template of the organisation, or answers 400 with `templateErrors`.

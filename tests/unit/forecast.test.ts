@@ -15,6 +15,7 @@ import {
   type ForecastRange,
   type WorkDay,
   type WorkLeft,
+  weekPace,
 } from '~/domain/forecast';
 import { parseProjectLimits } from '~/domain/project-limits';
 
@@ -334,5 +335,24 @@ describe('parseProjectLimits', () => {
     for (const amount of ['0', '-5', 'a lot', '99999999999']) {
       expect(parseProjectLimits(form('', amount))).toMatchObject({ ok: false });
     }
+  });
+});
+
+describe('weekPace', () => {
+  const day = (handedIn: number, paused = false) => ({
+    day: '2026-12-01',
+    handedIn,
+    accepted: 0,
+    seconds: 0,
+    gold: 5,
+    paused,
+  });
+
+  it('adds up the last seven full days, without today', () => {
+    const days = [100, 1, 2, 3, 4, 5, 6, 7, 1000].map((n) => day(n));
+    expect(weekPace(days)).toBe(28);
+    // a pause counts as the days it was
+    expect(weekPace([day(3), day(0, true), day(1000)])).toBe(3);
+    expect(weekPace([])).toBe(0);
   });
 });

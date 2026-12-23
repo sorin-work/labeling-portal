@@ -44,11 +44,11 @@ curl -H "Authorization: Bearer $LP_TOKEN" https://labels.example.test/api/v1/pro
 What a token may do is a set of scopes. Each call needs exactly one of them,
 and none contains another: a script that imports and then reads needs both.
 
-| Scope    | Opens                                                                                      |
-| -------- | ------------------------------------------------------------------------------------------ |
-| `read`   | Projects and their progress, the label export, the task lookup. Ticked for a new token     |
-| `import` | Importing a batch                                                                          |
-| `manage` | Projects and their settings, batches, gold answers, suggestions, people with their numbers |
+| Scope    | Opens                                                                                               |
+| -------- | --------------------------------------------------------------------------------------------------- |
+| `read`   | Projects and their progress, the label export, the task lookup. Ticked for a new token              |
+| `import` | Importing a batch                                                                                   |
+| `manage` | Projects, their settings and numbers, batches, gold answers, suggestions, people with their numbers |
 
 - A scope opens nothing that your role does not. `import` and `manage` are of
   use to project managers and admins only.
@@ -119,6 +119,15 @@ The projects you can see, as on the projects page: `id`, `name`,
 One project with its `schema`, and `progress` with the numbers of its
 overview: `tasks`, `complete`, `adjudication`, `gold`, `pendingReview`,
 `activeClaims`, `skipped`.
+
+### `GET /api/v1/projects/numbers`
+
+The page over all projects in one call, without the archived ones. For each
+project: `id`, `name`, `status`, `client`, `labels`, `tasks`, `complete`,
+`answersLast7Days`, `answersByWeek`, `forecast`, `dueDate`, `due`,
+`agreement`, `gold`, `waitingForReview`, `money` and `attention`. They are the
+numbers of the project's own pages. Reading it is recorded in the audit trail,
+like the download on the page.
 
 ### `POST /api/v1/projects`
 

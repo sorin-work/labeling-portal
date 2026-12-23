@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { computePayouts, type PaidWork } from '~/domain/payouts';
-import { prisma } from '~/lib/db.server';
+import { prisma, utc } from '~/lib/db.server';
 
 import { SENT_BACK, UNDECIDED, WAITING } from './review-state.server';
 
@@ -178,24 +178,72 @@ export async function paidSplit(orgId: string, userId: string, range: PayoutRang
 }
 
 /**
- * What a project cost so far, over its whole life, and what the work that is
+ * What the accepted work of an organisation comes to in each month (`YYYY-MM`)
+ * from a day on: `payoutReport` of that month, for all months in one
+ * statement. The blocks are the ones of the report, since they are added up
+ * per person, project, pay mode and rate, and priced by the same function.
+ */
+export async function payableByMonth(orgId: string, from: Date): Promise<Map<string, number>> {
+  type Row = Pick<WorkRow, 'status' | 'rateCents' | 'payMode'> & {
+    month: string;
+    userId: string;
+    projectId: string;
+    count: number;
+    seconds: number;
+  };
+  const rows = await prisma.$queryRaw<Row[]>`
+    SELECT to_char(a."payableAt", 'YYYY-MM') AS month, a."userId", a."projectId",
+           a.status::text AS status, a."rateCents", a."payMode"::text AS "payMode",
+           count(*)::int AS count, sum(a."activeSeconds")::float8 AS seconds
+    FROM "Assignment" a JOIN "Project" p ON p.id = a."projectId"
+    WHERE p."orgId" = ${orgId} AND a.status IN ('SUBMITTED', 'RELEASED')
+      AND a."payableAt" >= ${utc(from)}
+    GROUP BY 1, 2, 3, 4, 5, 6`;
+  const months = new Map<string, PaidWork[]>();
+  for (const { month, userId, projectId, count, seconds, ...row } of rows) {
+    const item = {
+      ...toPaidWork({
+        ...row,
+        payRunId: null,
+        activeSeconds: seconds,
+        user: { id: userId, name: '', email: '' },
+        project: { id: projectId, name: '' },
+      }),
+      count,
+    };
+    const list = months.get(month);
+    if (list) list.push(item);
+    else months.set(month, [item]);
+  }
+  return new Map([...months].map(([month, work]) => [month, computePayouts(work).totalCents]));
+}
+
+export type ProjectCost = { soFarCents: number; waitingCents: number; sentBackCents: number };
+
+/**
+ * What each project cost so far, over its whole life, and what the work that is
  * handed in but not accepted yet would add. It is the pay report of the
  * project for every day there is: the same rows, in the same blocks (person,
  * pay mode, rate), priced by the same `computePayouts`. The database only adds
  * up the time and the number of submissions of each block first, so a large
  * project does not load a row per submission.
  */
-export async function projectCost(projectId: string, db: Db = prisma) {
+export async function projectCosts(
+  projectIds: string[],
+  db: Db = prisma,
+): Promise<Map<string, ProjectCost>> {
   const blocks = (where: Prisma.AssignmentWhereInput) =>
     db.assignment.groupBy({
-      by: ['userId', 'payMode', 'rateCents', 'status'],
-      where: { ...where, projectId },
+      by: ['projectId', 'userId', 'payMode', 'rateCents', 'status'],
+      where: { ...where, projectId: { in: projectIds } },
       _count: { _all: true },
       _sum: { activeSeconds: true },
     });
-  const priced = (rows: Awaited<ReturnType<typeof blocks>>) =>
-    computePayouts(
-      rows.map((row) => ({
+  /** the total of each project; the blocks of one never meet those of another */
+  const priced = (rows: Awaited<ReturnType<typeof blocks>>) => {
+    const work = new Map<string, PaidWork[]>();
+    for (const row of rows) {
+      const item = {
         ...toPaidWork({
           status: row.status,
           payRunId: null,
@@ -204,19 +252,31 @@ export async function projectCost(projectId: string, db: Db = prisma) {
           payMode: row.payMode,
           // totals only: nobody's name leaves this function
           user: { id: row.userId, name: '', email: '' },
-          project: { id: projectId, name: '' },
+          project: { id: row.projectId, name: '' },
         }),
         count: row._count._all,
-      })),
-    ).totalCents;
-  const [payable, waiting, sentBack] = await Promise.all([
-    blocks({ ...PAYABLE, payableAt: { not: null } }),
-    blocks(WAITING),
-    blocks(SENT_BACK),
-  ]);
-  return {
-    soFarCents: priced(payable),
-    waitingCents: priced(waiting),
-    sentBackCents: priced(sentBack),
+      };
+      const list = work.get(row.projectId);
+      if (list) list.push(item);
+      else work.set(row.projectId, [item]);
+    }
+    return (projectId: string) => computePayouts(work.get(projectId) ?? []).totalCents;
   };
+  const [payable, waiting, sentBack] = (
+    await Promise.all([
+      blocks({ ...PAYABLE, payableAt: { not: null } }),
+      blocks(WAITING),
+      blocks(SENT_BACK),
+    ])
+  ).map(priced);
+  return new Map(
+    projectIds.map((id) => [
+      id,
+      { soFarCents: payable(id), waitingCents: waiting(id), sentBackCents: sentBack(id) },
+    ]),
+  );
+}
+
+export async function projectCost(projectId: string, db: Db = prisma): Promise<ProjectCost> {
+  return (await projectCosts([projectId], db)).get(projectId)!;
 }

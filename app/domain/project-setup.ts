@@ -37,11 +37,13 @@ import { isWorkLayout, WORK_LAYOUTS, type WorkLayout } from './work-layout';
  *   organisation take it. It is never written to a file.
  * - `people`: who does the work. Only a duplicate takes it.
  * - `schema`: follows from the schema, and is worked out from it again.
+ * - `sorting`: under what the project is listed. Only a duplicate takes it: it
+ *   is most likely more work for the same client, and a template is for any.
  * - `label`: a duplicate and a template have one of their own.
  * - `own`: the project itself, its dates, its budget and the work in it. It
  *   stays where it is.
  */
-export type Fate = 'setup' | 'pay' | 'people' | 'schema' | 'label' | 'own';
+export type Fate = 'setup' | 'pay' | 'people' | 'schema' | 'sorting' | 'label' | 'own';
 
 /** Every column of `Project` and every table that points at it. */
 export type ProjectPart = keyof Project | Exclude<keyof Prisma.ProjectInclude, '_count'>;
@@ -126,6 +128,8 @@ export const PROJECT_PARTS = {
   // who the labels are for, and what they may take along, is decided per project
   clients: 'own',
   clientsMayExport: 'own',
+  clientName: 'sorting',
+  ownLabels: 'sorting',
   clientAliases: 'own',
   clientVerdicts: 'own',
   clientReturns: 'own',
@@ -150,11 +154,14 @@ type PartsWith<F extends Fate> = {
 export type SetupPart = PartsWith<'setup'>;
 
 /** The columns a duplicate takes over as they are. */
-export type CopiedColumn = Extract<PartsWith<'setup' | 'pay' | 'schema'>, keyof Project>;
+export type CopiedColumn = Extract<
+  PartsWith<'setup' | 'pay' | 'schema' | 'sorting'>,
+  keyof Project
+>;
 /** The tables a duplicate gets rows of its own in; the model has a function for each. */
 export type CopiedTable = Exclude<PartsWith<'setup' | 'people'>, keyof Project>;
 
-const COPIED: readonly Fate[] = ['setup', 'pay', 'schema'];
+const COPIED: readonly Fate[] = ['setup', 'pay', 'schema', 'sorting'];
 
 /** The columns of a project that a duplicate takes over. */
 export function copiedColumns(project: Project): Pick<Project, CopiedColumn> {
@@ -551,6 +558,8 @@ export function refusedKey(key: string): string {
     case 'people':
     case 'own':
       return `${shown}: is never part of a template file. Pay, people, dates and budgets are set in each project`;
+    case 'sorting':
+      return `${shown}: is never part of a template file. Its client and labels are set in each project`;
     case 'schema':
       return `${shown}: is not needed, it follows from the schema`;
     case 'label':

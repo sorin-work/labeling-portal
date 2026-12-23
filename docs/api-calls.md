@@ -7,6 +7,7 @@ Every call with its scope, its parameters and what it can answer. How they are m
 | Call                                                              | Scope  | What it does                        |
 | ----------------------------------------------------------------- | ------ | ----------------------------------- |
 | `GET /api/v1/projects`                                            | read   | List projects                       |
+| `GET /api/v1/projects/numbers`                                    | manage | Numbers of all projects             |
 | `POST /api/v1/projects`                                           | manage | Make a project                      |
 | `GET /api/v1/projects/{projectId}`                                | read   | Read a project                      |
 | `GET /api/v1/projects/{projectId}/settings`                       | manage | Read the settings of a project      |
@@ -35,6 +36,19 @@ The projects you can see, as on the projects page.
 | Status | When                                                             |
 | ------ | ---------------------------------------------------------------- |
 | 200    | The projects                                                     |
+| 401    | No token, or one that is unknown, revoked or expired.            |
+| 403    | The token does not have the scope, or your role may not do this. |
+| 429    | Too many requests with this token.                               |
+
+## Numbers of all projects
+
+`GET /api/v1/projects/numbers`
+
+The page over all projects in one call: progress, pace, forecast, agreement, gold accuracy, reviews that wait, cost and what needs attention. Archived projects are not in it. Recorded in the audit trail like the download of that page. For project managers and admins.
+
+| Status | When                                                             |
+| ------ | ---------------------------------------------------------------- |
+| 200    | The numbers                                                      |
 | 401    | No token, or one that is unknown, revoked or expired.            |
 | 403    | The token does not have the scope, or your role may not do this. |
 | 429    | Too many requests with this token.                               |

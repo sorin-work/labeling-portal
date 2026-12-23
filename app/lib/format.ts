@@ -52,6 +52,17 @@ export function formatDate(value: Date | string): string {
   return dateFormat.format(new Date(value));
 }
 
+const monthFormat = new Intl.DateTimeFormat('en-GB', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** `2026-12` as "December 2026". */
+export function formatMonth(month: string): string {
+  return monthFormat.format(new Date(`${month}-01T00:00:00Z`));
+}
+
 export function formatDateTime(value: Date | string): string {
   return `${dateTimeFormat.format(new Date(value))} UTC`;
 }

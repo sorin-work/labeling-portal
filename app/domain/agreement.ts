@@ -43,6 +43,29 @@ export function categoricalValue(schema: TaskSchema, answer: Answer): string | n
 }
 
 /**
+ * The one field of an answer that `categoricalValue` reads, or null for a kind
+ * without a category. A question about many projects lets the database count
+ * equal answers and hand over this field alone; the category still comes from
+ * `categoricalValue`. tests/unit/agreement.test.ts holds the two together.
+ */
+export function categoricalField(schema: TaskSchema): string | null {
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+      return 'labels';
+    case 'pairwise':
+      return 'preference';
+    case 'ner':
+    case 'bbox':
+      return null;
+    case 'form':
+      return schema.mainInput === undefined ? null : 'values';
+    case 'conversation':
+      return schema.markWrongTurn ? 'wrongTurn' : null;
+  }
+}
+
+/**
  * An answer of each kind, only to ask `categoricalValue` whether the kind has
  * a categorical value. The `Record` makes a new kind name one. For a form it
  * is not the kind that decides but whether it has a main question, and a
@@ -164,23 +187,32 @@ export function cohensKappa(
 
 /**
  * Fleiss' kappa for any number of raters. Items may have different numbers of
- * ratings; items with fewer than two are ignored.
+ * ratings; items with fewer than two are ignored. With `times` an item stands
+ * for that many with the same ratings, as the database counts them.
  */
-export function fleissKappa(items: string[][], likeness: Likeness | null = null): number | null {
-  const rated = items.filter((ratings) => ratings.length >= 2);
+export function fleissKappa(
+  items: string[][],
+  likeness: Likeness | null = null,
+  times?: readonly number[],
+): number | null {
+  const rated = items
+    .map((ratings, i) => ({ ratings, weight: times?.[i] ?? 1 }))
+    .filter(({ ratings }) => ratings.length >= 2);
   if (rated.length === 0) return null;
 
   const totals = new Map<string, number>();
+  let totalItems = 0;
   let totalRatings = 0;
   let sumPi = 0;
-  for (const ratings of rated) {
+  for (const { ratings, weight } of rated) {
     const counts = new Map<string, number>();
     for (const r of ratings) {
       counts.set(r, (counts.get(r) ?? 0) + 1);
-      totals.set(r, (totals.get(r) ?? 0) + 1);
+      totals.set(r, (totals.get(r) ?? 0) + weight);
     }
     const n = ratings.length;
-    totalRatings += n;
+    totalItems += weight;
+    totalRatings += weight * n;
     let pairsAgreeing = 0;
     for (const [value, c] of counts) {
       pairsAgreeing += c * (c - 1);
@@ -189,9 +221,9 @@ export function fleissKappa(items: string[][], likeness: Likeness | null = null)
         if (other !== value) pairsAgreeing += c * d * likeness.of(value, other);
       }
     }
-    sumPi += pairsAgreeing / (n * (n - 1));
+    sumPi += (weight * pairsAgreeing) / (n * (n - 1));
   }
-  const pBar = sumPi / rated.length;
+  const pBar = sumPi / totalItems;
   if (likeness) return aboveChance(pBar, likeness.byChance(totals, totals));
   let pe = 0;
   for (const c of totals.values()) pe += (c / totalRatings) ** 2;

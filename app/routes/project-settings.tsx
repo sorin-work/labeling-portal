@@ -9,6 +9,7 @@ import { LlmSuggestLink } from '~/components/llm-suggest-form';
 import { ModelColumnsForm } from '~/components/model-columns-form';
 import { ProjectForm } from '~/components/project-form';
 import { ProjectLimitsForm } from '~/components/project-limits-form';
+import { ProjectSortingForm } from '~/components/project-sorting-form';
 import { ReviewStagesForm } from '~/components/review-stages-form';
 import { SaveTemplateForm } from '~/components/templates/save-template-form';
 import { Alert, Button, Card } from '~/components/ui';
@@ -19,6 +20,7 @@ import { comparedSides, savedColumns } from '~/domain/model-columns';
 import { centsToDecimal } from '~/domain/payouts';
 import { rulesFor } from '~/domain/prelabel';
 import { parseProjectForm } from '~/domain/project-form';
+import { parseProjectSorting } from '~/domain/project-labels';
 import { parseProjectLimits } from '~/domain/project-limits';
 import { STATUS_FROM } from '~/domain/project-status';
 import { readStages } from '~/domain/review-stages';
@@ -28,6 +30,7 @@ import { projectTitle } from '~/lib/meta';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { toDay } from '~/lib/dates';
 import { badRequest } from '~/lib/http';
+import { knownSorting, setProjectSorting } from '~/models/all-projects.server';
 import { setProjectChecks } from '~/models/checks.server';
 import { projectCategories, setErrorCategories } from '~/models/error-categories.server';
 import { setProjectLimits } from '~/models/forecast.server';
@@ -96,6 +99,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     limits: {
       dueDate: project.dueDate ? toDay(project.dueDate) : '',
       budget: project.budgetCents === null ? '' : centsToDecimal(project.budgetCents),
+    },
+    sorting: {
+      clientName: project.clientName,
+      ownLabels: project.ownLabels.join(', '),
+      known: await knownSorting(project),
     },
     stages: {
       saved: readStages(project.reviewStages),
@@ -270,6 +278,27 @@ export async function action({ request, params }: Route.ActionArgs) {
       request,
       `/projects/${project.id}/settings`,
       changed ? 'Due date and budget saved.' : 'The due date and budget are as they were.',
+    );
+  }
+  if (intent === 'sorting') {
+    const sorting = parseProjectSorting(form);
+    if (!sorting.ok) {
+      return data(
+        {
+          errors: undefined,
+          saved: false,
+          warnings: [],
+          prelabelErrors: undefined,
+          sortingErrors: sorting.errors,
+        },
+        { status: 400 },
+      );
+    }
+    const { changed } = await setProjectSorting(project.id, sorting.value, current.user.id);
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/settings`,
+      changed ? 'Client and labels saved.' : 'The client and the labels are as they were.',
     );
   }
   if (intent === 'model-columns') {
@@ -473,6 +502,13 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
           key={`${limits.dueDate} ${limits.budget}`}
           defaults={limits}
           errors={actionData && 'limitErrors' in actionData ? actionData.limitErrors : undefined}
+        />
+        <ProjectSortingForm
+          key={`${loaderData.sorting.clientName} ${loaderData.sorting.ownLabels}`}
+          {...loaderData.sorting}
+          errors={
+            actionData && 'sortingErrors' in actionData ? actionData.sortingErrors : undefined
+          }
         />
         <Form method="post" className="space-y-2 border-t border-slate-100 pt-3">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">

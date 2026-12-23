@@ -90,6 +90,7 @@ async function etagOf(s: Setup): Promise<string> {
 /** One request per call that works. A new call does not compile until it has one. */
 const WORKING: Record<CallName, (s: Setup, etag: string) => CallOptions> = {
   listProjects: () => ({}),
+  projectNumbers: () => ({}),
   createProject: () => ({ body: { name: 'From a script', schema: SCHEMA } }),
   getProject: (s) => ({ params: { projectId: s.project.id } }),
   getSettings: (s) => ({ params: { projectId: s.project.id } }),
@@ -196,7 +197,7 @@ describe('who may call what', () => {
     const theirs = await tokenFor(elsewhere.id, boss.id, ['READ', 'IMPORT', 'MANAGE']);
     const before = await standing();
     const result = await callApi(name, { ...WORKING[name](s, etag), token: theirs.token });
-    if (name === 'listProjects') {
+    if (name === 'listProjects' || name === 'projectNumbers') {
       expect(result.json).toEqual({ projects: [] });
     } else if (name === 'createProject') {
       const { id } = result.json.project as { id: string };

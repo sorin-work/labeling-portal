@@ -34,6 +34,7 @@ export const ACTIVITY_ACTIONS = {
   'project.llm_trial': 'Language model check tried',
   'project.llm_suggest': 'Suggestions from a language model changed',
   'project.limits': 'Due date or budget changed',
+  'project.sorting': 'Client or labels of a project changed',
   'template.saved': 'Project saved as a template',
   'template.imported': 'Project template imported',
   'template.changed': 'Project template renamed',
@@ -111,6 +112,7 @@ export const ACTIVITY_ACTIONS = {
   'export.quality': 'Quality table downloaded',
   'export.model_results': 'Results by model downloaded',
   'export.payouts': 'Pay report downloaded',
+  'export.numbers': 'Numbers of all projects downloaded',
   'export.template': 'Project template downloaded',
   'payrun.closed': 'Pay period closed as paid',
   'payline.made': 'Bonus or correction of pay made',
@@ -398,6 +400,19 @@ function sentenceOf(action: string, d: Detail): string {
       }
       return `changed ${parts.join(' and ') || 'the due date or the budget'}`;
     }
+    case 'project.sorting': {
+      const labels = (value: unknown) =>
+        Array.isArray(value) && value.length > 0 ? value.join(', ') : 'none';
+      const parts: string[] = [];
+      if (Array.isArray(d.client)) {
+        const [from, to] = d.client.map((name) => (name ? `“${String(name)}”` : 'none'));
+        parts.push(`the client from ${from} to ${to}`);
+      }
+      if (Array.isArray(d.labels)) {
+        parts.push(`the labels from ${labels(d.labels[0])} to ${labels(d.labels[1])}`);
+      }
+      return `changed ${parts.join(' and ') || 'the client or the labels'}`;
+    }
     case 'template.saved':
       return `saved the project${project} as the template “${String(d.name)}”`;
     case 'template.imported':
@@ -612,6 +627,8 @@ function sentenceOf(action: string, d: Detail): string {
       return `made ${plural(d.tasks, 'task')} into gold: ${String(d.reason)}`;
     case 'export.template':
       return `downloaded the project template “${String(d.name)}”`;
+    case 'export.numbers':
+      return `downloaded the numbers of all projects${d.table === 'months' ? ' by month' : ''}`;
     case 'export.payouts':
       return d.runId
         ? `downloaded the closed pay run for ${String(d.from)} to ${String(d.to)}`
