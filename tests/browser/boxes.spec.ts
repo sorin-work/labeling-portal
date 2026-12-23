@@ -182,17 +182,17 @@ test('what is asked about a box is answered beside it and exported with it', asy
     await expect(questions).toBeHidden();
   });
 
-  await test.step('one that is open keeps the task from being handed in', async () => {
+  await test.step('one that is left open is pointed out and can be answered from the list', async () => {
     await annotator.getByRole('button', { name: /^1 ?car$/ }).click();
     await drag(annotator, [234, 180], [344, 250]);
     await expect(questions).toBeVisible();
     await annotator.keyboard.press('Escape');
     await expect(questions).toBeHidden();
-    await annotator.keyboard.press('Control+Enter');
-    await expect(annotator.getByRole('alert').filter({ hasText: 'Paint' })).toBeVisible();
+    await expect(annotator.getByText(/^One box still needs an answer: /)).toBeVisible();
     await annotator.getByRole('button', { name: /^Questions about box 3, car/ }).click();
     await questions.getByText('blue').click();
     await annotator.keyboard.press('Escape');
+    await expect(annotator.getByText(/^One box still needs an answer: /)).toBeHidden();
     await annotator.getByRole('button', { name: 'Submit and next' }).click();
     await expect(annotator.getByRole('heading', { level: 1, name })).toBeVisible();
   });
