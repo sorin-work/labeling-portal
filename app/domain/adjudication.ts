@@ -1,3 +1,4 @@
+import { hasAttributes } from './attributes';
 import type { TaskSchema } from './task-schema';
 
 export const MAX_EXTRA_ANNOTATORS = 3;
@@ -89,6 +90,11 @@ export function parseMaxExtraAnnotators(raw: unknown): Parsed<number> {
   return { ok: true, value };
 }
 
+const attributesApart = (schema: TaskSchema) =>
+  hasAttributes(schema)
+    ? ' What annotators say about them is not in it: that has numbers of its own on the quality page, and an attribute without a most given answer stays open in the result.'
+    : '';
+
 /** What the agreement number means for a kind of project, for the settings form. */
 export function agreementExplained(schema: TaskSchema | null): string {
   if (!schema) return 'How much the accepted answers of a task agree, from 0% to 100%.';
@@ -101,9 +107,9 @@ export function agreementExplained(schema: TaskSchema | null): string {
     case 'pairwise':
       return 'The share of annotators behind the most chosen preference: 50% for one against one, 67% for two against one.';
     case 'ner':
-      return 'Span F1 (same start, end and type) averaged over every pair of annotators.';
+      return `Span F1 (same start, end and type) averaged over every pair of annotators.${attributesApart(schema)}`;
     case 'bbox':
-      return 'Box F1 (same label and an overlap of at least 0.5) averaged over every pair of annotators.';
+      return `Box F1 (same label and an overlap of at least 0.5) averaged over every pair of annotators.${attributesApart(schema)}`;
     case 'form':
       return 'Averaged over the questions that at least two annotators were asked, free text left out: the share behind the most given answer, for a multiple choice the share behind each chosen answer, and for a rating how close the ratings are (4 and 5 out of 5 are 75% alike).';
     case 'conversation':

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { Answer, Box, PairwiseAnswer, Span } from './answers';
+import { fitAttributes, withAttributes } from './attributes';
 import { fitConversation } from './conversation';
 import { fitForm } from './form-answer';
 import { storedBox } from './geometry';
@@ -60,9 +61,16 @@ export function parseDraft(raw: FormDataEntryValue | null): DraftInput {
 }
 
 /** A draft as the interface can show it, and how many of its parts had to go. */
-export type FittedDraft = { answer: Answer | null; dropped: number };
+export type FittedDraft = {
+  answer: Answer | null;
+  dropped: number;
+  /** attribute values that had to go from boxes or spans that stayed */
+  droppedValues?: number;
+};
 
 const NOTHING: FittedDraft = { answer: null, dropped: 0 };
+
+const lost = (droppedValues: number) => (droppedValues > 0 ? { droppedValues } : {});
 
 function fitClassification(
   schema: ClassificationSchema,
@@ -76,21 +84,29 @@ function fitClassification(
   return { answer: { labels }, dropped: stored.labels.length - labels.length };
 }
 
-const spanShape = z.object({ start: z.number().int(), end: z.number().int(), label: z.string() });
+const spanShape = z.object({
+  start: z.number().int(),
+  end: z.number().int(),
+  label: z.string(),
+  attributes: z.unknown().optional(),
+});
 
 function fitNer(schema: NerSchema, data: unknown, stored: Record<string, unknown>): FittedDraft {
   if (!Array.isArray(stored.spans)) return NOTHING;
   const text = String((isRecord(data) ? data[schema.textField] : null) ?? '');
   const names = schema.entities.map((e) => e.name);
   let spans: Span[] = [];
+  let droppedValues = 0;
   for (const item of stored.spans) {
     const span = spanShape.safeParse(item);
     if (!span.success || !names.includes(span.data.label)) continue;
     const { start, end } = span.data;
     if (start < 0 || end > text.length || start >= end) continue;
-    spans = addSpan(spans, span.data);
+    const { values, dropped } = fitAttributes(schema, span.data.label, span.data.attributes);
+    droppedValues += dropped;
+    spans = addSpan(spans, withAttributes({ start, end, label: span.data.label }, values));
   }
-  return { answer: { spans }, dropped: stored.spans.length - spans.length };
+  return { answer: { spans }, dropped: stored.spans.length - spans.length, ...lost(droppedValues) };
 }
 
 function fitPairwise(schema: PairwiseSchema, stored: Record<string, unknown>): FittedDraft {
@@ -123,7 +139,14 @@ function fitPairwise(schema: PairwiseSchema, stored: Record<string, unknown>): F
 const finite = z.number().finite();
 const positive = finite.positive();
 const sizeShape = z.object({ imageWidth: positive, imageHeight: positive });
-const boxShape = z.object({ x: finite, y: finite, w: finite, h: finite, label: z.string() });
+const boxShape = z.object({
+  x: finite,
+  y: finite,
+  w: finite,
+  h: finite,
+  label: z.string(),
+  attributes: z.unknown().optional(),
+});
 
 /**
  * Boxes are cut to the image the way `validateBbox` does it, and a box that
@@ -135,16 +158,20 @@ function fitBbox(schema: BboxSchema, stored: Record<string, unknown>): FittedDra
   if (!size.success || !Array.isArray(stored.boxes)) return NOTHING;
   const { imageWidth, imageHeight } = size.data;
   const boxes: Box[] = [];
+  let droppedValues = 0;
   for (const item of stored.boxes) {
     const box = boxShape.safeParse(item);
     if (!box.success || !schema.labels.includes(box.data.label)) continue;
     const { x, y, w, h } = storedBox(box.data, { w: imageWidth, h: imageHeight });
     if (w < schema.minBoxSize || h < schema.minBoxSize) continue;
-    boxes.push({ x, y, w, h, label: box.data.label });
+    const { values, dropped } = fitAttributes(schema, box.data.label, box.data.attributes);
+    droppedValues += dropped;
+    boxes.push(withAttributes({ x, y, w, h, label: box.data.label }, values));
   }
   return {
     answer: { boxes, imageWidth, imageHeight },
     dropped: stored.boxes.length - boxes.length,
+    ...lost(droppedValues),
   };
 }
 
@@ -185,11 +212,17 @@ const DRAFT_PARTS: Record<TaskSchema['kind'], [string, string]> = {
 };
 
 /** What to tell the annotator when parts of a restored draft were left out. */
-export function droppedNote(schema: TaskSchema, dropped: number): string | null {
-  if (dropped <= 0) return null;
+export function droppedNote(schema: TaskSchema, dropped: number, droppedValues = 0): string | null {
+  const count = dropped + droppedValues;
+  if (count <= 0) return null;
   const [one, many] = DRAFT_PARTS[schema.kind];
-  const what = dropped === 1 ? `One ${one}` : `${dropped} ${many}`;
-  return `${what} from your draft no longer ${dropped === 1 ? 'fits' : 'fit'} this project's settings and ${dropped === 1 ? 'was' : 'were'} left out. Check the answer before you submit.`;
+  const what = [
+    ...(dropped > 0 ? [dropped === 1 ? `One ${one}` : `${dropped} ${many}`] : []),
+    ...(droppedValues > 0
+      ? [`${droppedValues} attribute${droppedValues === 1 ? '' : 's'} of the ${many}`]
+      : []),
+  ].join(' and ');
+  return `${what} from your draft no longer ${count === 1 ? 'fits' : 'fit'} this project's settings and ${count === 1 ? 'was' : 'were'} left out. Check the answer before you submit.`;
 }
 
 /**

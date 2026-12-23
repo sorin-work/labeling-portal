@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { readAttributes, withAttributes, type AttributeValues } from './attributes';
 import { validateConversation } from './conversation';
 import type { ConversationAnswer } from './conversation-schema';
 import { validateForm } from './form-answer';
@@ -15,7 +16,8 @@ import type {
 } from './task-schema';
 
 export type ClassificationAnswer = { labels: string[] };
-export type Span = { start: number; end: number; label: string };
+/** `attributes` is only there when at least one of them has a value. */
+export type Span = { start: number; end: number; label: string; attributes?: AttributeValues };
 export type NerAnswer = { spans: Span[] };
 export type Preference = 'A' | 'B' | 'tie';
 export type PairwiseAnswer = {
@@ -23,7 +25,14 @@ export type PairwiseAnswer = {
   scores: { a: Record<string, number>; b: Record<string, number> };
   rationale: string;
 };
-export type Box = { x: number; y: number; w: number; h: number; label: string };
+export type Box = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+  attributes?: AttributeValues;
+};
 export type BboxAnswer = { boxes: Box[]; imageWidth: number; imageHeight: number };
 export type { ConversationAnswer, FormAnswer };
 export type Answer =
@@ -57,11 +66,17 @@ export function validateNer(
   schema: NerSchema,
   data: unknown,
   input: unknown,
+  allowOpen = false,
 ): AnswerResult<NerAnswer> {
   const parsed = z
     .object({
       spans: z.array(
-        z.object({ start: z.number().int(), end: z.number().int(), label: z.string() }),
+        z.object({
+          start: z.number().int(),
+          end: z.number().int(),
+          label: z.string(),
+          attributes: z.unknown().optional(),
+        }),
       ),
     })
     .safeParse(input);
@@ -78,8 +93,17 @@ export function validateNer(
   for (let i = 1; i < spans.length; i++) {
     if (spans[i].start < spans[i - 1].end) return fail('Spans cannot overlap');
   }
-  return { ok: true, answer: { spans } };
+  const complete: Span[] = [];
+  for (const { attributes, ...span } of spans) {
+    const what = `${span.label} “${excerpt(text.slice(span.start, span.end))}”`;
+    const read = readAttributes(schema, span.label, attributes, what, allowOpen);
+    if (!read.ok) return read;
+    complete.push(withAttributes(span, read.values));
+  }
+  return { ok: true, answer: { spans: complete } };
 }
+
+const excerpt = (text: string) => (text.length > 60 ? `${text.slice(0, 57)}…` : text);
 
 export function validatePairwise(
   schema: PairwiseSchema,
@@ -118,42 +142,67 @@ export function validatePairwise(
   };
 }
 
-export function validateBbox(schema: BboxSchema, input: unknown): AnswerResult<BboxAnswer> {
+export function validateBbox(
+  schema: BboxSchema,
+  input: unknown,
+  allowOpen = false,
+): AnswerResult<BboxAnswer> {
   const num = z.number().finite();
   const parsed = z
     .object({
       imageWidth: num.positive(),
       imageHeight: num.positive(),
-      boxes: z.array(z.object({ x: num, y: num, w: num, h: num, label: z.string() })),
+      boxes: z.array(
+        z.object({
+          x: num,
+          y: num,
+          w: num,
+          h: num,
+          label: z.string(),
+          attributes: z.unknown().optional(),
+        }),
+      ),
     })
     .safeParse(input);
   if (!parsed.success) return fail('Boxes are malformed');
   const { imageWidth, imageHeight } = parsed.data;
   const boxes: Box[] = [];
-  for (const box of parsed.data.boxes) {
+  for (const [index, box] of parsed.data.boxes.entries()) {
     if (!schema.labels.includes(box.label)) return fail(`Unknown label: ${box.label}`);
     // the box as it is stored, rounded and cut to the image, the same way the
     // interface keeps it and `fitDraft` reads it back
     const { x, y, w, h } = storedBox(box, { w: imageWidth, h: imageHeight });
     if (w <= 0 || h <= 0) return fail('A box is outside the image');
     if (w < schema.minBoxSize || h < schema.minBoxSize) return fail('A box is too small');
-    boxes.push({ x, y, w, h, label: box.label });
+    const what = `Box ${index + 1}, ${box.label}`;
+    const read = readAttributes(schema, box.label, box.attributes, what, allowOpen);
+    if (!read.ok) return read;
+    boxes.push(withAttributes({ x, y, w, h, label: box.label }, read.values));
   }
   return { ok: true, answer: { boxes, imageWidth, imageHeight } };
 }
 
-/** Checks an annotator's answer against the project schema and normalises it. */
-export function validateAnswer(schema: TaskSchema, data: unknown, input: unknown): AnswerResult {
+/**
+ * Checks an annotator's answer against the project schema and normalises it.
+ * With `allowOpen` it is a suggestion that somebody still goes through: what
+ * has to be said about a box or an entity may be missing.
+ */
+export function validateAnswer(
+  schema: TaskSchema,
+  data: unknown,
+  input: unknown,
+  { allowOpen = false } = {},
+): AnswerResult {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
       return validateClassification(schema, input);
     case 'ner':
-      return validateNer(schema, data, input);
+      return validateNer(schema, data, input, allowOpen);
     case 'pairwise':
       return validatePairwise(schema, input);
     case 'bbox':
-      return validateBbox(schema, input);
+      return validateBbox(schema, input, allowOpen);
     case 'form':
       return validateForm(schema, input);
     case 'conversation':

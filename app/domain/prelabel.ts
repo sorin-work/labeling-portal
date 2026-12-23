@@ -254,7 +254,8 @@ export function suggest(
     return null;
   }
   if (raw === null) return null;
-  const checked = validateAnswer(schema, data, raw);
+  // a rule knows nothing of attributes: they stay open for the annotator
+  const checked = validateAnswer(schema, data, raw, { allowOpen: true });
   return checked.ok ? checked.answer : null;
 }
 
