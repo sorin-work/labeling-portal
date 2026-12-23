@@ -71,9 +71,11 @@ function startsWith(bytes: Uint8Array, ...magic: number[]): boolean {
  * and compressed files are refused outright and never unpacked: a few
  * kilobytes of zip can hold gigabytes, and nothing here needs one.
  */
-export function decodeUpload(bytes: Uint8Array): Decoded {
+export function decodeUpload(bytes: Uint8Array, maxBytes = MAX_IMPORT_BYTES): Decoded {
   if (bytes.length === 0) return { ok: false, error: 'The file is empty.' };
-  if (bytes.length > MAX_IMPORT_BYTES) return { ok: false, error: 'Files can be at most 5 MB.' };
+  if (bytes.length > maxBytes) {
+    return { ok: false, error: `Files can be at most ${maxBytes / 1024 / 1024} MB.` };
+  }
   if (startsWith(bytes, 0x50, 0x4b) || startsWith(bytes, 0x1f, 0x8b)) {
     return {
       ok: false,
