@@ -619,6 +619,8 @@ the period of its approval.
 
 ### Fixes
 
+- The Docker image starts with the demo data again; a file the demo needs was not
+  in it
 - A key pressed the moment a page appears is no longer lost
 - The quality page, the members page and the results of a quality audit fit
   on a phone
