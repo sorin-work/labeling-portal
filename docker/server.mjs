@@ -17,6 +17,9 @@ const port = Number(process.env.PORT || 3000);
 
 const app = express();
 app.disable('x-powered-by');
+// behind a proxy the address of a request is the one the browser used: its
+// scheme too, which the calls of the pages are compared with
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
 app.use(compression());
 app.use(
   path.posix.join(build.publicPath, 'assets'),
@@ -32,6 +35,18 @@ morgan.token('url', (req) =>
   (req.originalUrl || req.url).replace(/([?&]token=)[^&]*/g, '$1[hidden]'),
 );
 app.use(morgan('tiny'));
+// In the public demo strangers post. A body says how long it is, and one that
+// is longer than the largest import is not read (MAX_UPLOAD_BYTES).
+if (process.env.PUBLIC_DEMO === 'true') {
+  app.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    if (req.headers['transfer-encoding'] !== undefined) return void res.sendStatus(411);
+    if (Number(req.headers['content-length'] ?? 0) > 5 * 1024 * 1024 + 64 * 1024) {
+      return void res.sendStatus(413);
+    }
+    next();
+  });
+}
 app.all(
   '*',
   createRequestHandler({
