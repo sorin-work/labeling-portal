@@ -1,4 +1,4 @@
-import type { Project } from '@prisma/client';
+import type { Project, ReviewStatus } from '@prisma/client';
 
 import {
   budgetState,
@@ -25,14 +25,19 @@ import type { JobHandler } from '~/lib/jobs.server';
 
 import { logActivity } from './activity.server';
 import { managersOf, notify } from './notifications.server';
-import { projectExtras } from './pay-report.server';
-import { projectCost } from './payouts.server';
+import { projectsExtras, type ProjectExtras } from './pay-report.server';
+import { projectCosts, type ProjectCost } from './payouts.server';
 import { ACCEPTED_SQL, UNDECIDED, WAITING } from './review-state.server';
 
 /**
- * The numbers behind `/projects/:id/progress` and the daily notice. "Ordinary"
- * tasks are the ones that are neither gold nor test questions: they are what
- * has to get done. Every day is a UTC day.
+ * The numbers behind `/projects/:id/progress`, `/projects/numbers` and the
+ * daily notice. "Ordinary" tasks are the ones that are neither gold nor test
+ * questions: they are what has to get done. Every day is a UTC day.
+ *
+ * The page of one project and the table of all of them show the same numbers,
+ * so there is one function for both: it takes a list of projects and asks the
+ * database once for all of them (`projectForecasts`, `projectsMoney`). The
+ * ones for a single project hand it a list of one.
  */
 
 type ForecastProject = Pick<
@@ -51,64 +56,103 @@ type ForecastProject = Pick<
   | 'budgetCents'
 >;
 
+const idsOf = (projects: ReadonlyArray<{ id: string }>) => projects.map((p) => p.id);
+
+/** What belongs to a project of the list; every one of them has its part. */
+function partOf<T>(parts: ReadonlyMap<string, T>, project: { id: string }): T {
+  const part = parts.get(project.id);
+  if (part === undefined) throw new Error('A project that was not asked for');
+  return part;
+}
+
+/** The rows of each project, for those that have any. */
+function byProject<T extends { projectId: string }>(rows: readonly T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = map.get(row.projectId);
+    if (list) list.push(row);
+    else map.set(row.projectId, [row]);
+  }
+  return map;
+}
+
 /**
  * The last `HISTORY_DAYS` full days and today so far, oldest first. A
  * submission counts on the day of its last hand-in, and once more on the day
  * it was accepted (`payableAt`).
  */
-async function workDays(project: ForecastProject, now: Date): Promise<WorkDay[]> {
+async function workDays(
+  projects: readonly ForecastProject[],
+  now: Date,
+): Promise<Map<string, WorkDay[]>> {
+  const ids = idsOf(projects);
   const today = toDay(now);
   const from = new Date(`${addDays(today, -HISTORY_DAYS)}T00:00:00Z`);
   const to = new Date(`${addDays(today, 1)}T00:00:00Z`);
-  type Row = { day: string; handedIn: number; accepted: number; seconds: number; gold: number };
+  type Row = {
+    projectId: string;
+    day: string;
+    handedIn: number;
+    accepted: number;
+    seconds: number;
+    gold: number;
+  };
   const [rows, changes] = await Promise.all([
     prisma.$queryRaw<Row[]>`
-      SELECT day, sum("handedIn")::int AS "handedIn", sum(accepted)::int AS accepted,
+      SELECT "projectId", day, sum("handedIn")::int AS "handedIn", sum(accepted)::int AS accepted,
              sum(seconds)::float8 AS seconds, sum(gold)::int AS gold
       FROM (
-        SELECT to_char(a."submittedAt", 'YYYY-MM-DD') AS day,
+        SELECT a."projectId", to_char(a."submittedAt", 'YYYY-MM-DD') AS day,
                count(*) FILTER (WHERE NOT t."isGold") AS "handedIn", 0 AS accepted,
                COALESCE(sum(a."activeSeconds") FILTER (WHERE NOT t."isGold"), 0) AS seconds,
                count(*) FILTER (WHERE t."isGold") AS gold
         FROM "Assignment" a JOIN "Task" t ON t.id = a."taskId"
-        WHERE a."projectId" = ${project.id} AND a.status = 'SUBMITTED'
+        WHERE a."projectId" = ANY(${ids}) AND a.status = 'SUBMITTED'
           AND a."submittedAt" >= ${utc(from)} AND a."submittedAt" < ${utc(to)}
-        GROUP BY 1
+        GROUP BY 1, 2
         UNION ALL
-        SELECT to_char(a."payableAt", 'YYYY-MM-DD'), 0, count(*), 0, 0
+        SELECT a."projectId", to_char(a."payableAt", 'YYYY-MM-DD'), 0, count(*), 0, 0
         FROM "Assignment" a JOIN "Task" t ON t.id = a."taskId"
-        WHERE a."projectId" = ${project.id} AND a.status = 'SUBMITTED' AND NOT t."isGold"
+        WHERE a."projectId" = ANY(${ids}) AND a.status = 'SUBMITTED' AND NOT t."isGold"
           AND a."payableAt" >= ${utc(from)} AND a."payableAt" < ${utc(to)}
-        GROUP BY 1
+        GROUP BY 1, 2
       ) both_stages
-      GROUP BY day`,
+      GROUP BY "projectId", day`,
     prisma.activity.findMany({
-      where: { projectId: project.id, action: 'project.status', createdAt: { gte: from } },
+      where: { projectId: { in: ids }, action: 'project.status', createdAt: { gte: from } },
       orderBy: { createdAt: 'asc' },
-      select: { createdAt: true, detail: true },
+      select: { projectId: true, createdAt: true, detail: true },
     }),
   ]);
-  const byDay = new Map(rows.map((row) => [row.day, row]));
+  const worked = byProject(rows);
   const days = Array.from({ length: HISTORY_DAYS + 1 }, (_, i) => addDays(today, i - HISTORY_DAYS));
-  const paused = pausedDays(
-    days,
-    changes.map(({ createdAt, detail }) => {
-      const { from: before, to: after } = (detail ?? {}) as { from?: string; to?: string };
-      return { at: createdAt, from: String(before), to: String(after) };
+  return new Map(
+    projects.map((project) => {
+      const byDay = new Map(worked.get(project.id)?.map((row) => [row.day, row]));
+      const paused = pausedDays(
+        days,
+        changes
+          .filter((change) => change.projectId === project.id)
+          .map(({ createdAt, detail }) => {
+            const { from: before, to: after } = (detail ?? {}) as { from?: string; to?: string };
+            return { at: createdAt, from: String(before), to: String(after) };
+          }),
+        project.status,
+      );
+      const history = days.map((day) => {
+        const row = byDay.get(day);
+        return {
+          day,
+          handedIn: row?.handedIn ?? 0,
+          accepted: row?.accepted ?? 0,
+          seconds: row?.seconds ?? 0,
+          gold: row?.gold ?? 0,
+          paused: paused.has(day),
+        };
+      });
+      return [project.id, history];
     }),
-    project.status,
   );
-  return days.map((day) => {
-    const row = byDay.get(day);
-    return {
-      day,
-      handedIn: row?.handedIn ?? 0,
-      accepted: row?.accepted ?? 0,
-      seconds: row?.seconds ?? 0,
-      gold: row?.gold ?? 0,
-      paused: paused.has(day),
-    };
-  });
 }
 
 export type Backlog = {
@@ -129,26 +173,15 @@ export type Backlog = {
 
 /** What there is still to do, by the stage it is in. */
 async function workLeft(
-  project: ForecastProject,
+  projects: readonly ForecastProject[],
   now: Date,
-): Promise<{ backlog: Backlog; left: WorkLeft }> {
-  type TaskRow = {
-    tasks: number;
-    complete: number;
-    adjudication: number;
-    /**
-     * tasks that have had their first full set of answers, and the extras they
-     * got; work from another tool was never compared here and says nothing
-     */
-    judged: number;
-    extras: number;
-    /** open tasks that have not */
-    fresh: number;
-  };
-  type OpenRow = { toHandIn: number; toAccept: number; inProgress: number };
-  const [[tasks], [open], statuses] = await Promise.all([
+): Promise<Map<string, { backlog: Backlog; left: WorkLeft }>> {
+  const ids = idsOf(projects);
+  type TaskRow = TaskCounts & { projectId: string };
+  type OpenRow = { projectId: string; toHandIn: number; toAccept: number; inProgress: number };
+  const [taskRows, openRows, statuses] = await Promise.all([
     prisma.$queryRaw<TaskRow[]>`
-      SELECT count(*)::int AS tasks,
+      SELECT "projectId", count(*)::int AS tasks,
              count(*) FILTER (WHERE status = 'COMPLETE')::int AS complete,
              count(*) FILTER (WHERE status = 'ADJUDICATION')::int AS adjudication,
              count(*) FILTER (WHERE (status <> 'OPEN' OR "extraSlots" > 0)
@@ -156,36 +189,79 @@ async function workLeft(
              COALESCE(sum("extraSlots"), 0)::int AS extras,
              count(*) FILTER (WHERE status = 'OPEN' AND "extraSlots" = 0)::int AS fresh
       FROM "Task"
-      WHERE "projectId" = ${project.id} AND NOT "isGold" AND NOT "isQualification"`,
+      WHERE "projectId" = ANY(${ids}) AND NOT "isGold" AND NOT "isQualification"
+      GROUP BY "projectId"`,
     // per open task, so that a task with more answers than it needs (the
     // overlap was lowered) does not make up for one with too few
     prisma.$queryRaw<OpenRow[]>`
-      SELECT COALESCE(sum(GREATEST(0, need - submitted)), 0)::int AS "toHandIn",
+      SELECT "projectId",
+             COALESCE(sum(GREATEST(0, need - submitted)), 0)::int AS "toHandIn",
              COALESCE(sum(GREATEST(0, need - accepted)), 0)::int AS "toAccept",
              COALESCE(sum(LEAST(GREATEST(0, need - submitted), active)), 0)::int AS "inProgress"
       FROM (
-        SELECT ${project.overlap}::int + t."extraSlots" AS need,
+        SELECT t."projectId", p.overlap + t."extraSlots" AS need,
                count(a.id) FILTER (WHERE a.status = 'SUBMITTED') AS submitted,
                count(a.id) FILTER (WHERE ${ACCEPTED_SQL}) AS accepted,
                count(a.id) FILTER (WHERE a.status = 'ACTIVE'
                                      AND a."expiresAt" > ${utc(now)}) AS active
-        FROM "Task" t
+        FROM unnest(${ids}::text[], ${projects.map((p) => p.overlap)}::int[]) AS p(id, overlap)
+        JOIN "Task" t ON t."projectId" = p.id
         LEFT JOIN "Assignment" a ON a."taskId" = t.id AND a.status IN ('ACTIVE', 'SUBMITTED')
-        WHERE t."projectId" = ${project.id} AND t.status = 'OPEN'
-          AND NOT t."isGold" AND NOT t."isQualification"
-        GROUP BY t.id
-      ) open_tasks`,
+        WHERE t.status = 'OPEN' AND NOT t."isGold" AND NOT t."isQualification"
+        GROUP BY t.id, p.overlap
+      ) open_tasks
+      GROUP BY "projectId"`,
     prisma.assignment.groupBy({
-      by: ['reviewStatus'],
-      where: {
-        projectId: project.id,
-        ...UNDECIDED,
-      },
+      by: ['projectId', 'reviewStatus'],
+      where: { projectId: { in: ids }, ...UNDECIDED },
       _count: { _all: true },
     }),
   ]);
-  const count = (status: string) =>
-    statuses.find((s) => s.reviewStatus === status)?._count._all ?? 0;
+  const tasksOf = new Map(taskRows.map((row) => [row.projectId, row]));
+  const openOf = new Map(openRows.map((row) => [row.projectId, row]));
+  return new Map(
+    projects.map((project) => [
+      project.id,
+      leftOf(
+        project,
+        tasksOf.get(project.id) ?? NO_TASKS,
+        openOf.get(project.id) ?? { toHandIn: 0, toAccept: 0, inProgress: 0 },
+        (status) =>
+          statuses.find((s) => s.projectId === project.id && s.reviewStatus === status)?._count
+            ._all ?? 0,
+      ),
+    ]),
+  );
+}
+
+type TaskCounts = {
+  tasks: number;
+  complete: number;
+  adjudication: number;
+  /**
+   * tasks that have had their first full set of answers, and the extras they
+   * got; work from another tool was never compared here and says nothing
+   */
+  judged: number;
+  extras: number;
+  /** open tasks that have not */
+  fresh: number;
+};
+const NO_TASKS: TaskCounts = {
+  tasks: 0,
+  complete: 0,
+  adjudication: 0,
+  judged: 0,
+  extras: 0,
+  fresh: 0,
+};
+
+function leftOf(
+  project: ForecastProject,
+  tasks: TaskCounts,
+  open: { toHandIn: number; toAccept: number; inProgress: number },
+  count: (status: ReviewStatus) => number,
+): { backlog: Backlog; left: WorkLeft } {
   // only a project that compares answers adds annotators (see decideCompletion)
   const addsExtras = project.agreementThreshold !== null && project.overlap >= 2;
   const expectedExtras =
@@ -210,14 +286,17 @@ async function workLeft(
   };
 }
 
-/** The day of the project's first submission. */
-async function firstWorkDay(projectId: string): Promise<string | null> {
-  const first = await prisma.assignment.findFirst({
-    where: { projectId, submittedAt: { not: null } },
-    orderBy: { submittedAt: 'asc' },
-    select: { submittedAt: true },
-  });
-  return first?.submittedAt ? toDay(first.submittedAt) : null;
+/** The day of the first submission of each project that has one, from the index. */
+async function firstWorkDays(projectIds: string[]): Promise<Map<string, string>> {
+  const rows = await prisma.$queryRaw<Array<{ projectId: string; day: string }>>`
+    SELECT p.id AS "projectId", to_char(first."submittedAt", 'YYYY-MM-DD') AS day
+    FROM unnest(${projectIds}::text[]) AS p(id)
+    CROSS JOIN LATERAL (
+      SELECT a."submittedAt" FROM "Assignment" a
+      WHERE a."projectId" = p.id AND a."submittedAt" IS NOT NULL
+      ORDER BY a."submittedAt" LIMIT 1
+    ) first`;
+  return new Map(rows.map((row) => [row.projectId, row.day]));
 }
 
 export type ProjectForecast = {
@@ -232,29 +311,36 @@ export type ProjectForecast = {
   due: LimitState | null;
 };
 
-/** The history, what is left and the range. No money in it. */
+/** The history, what is left and the range of each project. No money in it. */
+export async function projectForecasts(
+  projects: readonly ForecastProject[],
+  now = new Date(),
+): Promise<Map<string, ProjectForecast>> {
+  if (projects.length === 0) return new Map();
+  const today = toDay(now);
+  const [histories, lefts, firstDays] = await Promise.all([
+    workDays(projects, now),
+    workLeft(projects, now),
+    firstWorkDays(idsOf(projects)),
+  ]);
+  return new Map(
+    projects.map((project) => {
+      const days = partOf(histories, project);
+      const { backlog, left } = partOf(lefts, project);
+      const firstDay = firstDays.get(project.id) ?? null;
+      const result = forecast({ status: project.status, today, days, firstDay, left });
+      const dueDate = project.dueDate ? toDay(project.dueDate) : null;
+      const due = dueDate === null ? null : dueState(result, dueDate, today);
+      return [project.id, { today, days, firstDay, backlog, left, forecast: result, dueDate, due }];
+    }),
+  );
+}
+
 export async function projectForecast(
   project: ForecastProject,
   now = new Date(),
 ): Promise<ProjectForecast> {
-  const today = toDay(now);
-  const [days, { backlog, left }, firstDay] = await Promise.all([
-    workDays(project, now),
-    workLeft(project, now),
-    firstWorkDay(project.id),
-  ]);
-  const result = forecast({ status: project.status, today, days, firstDay, left });
-  const dueDate = project.dueDate ? toDay(project.dueDate) : null;
-  return {
-    today,
-    days,
-    firstDay,
-    backlog,
-    left,
-    forecast: result,
-    dueDate,
-    due: dueDate === null ? null : dueState(result, dueDate, today),
-  };
+  return partOf(await projectForecasts([project], now), project);
 }
 
 export type ProjectMoney = {
@@ -275,16 +361,50 @@ export type ProjectMoney = {
   budget: LimitState | null;
 };
 
-/** What the project cost, and an estimate of what finishing it costs. For who may see payouts. */
+/**
+ * What each project cost, and an estimate of what finishing it costs. For who
+ * may see payouts. `bases` are their forecasts, all of the same moment.
+ */
+export async function projectsMoney(
+  projects: readonly ForecastProject[],
+  bases: ReadonlyMap<string, ProjectForecast>,
+): Promise<Map<string, ProjectMoney>> {
+  if (projects.length === 0) return new Map();
+  const ids = idsOf(projects);
+  const since = partOf(bases, projects[0]).days[0]?.day;
+  const [costs, extras, decisions] = await Promise.all([
+    projectCosts(ids),
+    projectsExtras(ids),
+    decisionsSince(idsOf(projects.filter((p) => p.reviewRateCents !== null)), since),
+  ]);
+  return new Map(
+    projects.map((project) => [
+      project.id,
+      moneyOf(
+        project,
+        partOf(bases, project),
+        partOf(costs, project),
+        partOf(extras, project),
+        decisions.get(project.id) ?? 0,
+      ),
+    ]),
+  );
+}
+
 export async function projectMoney(
   project: ForecastProject,
   base: ProjectForecast,
 ): Promise<ProjectMoney> {
-  const [cost, extras, decisions] = await Promise.all([
-    projectCost(project.id),
-    projectExtras(project.id),
-    project.reviewRateCents === null ? 0 : decisionsSince(project.id, base.days[0]?.day),
-  ]);
+  return partOf(await projectsMoney([project], new Map([[project.id, base]])), project);
+}
+
+function moneyOf(
+  project: ForecastProject,
+  base: ProjectForecast,
+  cost: ProjectCost,
+  extras: ProjectExtras,
+  decisions: number,
+): ProjectMoney {
   const soFarCents = cost.soFarCents + extras.reviewCents + extras.lineCents;
   const labeling = costToFinish({
     today: base.today,
@@ -325,16 +445,19 @@ export async function projectMoney(
   };
 }
 
-/** Review decisions made since a day, by anyone; spot checks are none. */
-function decisionsSince(projectId: string, day: string | undefined): Promise<number> {
-  if (!day) return Promise.resolve(0);
-  return prisma.review.count({
-    where: {
-      assignment: { projectId },
-      spotCheck: false,
-      createdAt: { gte: new Date(`${day}T00:00:00Z`) },
-    },
-  });
+/** Review decisions of each project made since a day, by anyone; spot checks are none. */
+async function decisionsSince(
+  projectIds: string[],
+  day: string | undefined,
+): Promise<Map<string, number>> {
+  if (!day || projectIds.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<Array<{ projectId: string; decisions: number }>>`
+    SELECT a."projectId", count(*)::int AS decisions
+    FROM "Review" r JOIN "Assignment" a ON a.id = r."assignmentId"
+    WHERE a."projectId" = ANY(${projectIds}) AND NOT r."spotCheck"
+      AND r."createdAt" >= ${utc(new Date(`${day}T00:00:00Z`))}
+    GROUP BY a."projectId"`;
+  return new Map(rows.map((row) => [row.projectId, row.decisions]));
 }
 
 export type ReviewWait = {

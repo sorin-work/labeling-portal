@@ -3,7 +3,6 @@ import { Prisma, type Project } from '@prisma/client';
 import {
   agreementWords,
   categoricalValue,
-  fleissKappa,
   isCategorical,
   likenessFor,
   pairwiseKappas,
@@ -14,6 +13,7 @@ import { isGoldFlagged } from '~/domain/gold';
 import { countedDecisions, finalAnswer, standingReviews } from '~/domain/outcome';
 import { prisma, utc } from '~/lib/db.server';
 
+import { projectAgreements, projectGold } from './agreement.server';
 import { projectSchema } from './projects.server';
 import { ACCEPTED_SQL } from './review-state.server';
 
@@ -146,7 +146,6 @@ export async function projectQuality(project: Project) {
   const byUser = new Map<string, Acc>();
   const skipReasons = new Map<string, number>();
   const ratings = new Map<string, Map<string, string>>();
-  const perTask = new Map<string, string[]>();
 
   for (const a of assignments) {
     const stats =
@@ -226,7 +225,6 @@ export async function projectQuality(project: Project) {
       const mine = ratings.get(a.userId) ?? new Map<string, string>();
       mine.set(a.taskId, value);
       ratings.set(a.userId, mine);
-      perTask.set(a.taskId, [...(perTask.get(a.taskId) ?? []), value]);
     }
   }
 
@@ -261,16 +259,11 @@ export async function projectQuality(project: Project) {
         kappa: p.kappa === null ? null : round(p.kappa, 3),
       }))
     : [];
-  const perItem = [...perTask.values()];
-  const fleiss = categorical ? fleissKappa(perItem, likeness) : null;
-  const exactFleiss = likeness ? fleissKappa(perItem) : null;
 
-  const [completed, adjudicated, imported, waiting] = await Promise.all([
-    prisma.task.aggregate({
-      where: { projectId: project.id, status: 'COMPLETE' },
-      _avg: { agreement: true },
-      _count: { _all: true },
-    }),
+  // the numbers of the project as a whole are the ones the page over all projects has
+  const [agreements, golds, adjudicated, imported, waiting] = await Promise.all([
+    projectAgreements([project]),
+    projectGold([project.id]),
     prisma.task.count({
       where: { projectId: project.id, status: 'COMPLETE', adjudicatedAt: { not: null } },
     }),
@@ -286,26 +279,23 @@ export async function projectQuality(project: Project) {
     prisma.task.count({ where: { projectId: project.id, status: 'ADJUDICATION' } }),
   ]);
 
+  const agreement = agreements.get(project.id)!;
+
   return {
     annotators,
+    gold: golds.get(project.id)!,
     skipReasons: [...skipReasons.entries()]
       .map(([reason, count]) => ({ reason, count }))
       .sort((a, b) => b.count - a.count),
     agreement: {
-      categorical,
+      ...agreement,
       // a form: which question the kappa is about, or null when it names none
       words: agreementWords(schema),
-      fleiss: fleiss === null ? null : round(fleiss, 3),
-      // labels in a tree: the kappa for which only the same answer counts
-      ...(likeness ? { exactFleiss: exactFleiss === null ? null : round(exactFleiss, 3) } : {}),
       pairs,
-      meanTaskAgreement:
-        completed._avg.agreement === null ? null : round(completed._avg.agreement, 3),
-      completedTasks: completed._count._all,
       // how the completed tasks got their result: from the answers, settled by a reviewer,
       // or in another tool
       adjudicatedTasks: adjudicated,
-      majorityTasks: completed._count._all - adjudicated - imported,
+      majorityTasks: agreement.completedTasks - adjudicated - imported,
       importedTasks: imported,
       waitingAdjudication: waiting,
     },
