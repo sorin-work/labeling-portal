@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 
 import { isActivityAction, type ActivityAction } from '~/domain/activity';
+import type { TokenRef } from '~/lib/auth.server';
 import { readRange } from '~/lib/dates';
 import { prisma } from '~/lib/db.server';
 
@@ -15,6 +16,8 @@ export type ActivityInput = {
   orgId?: string;
   projectId?: string | null;
   detail?: Prisma.InputJsonValue;
+  /** the token it was done with through the API; the entry names it as `apiToken` */
+  token?: TokenRef;
   createdAt?: Date;
 };
 
@@ -47,7 +50,12 @@ export async function logActivity(db: Db, input: ActivityInput) {
       actorId: input.actorId,
       actorName: actor.name,
       action: input.action,
-      detail: input.detail,
+      detail: input.token
+        ? {
+            ...(input.detail as Prisma.InputJsonObject | undefined),
+            apiToken: { id: input.token.id, name: input.token.name },
+          }
+        : input.detail,
       ...(input.createdAt ? { createdAt: input.createdAt } : {}),
     },
   });

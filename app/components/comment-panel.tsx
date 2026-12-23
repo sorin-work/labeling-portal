@@ -506,6 +506,7 @@ function Thread({
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={isOpen ? 'indigo' : 'slate'}>{isOpen ? 'Open' : 'Resolved'}</Badge>
           {audience && <span className="text-xs text-slate-600">{audience}</span>}
+          {thread.toClients && <Badge tone="amber">The client reads this</Badge>}
         </div>
         {(thread.anchor.on !== 'task' || single) && (
           <p className="break-words border-l-2 border-slate-300 pl-2 text-slate-700">
@@ -535,7 +536,7 @@ function Thread({
       )}
       {replying && (
         <CommentComposer
-          label="Your reply"
+          label={thread.toClients ? 'Your reply, which the client reads too' : 'Your reply'}
           people={named}
           postLabel={isOpen ? 'Reply' : 'Reply and reopen'}
           onCancel={() => setReplying(false)}
@@ -581,8 +582,54 @@ function Thread({
             Reopen
           </Button>
         )}
+        <ClientAccessButton thread={thread} act={act} />
       </div>
     </li>
+  );
+}
+
+/** For managers: lets the clients of the project into a thread, after saying what they will read. */
+function ClientAccessButton({
+  thread,
+  act,
+}: {
+  thread: ThreadView;
+  act: (fields: Record<string, string>, done: string) => Promise<void>;
+}) {
+  if (thread.toClients ? !thread.canCloseToClients : !thread.canOpenToClients) return null;
+  if (thread.toClients) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() =>
+          void act({ intent: 'close-to-clients', threadId: thread.id }, 'Closed to the client.')
+        }
+      >
+        Close to the client
+      </Button>
+    );
+  }
+  const written = thread.comments.length;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      onClick={() => {
+        const all =
+          written === 1 ? 'the comment in it' : `all ${written} comments in it, from the first on`;
+        if (
+          !confirm(
+            `Let the clients of this project read this thread and reply? They read ${all}. The names of colleagues become “Annotator 1” and “Reviewer 1”; everything else is shown as it was written, so read it through first.`,
+          )
+        ) {
+          return;
+        }
+        void act({ intent: 'open-to-clients', threadId: thread.id }, 'Opened to the client.');
+      }}
+    >
+      Open to the client…
+    </Button>
   );
 }
 
@@ -609,6 +656,7 @@ function CommentItem({
       <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-slate-600">
         <span className="text-sm font-medium text-slate-900">{who}</span>
         {comment.byAnnotator && !comment.mine && <span>annotator</span>}
+        {comment.byClient && <span>client</span>}
         <time dateTime={comment.createdAt} title={formatDateTime(comment.createdAt)}>
           {formatRelative(comment.createdAt, new Date(now))}
         </time>

@@ -118,6 +118,27 @@ enum PayMode {
   HOURLY
 }
 
+/// What a line of a closed run pays for.
+enum PayRunLineKind {
+  WORK
+  REVIEW
+}
+
+/// LINE: an amount an admin added or took off. CARRY: what was below zero when a
+/// run was closed, made by the close
+enum PayLineKind {
+  LINE
+  CARRY
+}
+
+/// WAITING: over the organisation's amount, needs a second admin. Only COUNTS is money
+enum PayLineState {
+  WAITING
+  COUNTS
+  DECLINED
+  WITHDRAWN
+}
+
 /// What a failed rule of a language model check does with the work.
 enum LlmFailAction {
   /// reviewers see the verdicts, nothing else happens
@@ -156,6 +177,25 @@ enum ProposalState {
   DECLINED
 }
 
+enum WorkSignKind {
+  /// one answer far more often than other people gave it to comparable tasks
+  LABELS
+  /// one answer many times in a row
+  RUN
+  /// handed in faster than the text can be read
+  PACE
+  /// two people who gave the same wrong answers
+  PAIR
+}
+
+enum WorkSignState {
+  OPEN
+  /// a manager had all further work of the person reviewed (AnnotatorHold)
+  REVIEWS
+  /// a manager put it aside and said why
+  ASIDE
+}
+
 /// How the labeling page is laid out (see domain/work-layout.ts).
 enum WorkLayout {
   STANDARD
@@ -181,6 +221,8 @@ enum Role {
   PROJECT_MANAGER
   REVIEWER
   ANNOTATOR
+  /// someone the labels are made for: sees the projects they are added to, on pages of their own
+  CLIENT
 }
 
 model Organization {
@@ -189,6 +231,10 @@ model Organization {
   slug            String             @unique
   /// admins and project managers must have two-step sign-in on
   twoStepRequired Boolean            @default(false)
+  /// the hour of the day, UTC, at which the daily mail of notices goes out
+  mailHour        Int                @default(6)
+  /// a pay line of more than this many cents, either way, needs a second admin; empty: none does
+  payLineLimitCents Int?             @default(10000)
   createdAt       DateTime           @default(now())
   memberships     Membership[]
   projects        Project[]
@@ -197,8 +243,10 @@ model Organization {
   apiTokens       ApiToken[]
   notifications   Notification[]
   payRuns         PayRun[]
+  payLines        PayLine[]
   templates       ProjectTemplate[]
   teams           Team[]
+  mailNotices     MailNotice[]
 }
 
 model User {
@@ -250,7 +298,24 @@ model User {
   proposalsAbout        AutomationProposal[]   @relation("ProposalAbout")
   proposalsDecided      AutomationProposal[]   @relation("ProposalDecidedBy")
   holds                 AnnotatorHold[]
+  signsAbout            WorkSign[]             @relation("SignAbout")
+  signsWith             WorkSign[]             @relation("SignWith")
+  signsDecided          WorkSign[]             @relation("SignDecidedBy")
   webhooksMade          Webhook[]
+  /// invited by mail and has not set a password yet
+  invitePending         Boolean                @default(false)
+  /// notification kind to `now`, `daily` or `off`; a kind that is not here has
+  /// the default of NOTICE_MAIL in app/domain/mail.ts
+  mailChoices           Json                   @default("{}")
+  mailTokens            MailToken[]
+  mailNotices           MailNotice[]
+  clientOf              ProjectClient[]
+  clientAliases         ClientAlias[]
+  clientVerdicts        ClientVerdict[]
+  clientMarks           ClientReturn[]         @relation("ClientReturnMarkedBy")
+  clientReturnsSettled  ClientReturn[]         @relation("ClientReturnResolvedBy")
+  reviewPay             ReviewPay[]
+  fileUploads           FileUpload[]
 }
 
 /// How one person wants the labeling page to look, per labeling kind. No row:
@@ -339,6 +404,8 @@ model Project {
   payMode                  PayMode                @default(PER_TASK)
   /// cents per accepted task, or per hour of active time
   rateCents                Int                    @default(0)
+  /// cents a reviewer gets for each decision; empty: reviews are not paid
+  reviewRateCents          Int?
   /// the last day (UTC, included) the work should be done by; empty is no due date
   dueDate                  DateTime?              @db.Date
   /// what the project may cost in all, in cents; empty is no budget
@@ -356,6 +423,11 @@ model Project {
   errorCategories          Json?
   /// work that is sent back or fixed needs at least one of them
   errorCategoryRequired    Boolean                @default(false)
+  /// the columns of a row that say which model wrote each side of a comparison
+  /// (domain/model-columns.ts); nobody who judges the work is shown them
+  modelColumns             Json?
+  /// the clients of the project may download its finished labels
+  clientsMayExport         Boolean                @default(false)
   createdAt                DateTime               @default(now())
   updatedAt                DateTime               @updatedAt
   org                      Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
@@ -381,7 +453,17 @@ model Project {
   automations              Automation[]
   automationProposals      AutomationProposal[]
   annotatorHolds           AnnotatorHold[]
+  workSigns                WorkSign[]
   webhooks                 Webhook[]
+  clients                  ProjectClient[]
+  clientAliases            ClientAlias[]
+  clientVerdicts           ClientVerdict[]
+  clientReturns            ClientReturn[]
+  reviewPay                ReviewPay[]
+  datasetVersions          DatasetVersion[]
+  datasetAnswers           DatasetAnswer[]
+  storedFiles              StoredFile[]
+  fileUploads              FileUpload[]
 
   @@index([orgId])
 }
@@ -401,6 +483,8 @@ model ProjectTemplate {
   /// their own: a template file is written from `setup` and never holds them
   payMode     PayMode?
   rateCents   Int?
+  /// empty: reviews were not paid
+  reviewRateCents Int?
   createdById String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -490,12 +574,20 @@ model Batch {
   /// who gets its tasks: everyone on the project, or only the teams, tags and people below
   audience       BatchAudience @default(EVERYONE)
   audienceTags   String[]     @default([])
+  /// what the client said last, while it stands; emptied when all they sent back was looked at
+  clientDecision ClientDecision?
+  /// goes up with every decision of the client; a decision names the round its page showed
+  clientRound    Int          @default(0)
+  /// rows of the file that were there already, and how many were left out (domain/duplicates.ts)
+  duplicates     Json?
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
   teams          BatchTeam[]
   people         BatchPerson[]
   suggestionRuns LlmSuggestionRun[]
+  clientVerdicts ClientVerdict[]
+  clientReturns  ClientReturn[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId])
@@ -559,15 +651,44 @@ model ApiToken {
   tokenHash  String       @unique
   /// the first characters, to tell tokens apart in the list
   prefix     String
+  /// from before there were scopes, and kept for the version before this one: a
+  /// token that may not import. What a token may do is read from `scopes`
   readOnly   Boolean      @default(true)
+  /// what it may do (domain/api-scopes.ts), as far as the role of its person goes
+  scopes     ApiScope[]   @default([READ])
   createdAt  DateTime     @default(now())
   lastUsedAt DateTime?
   expiresAt  DateTime?
   revokedAt  DateTime?
   user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  answers    ApiAnswer[]
 
   @@index([userId, orgId])
+}
+
+enum ApiScope {
+  READ
+  IMPORT
+  MANAGE
+}
+
+/// The answer to a write of the API that came with an Idempotency-Key. It is
+/// stored in the transaction of the change, so the same request sent again
+/// gets it and changes nothing (models/api-answers.server.ts).
+model ApiAnswer {
+  id          String   @id @default(cuid())
+  tokenId     String
+  key         String
+  /// the SHA-256 of the request; the same key with another request is refused
+  requestHash String
+  body        Json
+  headers     Json
+  createdAt   DateTime @default(now())
+  token       ApiToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@unique([tokenId, key])
+  @@index([createdAt])
 }
 
 model Task {
@@ -577,6 +698,9 @@ model Task {
   externalId      String?
   position        Int
   data            Json
+  /// what the task shows, evened out and hashed, to find duplicates at import
+  /// (domain/content-hash.ts); empty for gold, test questions and tasks not gone through yet
+  contentHash     String?
   status          TaskStatus     @default(OPEN)
   /// merged answer of the accepted submissions, set when the task completes
   consensus       Json?
@@ -621,9 +745,13 @@ model Task {
   assignments     Assignment[]
   commentThreads  CommentThread[]
   suggestionResults LlmSuggestionResult[]
+  clientReturns   ClientReturn[]
+  clientChanges   ClientChange[]
+  datasetResults  DatasetResult[]
 
   @@index([projectId, status, position])
   @@index([projectId, position])
+  @@index([projectId, contentHash])
   @@index([batchId, position])
   @@index([batchId, status, position])
   @@index([batchId, status, isGold, position])
@@ -790,6 +918,7 @@ model Review {
   stage           String?
   stageName       String?
   dispute         Dispute?
+  pay             ReviewPay?
   assignment      Assignment     @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   reviewer        User           @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
 
@@ -836,6 +965,8 @@ model CommentThread {
   status        ThreadStatus @default(OPEN)
   resolvedById  String?
   resolvedAt    DateTime?
+  /// set while a manager lets the clients of the project read it and reply; empty: closed to them
+  clientSeesAt  DateTime?
   createdAt     DateTime     @default(now())
   lastCommentAt DateTime     @default(now())
   project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -861,6 +992,8 @@ model Comment {
   mentions    Json          @default("[]")
   /// made by the page for each comment it posts; a repeated post finds the first one
   clientKey   String
+  /// written by a client, whom annotators do not get to know by name
+  byClient    Boolean       @default(false)
   createdAt   DateTime      @default(now())
   editedAt    DateTime?
   /// a manager removed it; the row stays, its text does not
@@ -951,8 +1084,59 @@ model Notification {
   user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   project   Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  mail      MailNotice?
 
   @@index([userId, readAt])
+}
+
+enum MailPurpose {
+  /// the first password of someone an admin invited
+  INVITE
+  /// a new password for someone who forgot theirs
+  RESET
+}
+
+/// The link in a mail that sets a password. It works once, until `expiresAt`,
+/// and only while the person's session version is the one it was made under: a
+/// new password and "sign out everywhere" end it.
+model MailToken {
+  id             String      @id @default(cuid())
+  userId         String
+  purpose        MailPurpose
+  /// SHA-256 of the token; the token itself is only in the mail
+  tokenHash      String      @unique
+  sessionVersion Int
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime    @default(now())
+  user           User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// When a notification goes out by mail.
+enum MailWhen {
+  NOW
+  DAILY
+}
+
+/// A notification that waits for its mail. The row goes when the mail is sent.
+model MailNotice {
+  id             String       @id @default(cuid())
+  notificationId String       @unique
+  userId         String
+  orgId          String
+  when           MailWhen
+  /// the job that took it into its mail, so that no other one sends it too
+  jobId          String?
+  createdAt      DateTime     @default(now())
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, when, userId])
+  @@index([userId])
+  @@index([jobId])
 }
 
 /// Where the message of a webhook stands.
@@ -1080,15 +1264,22 @@ model PayRun {
   org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   lines        PayRunLine[]
   assignments  Assignment[]
+  reviewPay    ReviewPay[]
+  payLines     PayLine[]    @relation("PaidLines")
+  carriedOut   PayLine[]    @relation("CarriedFrom")
 
   @@index([orgId, periodStart])
 }
 
 /// One block of a closed run: a person, a project, a pay mode and a rate, as
-/// the report showed it. Names are copied so the file never changes.
+/// the report showed it. Names are copied so the file never changes. Bonuses,
+/// corrections and what was carried over are not copied: a `PayLine` never
+/// changes either, and says which run it is in.
 model PayRunLine {
   id          String  @id @default(cuid())
   payRunId    String
+  /// for REVIEW, `tasks` is the number of decisions and `rateCents` is per decision
+  kind        PayRunLineKind @default(WORK)
   userId      String
   name        String
   email       String
@@ -1101,6 +1292,82 @@ model PayRunLine {
   amountCents Int
   payRun      PayRun  @relation(fields: [payRunId], references: [id], onDelete: Cascade)
 
+  @@index([payRunId])
+}
+
+/// What one review decision pays its reviewer, written with the decision in a
+/// project that pays for reviews. The rate is the project's at that moment. It
+/// stays when a dispute overturns the decision. A table of its own, so that no
+/// page that loads a review can show what the reviewer earned.
+model ReviewPay {
+  id        String   @id @default(cuid())
+  reviewId  String   @unique
+  projectId String
+  /// the reviewer
+  userId    String
+  rateCents Int
+  /// the moment of the decision, which puts it into a pay period
+  payableAt DateTime
+  /// the pay run that paid it; once set, nothing here changes
+  payRunId  String?
+  review    Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payRun    PayRun?  @relation(fields: [payRunId], references: [id], onDelete: NoAction)
+
+  @@index([projectId, payableAt])
+  @@index([userId, payableAt])
+  @@index([payRunId])
+}
+
+/// An amount added to or taken off somebody's pay, apart from their work: a
+/// bonus, a correction of a closed run, or what a run carried over. Made once
+/// and never changed (a trigger refuses it); another line puts it right. The
+/// ids of people and the project are kept without a foreign key, with the names
+/// of that day, so that money never goes away with an account.
+model PayLine {
+  id               String       @id @default(cuid())
+  orgId            String
+  kind             PayLineKind  @default(LINE)
+  /// whose pay it is
+  userId           String
+  userName         String
+  userEmail        String
+  /// below zero takes off
+  amountCents      Int
+  reason           String
+  projectId        String?
+  projectName      String?
+  /// the day it is meant for, which the maker chose
+  day              DateTime     @db.Date
+  /// from the form that made it: the same form posted again finds this line
+  requestKey       String
+  madeById         String
+  madeByName       String
+  createdAt        DateTime     @default(now())
+  /// it was over the organisation's amount when it was made
+  needsSecond      Boolean      @default(false)
+  state            PayLineState
+  /// the second admin who approved or declined it, or the maker who withdrew it
+  decidedById      String?
+  decidedByName    String?
+  decidedAt        DateTime?
+  /// the moment it counts from, which puts it into a pay period; empty unless it counts
+  payableAt        DateTime?
+  /// the pay run it is in
+  payRunId         String?
+  /// for CARRY, the run that came out below zero
+  carriedFromRunId String?
+  org              Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  payRun           PayRun?      @relation("PaidLines", fields: [payRunId], references: [id], onDelete: Cascade)
+  carriedFrom      PayRun?      @relation("CarriedFrom", fields: [carriedFromRunId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, requestKey])
+  @@unique([carriedFromRunId, userId])
+  @@index([orgId, createdAt])
+  @@index([orgId, payableAt])
+  @@index([userId, payableAt])
+  @@index([projectId])
   @@index([payRunId])
 }
 
@@ -1339,6 +1606,8 @@ model QualityAudit {
   /// once set, nothing in the audit changes any more
   closedAt      DateTime?
   closedByName  String?
+  /// set while the clients of the project may see the result (never one about a single person)
+  clientSeesAt  DateTime?
   project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
   auditors      QualityAuditor[]
   items         QualityAuditItem[]
@@ -1513,4 +1782,311 @@ model AnnotatorHold {
 
   @@id([projectId, userId])
   @@index([userId])
+}
+
+/// A client on a project. Not a `ProjectMember`: those are the people who
+/// work on it, and no list, count or notice for them ever has a client in it.
+model ProjectClient {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+/// Whether someone is called by their labeling or by their reviewing.
+enum ClientAliasKind {
+  ANNOTATOR
+  REVIEWER
+}
+
+/// What clients read in place of a name: "Annotator 3". Given once per project
+/// and never given to someone else, also when the account is deleted.
+model ClientAlias {
+  id        String          @id @default(cuid())
+  projectId String
+  userId    String?
+  kind      ClientAliasKind
+  number    Int
+  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, kind, number])
+  @@unique([projectId, kind, userId])
+  @@index([userId])
+}
+
+enum ClientDecision {
+  ACCEPTED
+  SENT_BACK
+}
+
+/// One decision of a client on a batch. Never changed.
+model ClientVerdict {
+  id          String         @id @default(cuid())
+  projectId   String
+  batchId     String
+  /// 1 for the first decision on the batch
+  round       Int
+  decision    ClientDecision
+  comment     String         @default("")
+  /// how many tasks it was about: all of an accepted batch, or those sent back
+  tasks       Int
+  decidedById String?
+  createdAt   DateTime       @default(now())
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  batch       Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  decidedBy   User?          @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+  returns     ClientReturn[]
+  changes     ClientChange[]
+
+  @@unique([batchId, round])
+  @@index([projectId])
+  @@index([decidedById])
+}
+
+/// What a reviewer did with a task the client sent back.
+enum ClientOutcome {
+  /// the result stands
+  KEPT
+  /// the task has another result now
+  CORRECTED
+}
+
+/// A finished task a client is not happy with. First a mark only clients see;
+/// with the decision that sends it back it goes to the reviewers. It is about
+/// the result of the task and never about a submission: nobody's work, review
+/// status or pay changes with it. A task has one at a time that is not settled
+/// (a partial unique index in the migration).
+model ClientReturn {
+  id           String         @id @default(cuid())
+  projectId    String
+  batchId      String
+  taskId       String
+  /// what is wrong with this one, in the client's words
+  note         String         @default("")
+  markedById   String?
+  createdAt    DateTime       @default(now())
+  /// the decision that sent it back; empty while it is only marked
+  verdictId    String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  outcome      ClientOutcome?
+  /// what the reviewer answers the client
+  reply        String         @default("")
+  /// the result before and after a correction
+  before       Json?
+  after        Json?
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  batch        Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  task         Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  markedBy     User?          @relation("ClientReturnMarkedBy", fields: [markedById], references: [id], onDelete: SetNull)
+  resolvedBy   User?          @relation("ClientReturnResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  verdict      ClientVerdict? @relation(fields: [verdictId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, resolvedAt])
+  @@index([batchId, resolvedAt])
+  @@index([taskId])
+  @@index([verdictId])
+  @@index([markedById])
+  @@index([resolvedById])
+}
+
+/// A result that changed after the client accepted its batch, with what it was
+/// then. Gone again when the result goes back to what was accepted.
+model ClientChange {
+  id        String        @id @default(cuid())
+  verdictId String
+  taskId    String
+  before    Json?
+  changedAt DateTime
+  verdict   ClientVerdict @relation(fields: [verdictId], references: [id], onDelete: Cascade)
+  task      Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([verdictId, taskId])
+  @@index([taskId])
+}
+
+/// How far a dataset version is. Nothing in one that is READY changes any more.
+enum DatasetState {
+  MAKING
+  READY
+  FAILED
+}
+
+/// A version of a project's dataset: the results of its finished tasks at one
+/// moment, under a number and a name. A trigger refuses every change of a
+/// ready one but its name, its note and its removal, which leaves this row.
+model DatasetVersion {
+  id            String        @id @default(cuid())
+  projectId     String
+  /// from 1, never given twice
+  number        Int
+  name          String
+  note          String        @default("")
+  /// the project's name at that moment, which COCO files carry
+  projectName   String
+  /// what it was made from: the address of the task table's filter, and the same in words
+  query         String        @default("")
+  filter        String        @default("")
+  /// the project's schema at that moment
+  schema        Json
+  /// { train, validation, test } in whole percent; the same in every version of the project
+  shares        Json
+  state         DatasetState  @default(MAKING)
+  /// how many tasks it takes, and how many are written
+  total         Int           @default(0)
+  done          Int           @default(0)
+  /// the moment it shows; empty until it is ready
+  takenAt       DateTime?
+  error         String?
+  /// from the form that made it: the same form posted again finds this version
+  requestKey    String
+  createdById   String
+  createdByName String
+  createdAt     DateTime      @default(now())
+  /// the contents are gone; the number stays taken
+  deletedAt     DateTime?
+  deletedByName String?
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items         DatasetItem[]
+
+  @@unique([projectId, number])
+  @@unique([projectId, requestKey])
+}
+
+/// A task in a version. It outlives its task, and is then the gap that the
+/// version names: the result goes with the task, the number stays.
+model DatasetItem {
+  versionId String
+  /// the number of the task
+  position  Int
+  taskId    String
+  /// 0 to 99, from a hash of the task (models/dataset-versions.server.ts): its place in the split
+  point     Int            @db.SmallInt
+  resultId  String?        @db.Uuid
+  version   DatasetVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  result    DatasetResult? @relation(fields: [resultId], references: [id], onDelete: SetNull)
+
+  @@id([versionId, position, taskId])
+  @@index([resultId, versionId])
+}
+
+/// The result of a task as one or more versions hold it. The id is a hash of
+/// the task and everything below, so versions between which nothing happened
+/// to a task point at one row. Never changed.
+model DatasetResult {
+  id               String        @id @db.Uuid
+  taskId           String
+  batch            String
+  /// the one answer label formats take: the consensus, or the only accepted answer
+  labelKey         String?       @db.Uuid
+  consensusKey     String?       @db.Uuid
+  consensusSource  String?
+  agreement        Float?
+  suggestionKey    String?       @db.Uuid
+  suggestionSource String?
+  /// the accepted annotations; each names its answer by key and its annotator by id
+  annotations      Json
+  task             Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  items            DatasetItem[]
+
+  @@index([taskId])
+}
+
+/// An answer that versions of the project point at, once however many tasks
+/// and versions have it. The key is a hash of it. Never changed.
+model DatasetAnswer {
+  projectId String
+  key       String  @db.Uuid
+  answer    Json
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, key])
+}
+
+/// Something odd in the work of a person in a project, found by the daily job
+/// (docs/architecture.md, "Signs of careless work"). It is no proof and does
+/// nothing by itself. Only what was found is kept, never the numbers of a
+/// person nothing was found about.
+model WorkSign {
+  id            String        @id @default(cuid())
+  projectId     String
+  kind          WorkSignKind
+  userId        String
+  /// the other person of a PAIR
+  otherId       String?
+  /// the numbers of the sentence (`SignFacts` in app/domain/sign-statistics.ts)
+  facts         Json
+  /// the tasks behind it, to look at
+  taskIds       String[]
+  /// how many tasks were looked at for it
+  tasks         Int
+  /// the claim of the newest work that was looked at. Once the sign is decided,
+  /// work up to here counts for no further sign of its sort
+  until         DateTime
+  state         WorkSignState @default(OPEN)
+  /// project, kind, people and answer while it is open, so there is one at a time
+  openKey       String?       @unique
+  foundAt       DateTime      @default(now())
+  decidedAt     DateTime?
+  decidedById   String?
+  decidedByName String?
+  /// why it was put aside
+  reason        String?
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user          User          @relation("SignAbout", fields: [userId], references: [id], onDelete: Cascade)
+  other         User?         @relation("SignWith", fields: [otherId], references: [id], onDelete: Cascade)
+  decidedBy     User?         @relation("SignDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, state])
+  @@index([userId])
+  @@index([otherId])
+  @@index([decidedById])
+}
+
+/// A picture kept for the tasks of a project, in the folder or bucket the
+/// installation is set up with (lib/file-storage.server.ts). A task names it in
+/// its row (`cat-01.jpg`); the object is called after the project and this id,
+/// never after the name. Rows are written before their object and removed after
+/// it, so no object is ever without one.
+model StoredFile {
+  id        String    @id @default(cuid())
+  projectId String
+  /// what rows call it. Empty: no task uses it, either because the import that
+  /// brings it has not finished or because its last task is gone
+  name      String?
+  /// read from its first bytes, never from its name or what the browser said
+  type      String
+  bytes     Int
+  sha256    String
+  /// set when its last task went; the object is to be deleted
+  droppedAt DateTime?
+  createdAt DateTime  @default(now())
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+  @@index([droppedAt])
+}
+
+/// A zip or a picture somebody is sending for an import. Nothing in it has been
+/// looked at, so it is never shown to anyone: the import reads it, keeps what its
+/// rows name as `StoredFile` and removes it. One nobody used goes after a day.
+model FileUpload {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  name      String
+  /// the size the browser announced, which the storage holds it to
+  bytes     Int
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([userId, createdAt])
 }

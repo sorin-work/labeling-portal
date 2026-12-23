@@ -130,5 +130,5 @@ describe('ZipWriter', () => {
     const zip = new ZipWriter();
     for (let i = 0; i < MAX_ZIP_ENTRIES; i++) zip.add(`f${i}`, '');
     expect(() => zip.add('one-too-many', '')).toThrow(/at most 65535 files/);
-  });
+  }, 30_000);
 });

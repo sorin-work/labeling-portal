@@ -19,9 +19,9 @@ Sizes are rough: **S** is an evening or two, **M** a few evenings up to a
 couple of weekends, **L** several weeks of spare time.
 
 Each item is meant to fit in one pull request and to be covered by the test
-suite. There are no browser tests: `tests/unit` covers the pure code in
-`app/domain`, and `tests/integration` calls loaders and actions against
-PostgreSQL. So logic worth testing (geometry, key maps, diffs, scoring) belongs
+suite: `tests/unit` covers the pure code in `app/domain`, `tests/integration`
+calls loaders and actions against PostgreSQL, and `tests/browser` takes the
+main path through a real browser. So logic worth testing (geometry, key maps, diffs, scoring) belongs
 in `app/domain`, not inside a component. Most items add columns, and each
 brings its own migration under `prisma/migrations`. File names below are
 relative to `app/` unless they start with `prisma/`, `tests/`, `docs/` or
@@ -96,26 +96,26 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 | 50  | Rating conversations                                  | Shipped | labeling      | L    | -          |
 | 51  | Polygons and outlines                                 | Maybe   | labeling      | L    | -          |
 | 52  | Progress, forecast and cost                           | Shipped | projects      | M    | -          |
-| 53  | Mail for notices, invitations and forgotten passwords | Next    | ui            | M    | -          |
-| 54  | Results by model                                      | Next    | quality       | M    | -          |
+| 53  | Mail for notices, invitations and forgotten passwords | Shipped | ui            | M    | -          |
+| 54  | Results by model                                      | Shipped | quality       | M    | -          |
 | 55  | Calibration rounds                                    | Later   | quality       | M    | -          |
 | 56  | Practice tasks with an explanation                    | Later   | quality       | M    | -          |
 | 57  | As many answers as a task needs                       | Later   | queue         | L    | -          |
 | 58  | The most useful tasks first                           | Later   | queue         | M    | -          |
-| 59  | Finding duplicates on import                          | Next    | import/export | M    | -          |
-| 60  | Versions of a dataset                                 | Next    | import/export | L    | -          |
-| 61  | Files of its own                                      | Next    | ops           | L    | -          |
+| 59  | Finding duplicates on import                          | Shipped | import/export | M    | -          |
+| 60  | Versions of a dataset                                 | Shipped | import/export | L    | -          |
+| 61  | Files of its own                                      | Shipped | ops           | L    | -          |
 | 62  | Marking and transcribing audio                        | Later   | labeling      | L    | 61         |
 | 63  | Links between entities                                | Later   | labeling      | L    | -          |
-| 64  | Access for clients                                    | Next    | projects      | L    | -          |
+| 64  | Access for clients                                    | Shipped | projects      | L    | -          |
 | 65  | Single sign-on                                        | Later   | security      | L    | -          |
-| 66  | Signs of careless work                                | Later   | quality       | M    | -          |
-| 67  | Adjustments, bonuses and pay for reviews              | Next    | payouts       | M    | -          |
+| 66  | Signs of careless work                                | Shipped | quality       | M    | -          |
+| 67  | Adjustments, bonuses and pay for reviews              | Shipped | payouts       | M    | -          |
 | 68  | Search and a command menu                             | Later   | ui            | M    | -          |
 | 69  | Dark mode                                             | Later   | ui            | M    | -          |
 | 70  | The interface in other languages                      | Maybe   | ui            | L    | -          |
-| 71  | Browser tests for the main path                       | Next    | ops           | M    | -          |
-| 72  | An API that can write                                 | Next    | api           | L    | -          |
+| 71  | Browser tests for the main path                       | Shipped | ops           | M    | -          |
+| 72  | An API that can write                                 | Shipped | api           | L    | -          |
 | 73  | A first start without the demo                        | Next    | ops           | M    | -          |
 | 74  | A demo anyone can try                                 | Next    | ops           | L    | 73         |
 | 75  | Labeling video                                        | Later   | labeling      | L    | 61, 71     |
@@ -138,184 +138,6 @@ file are not listed there; the bigger overlaps are mentioned in the items.
 | 92  | Moving over from another tool                         | Later   | import/export | L    | -          |
 
 ## Next
-
-### 53. Mail for notices, invitations and forgotten passwords
-
-Improves item 24, whose notes say that no notice reaches someone who never
-opens the app. An admin also types the first password of every person, and
-someone who forgot theirs has to ask for a new one.
-
-- An SMTP address in the environment. Without one the app works as it does
-  today and shows none of this.
-- Three kinds of mail: an invitation with a link that sets the password, a
-  link for a forgotten password, and notices, at once or as one mail a day.
-  Each person chooses per kind of notice on the account page.
-- Data: `MailToken` (hash, person, purpose, until when, used) and the choice
-  on `User`. Sending is a job of item 26.
-- Tricky: "forgot password" must answer the same and as fast for an unknown
-  address, is limited like the sign-in, and must not get around the second
-  step of item 28.
-- Tricky: a mail leaves the app. It says that something happened and where,
-  never task data, feedback or the text of a comment.
-- Undecided: whether the daily mail follows a time zone. I lean towards one
-  hour per organisation.
-- Tests: integration tests with an SMTP server in the test for links used
-  twice, too late or by someone else, and for what a mail may contain.
-
-### 54. Results by model
-
-Pairwise projects are mostly there to answer one question: which model is
-better? The portal exports the preferences and leaves the counting to a
-script.
-
-- The project names the columns that say which model wrote each side. A
-  Results tab shows wins, losses and ties per pair of models, the mean score
-  per rubric dimension, and an order with a range for each place.
-- Pure code in `domain/model-results.ts`: Bradley-Terry strengths, with
-  ranges from resampling tasks and not answers, since the answers to one task
-  belong together.
-- A filter by a field of the row ("only code questions") and a CSV.
-- Tricky: which side was A. Show how often A won over all, since a strong pull
-  to one side makes the rest worth less.
-- Tricky: annotators must never see the model names. The column is hidden on
-  the work page, in review and in comments, and the import says so.
-- Tests: unit tests against a worked example and with models that never met;
-  integration tests that no page of an annotator carries the column.
-
-### 59. Finding duplicates on import
-
-The same text in two files is labeled and paid twice. Nobody notices until the
-export.
-
-- After choosing a file, the page says how many rows are already in the
-  project and how many are in the file twice, with examples, and asks: leave
-  them out, take them in, or stop.
-- A hash of the fields the schema shows, with case and spaces evened out,
-  stored per task and indexed. Nearly equal texts are a second step (MinHash)
-  and only a warning.
-- The API answers with the same counts and has a parameter for the choice.
-- Tricky: tasks from before have no hash. A job (item 26) fills them in, and
-  until then the page says that it only knows a part.
-- Tricky: gold copies are duplicates on purpose. They are left out of the
-  counts, and the message must not tell that there are any.
-- Tests: unit tests for the hash; integration tests for each choice and for
-  two imports at once.
-
-### 60. Versions of a dataset
-
-An export is a file from one moment. Two weeks later nobody can say which
-labels a model was trained on, or what changed since.
-
-- "Make a version" keeps the result of every finished task under a name and a
-  number, with a note, the filter it was made with and the schema of that day.
-  It is never changed.
-- Any export format can be downloaded from a version, also through the API.
-- Two versions can be compared: tasks added, gone and changed, with the
-  answers side by side.
-- A fixed split into train, validation and test by a hash of the task, so a
-  task stays in its part in every version.
-- Tricky: size. 40,000 answers per version are kept once per distinct answer
-  and pointed to.
-- Tricky: a person's right to have data deleted, against a version that never
-  changes. Task data is not copied, so a deleted task leaves a gap that the
-  version names.
-- Tests: integration tests that nothing done later changes a version, and that
-  the split is stable.
-
-### 61. Files of its own
-
-Improves item 14, which left uploads out because the app stores no files.
-Pictures have to be on a public address today, which rules out anything
-private.
-
-- Any S3-compatible storage, or a folder for small installations. Uploads go
-  from the browser straight to the storage with a signed address.
-- An import can name files (`image: cat-01.jpg`) and take them from a zip
-  uploaded with it.
-- The page gets an address that works for some minutes and only for someone
-  who may see the task.
-- Tricky: a signed address can be passed on while it works. It is short, and
-  the docs say so.
-- Tricky: what is uploaded is not to be trusted. The type is read from the
-  first bytes, SVG is refused, and files come from another host name or with
-  headers that keep a browser from running them.
-- Tricky: backups. `docker/backup.sh` only knows the database.
-- Tests: integration tests with the folder: who gets a file, addresses that
-  ran out, wrong types, and that deleting a batch deletes its files.
-
-### 64. Access for clients
-
-The person who pays for the labels gets a CSV by mail. They would like to look
-at the progress, see examples and say "this batch is fine".
-
-- A fifth role, client, that sees only the projects it is added to: progress
-  without cost, finished tasks with their result, audit results, and exports
-  if allowed.
-- Clients accept a batch or send it back with a comment. Sent-back tasks go to
-  the review queue, not to the annotator.
-- People who label are "Annotator 1" to them, everywhere.
-- Tricky: every page and every loader was written for four roles.
-  `lib/permissions.ts` gets the role with nothing allowed, and each permission
-  is added by hand. A test walks over all routes as a client.
-- Tricky: comments (item 42) have a third group of readers. Threads are closed
-  to clients unless one is opened to them.
-- Tests: that walk over all routes; names in pages and files; accepting and
-  sending back.
-
-### 67. Adjustments, bonuses and pay for reviews
-
-Improves items 5 and 25, which left all three out. A mistake in a closed run
-can only be put right outside the app, and reviewers see no money at all.
-
-- `PayLine`: person, amount, reason, project if there is one, and who made it.
-  Positive or negative, part of the next run, never changed afterwards.
-- Pay for reviews, per decision or by the hour, frozen when the decision is
-  made like the rate of a submission.
-- Both on the earnings page, in the report and in the run's CSV, with the
-  reason.
-- Tricky: nobody makes a line for themselves, and lines over an amount need a
-  second admin.
-- Tricky: a decision that was overturned in a dispute (item 9) was work too. I
-  lean towards paying it.
-- Tricky: a total below zero. It carries over into the next period.
-- Tests: integration tests for closing at the same moment, carrying over and
-  overturned decisions; the existing pay tests unchanged.
-
-### 71. Browser tests for the main path
-
-Everything is tested except the page in a browser. Pointer drags, focus after a
-page change and the layouts have been checked by hand each time.
-
-- A few Playwright tests against the production build and the demo data: sign
-  in, label one task of each kind, send back, revise, approve, export; draw and
-  resize a box; build a form.
-- Each page is also opened at 390 and 1440 px and fails on a console error or
-  sideways scrolling.
-- A job of its own in CI, with a trace kept when it fails.
-- Tricky: tests like these fail by chance. They wait for something visible,
-  never for a time, and one that fails now and then is fixed or taken out.
-- Undecided: comparing pictures. I lean against it, since fonts differ between
-  machines.
-- Tests: this is one.
-
-### 72. An API that can write
-
-Improves item 16. A script can upload a batch and read labels. Everything else
-is done by hand on the pages.
-
-- Tokens with a scope: read, import, manage. Existing ones keep what they can
-  do.
-- New calls: make and change a project, pause and prioritise a batch, set
-  gold answers, hand in suggestions for tasks that exist, list people with
-  their numbers.
-- An OpenAPI description made from the same checks the routes use, and a page
-  in the docs made from it.
-- Tricky: pages and API must not drift apart. Actions of the pages move into
-  `models/` first and both call them, with the audit trail inside.
-- Tricky: labeling through the API stays out. Work that nobody did would be
-  paid.
-- Tests: every call with every scope and with a token of another organisation;
-  that the description matches what the routes answer.
 
 ### 73. A first start without the demo
 
@@ -623,24 +445,6 @@ want access to end when someone leaves.
 - Undecided: SAML. I would leave it out until someone asks.
 - Tests: integration tests with an issuer in the test: wrong audience, old or
   repeated answers, another organisation's domain.
-
-### 66. Signs of careless work
-
-Gold tasks catch wrong answers. They do not catch someone who always presses
-1, or two accounts that hand in the same thing.
-
-- A daily job works out per person and project: the share of each label against
-  that of others, long runs of one label, time per task against the length of
-  the text, and how alike the answers and errors of two people are.
-- Each sign says in a sentence what was seen, against what, and on how many
-  tasks. It shows on the annotator's page and in the needs-attention list.
-- Tricky: a sign is no proof. Nothing happens by itself: no pay is held, nobody
-  is taken off. The manager can look at the tasks, ask for reviews, or put the
-  sign aside with a reason.
-- Tricky: many people and many signs make chance finds certain. Thresholds are
-  corrected for the number of comparisons.
-- Tests: unit tests with made-up people, honest and not, for how many of each
-  are found; that nothing but the sign is stored.
 
 ### 68. Search and a command menu
 
@@ -1904,3 +1708,158 @@ beyond it; there is no scheduler, every job loop adds the job of the day under
 a key that is used once. Reviewers see no money and no budget. Still open: a
 queue that ran empty looks like days without work, a task everybody skipped
 still counts as left, and tasks in adjudication are not forecast.
+
+### 53. Mail for notices, invitations and forgotten passwords
+
+With an SMTP server in the environment, an admin invites people by mail and
+their link sets the first password, the sign-in page has a link for a
+forgotten one, and each person chooses per kind of notification whether it is
+mailed at once, once a day or not. Without a server the app is as it was. A
+mail says that something happened in which project and links to it; what it
+may say is decided for every kind in one table that does not compile with a
+gap, and a changed gold score is never mailed. The form for a forgotten
+password looks nothing up, so its answer is the same for every email. Links
+are kept as hashes, work once, end with any password change and sign nobody
+in, so the second step stays. The daily mail has one hour per organisation, in
+UTC. Still open: unsubscribing without signing in, bounces, and a mail after a
+password change.
+
+### 54. Results by model
+
+A pairwise project names the two columns of its rows that say which model
+wrote each side (`Project.modelColumns`, `domain/model-columns.ts`). A page
+linked from the Quality tab shows admins and project managers an order of the
+models with a range for each place, wins, losses and ties per pair, the mean
+score per dimension and how often side A won, for all tasks or those a field
+of the row picks, with two CSV files. `domain/model-results.ts` fits
+Bradley-Terry strengths with one imagined tie per model, keeps models that
+never met in separate groups, and takes the ranges from drawing tasks again
+with a fixed seed. The columns are hidden from everyone while they label,
+review, audit or settle, and from reviewers everywhere; they are not sent to a
+language model, and a comment cannot quote them. A test runs the loader of
+every route as an annotator and as a reviewer and looks for the names. Left
+out: a correction for a pull to one side, which the page only warns about.
+
+### 59. Finding duplicates on import
+
+Every regular task has a hash of what it shows (`Task.contentHash`,
+`domain/content-hash.ts`): the fields of the schema, with case, white space
+and Unicode form evened out, a conversation turn by turn. When a file has rows
+that are in the project already or twice in the file, the import writes
+nothing and asks: leave them out, take them in or stop, with counts and
+examples. The API has `?duplicates=import|skip|stop` and the same counts; its
+default is what it always did. Imports into one project run one after the
+other under an advisory lock, so two at once cannot both take in the same row.
+A hash starts with how it was made, so after an edit of the schema that shows
+other fields the old ones match nothing and a job makes them again; the same
+job went through the tasks from before, and until it is done the page says how
+many can be compared. Gold tasks and test questions have no hash and are not
+compared. Different from the design: the path of a picture and fields shown as
+code keep their case, and the question comes after pressing Import. Not built:
+nearly equal texts (MinHash).
+
+### 60. Versions of a dataset
+
+The Export tab keeps the results of the finished tasks as they are at one
+moment, under a number and a name, with the filter and the schema of that day
+(`models/dataset-versions.server.ts`). A background job reads them from one
+snapshot through `exportTasks` and writes them page by page; triggers refuse
+any later change. Answers are stored once per distinct answer and the data of
+a task not at all, so a deleted task leaves a gap that the version names.
+Every export format can be downloaded from a version, also through the API,
+whole or as train, validation or test. The part of a task comes from a hash of
+its external id, and the shares are fixed with the first version, so a task
+never changes its part. Two versions can be compared, with the answers side by
+side.
+
+### 61. Files of its own
+
+A folder or an S3-compatible bucket keeps the pictures of tasks. The
+import page takes a zip or single pictures, rows name them (`cat-01.jpg`), and
+a task stores only that name. Uploads go straight to the bucket with a signed
+address; with a folder the app takes them in. The import reads each picture's
+first bytes, refuses SVG and HTML, and writes it under a key made of ids.
+Differs from the design: pictures are read through the app and not from the
+bucket, so the rights to the task are checked at every request. The address is
+made for one person, runs out after 10 to 15 minutes and needs their session.
+Deleting a batch deletes its pictures in a job once no task names them. The
+backup service copies the folder after each dump. Still open: a try against a
+real S3 service, files through the API, pictures in exports, answers in parts
+for audio and video, copies of a bucket.
+
+### 64. Access for clients
+
+The role `CLIENT` starts with nothing allowed: `requireUser` refuses it unless
+a route lets clients in, and a test built from `app/routes.ts` calls every
+loader and action as a client and fails for each one that is open without a
+reason. Clients are on a project through `ProjectClient` and have pages of
+their own under `/client`: progress by batch, finished tasks with their
+result, audits and comment threads a manager opened, and downloads where the
+project allows them. People are "Annotator 1" and "Reviewer 1", stable within
+a project, and gold tasks, times, scores and pay are never sent. Decided: a
+batch that is sent back returns the results and not the work, so reviewers
+keep or correct them in a list of their own (the last stage, with review
+stages) and no submission, review or pay changes; an accepted batch can still
+change, and both sides are told. Still open: clients cannot start a thread,
+managers have no preview of what a client sees, and rows turned into gold
+tasks are missing from the client's view.
+
+### 66. Signs of careless work
+
+A daily job compares each person's work with that of others on the same or
+neighbouring tasks and tells managers what is far off: one answer nearly
+always or in a long row, long texts faster than they can be read, two people
+with the same wrong answers. The threshold is divided by the number of
+comparisons, and tests with made-up people count who is found: no honest
+person in 3,900 simulated teams. A sign does nothing by itself. A manager
+looks at the tasks, has further work reviewed, or puts it aside with a reason,
+and then it does not come back for the same work. Reviewers and annotators do
+not see signs. Two accounts are only found where many tasks have a known
+answer or a result.
+
+### 67. Adjustments, bonuses and pay for reviews
+
+Admins make pay lines on `/payouts/lines`: an amount in whole cents, a reason,
+a day and maybe a project. A line is made once and never changed, only put
+right by another one; nobody makes or approves one for themselves, and over an
+amount the organisation sets it needs a second admin. With one admin such a
+line is refused, and the page says how to go on. A total below zero pays
+nothing and is carried over into the next period, where it shows as such. A
+project can pay reviewers per decision, frozen when the decision is made, in
+every stage, also when a dispute overturns it; spot checks, audits,
+adjudication and settling disputes are not paid by it. Pay by the hour for
+reviewers was left out: the review page measures no active time.
+
+### 71. Browser tests for the main path
+
+Playwright in Chromium against the production build, `npm run test:browser`,
+and a CI job of its own. One task of each labeling kind goes from the import
+to the exported file; boxes and form parts are dragged and placed with keys;
+two review stages, a question on a task and two-step sign-in have a test each.
+A crawl opens every kind of page each role can reach at 390 and 1440 px and
+fails on a console error, a failed request or sideways scrolling, and for a
+page nobody got to. The tests empty their database at every run, so it has to
+be named `_e2e` and carry the mark of an earlier run, or it is refused. The
+root sets `data-ready` on `<html>` when the page takes clicks, and the tests
+wait for that and for what is visible, never for a time; there is no second
+try. They found that the first click on a qualification question was lost, an
+audit page wider than a phone, and an approved answer exported with the score
+of the send-back before it when the clock was set back in between. Left out:
+other browsers, and every combination of filters. See docs/browser-tests.md.
+
+### 72. An API that can write
+
+Tokens have scopes: `read`, `import` and `manage`. Tokens from before keep
+what they could do, and a new one reads only until more is ticked. With
+`manage` a script makes and changes projects, launches, pauses and archives
+them, pauses and prioritises batches, sets gold answers, hands in suggestions
+for tasks that exist and lists people with their numbers. Every call goes
+through the function of the page, and the audit trail names the token.
+Settings are changed with `If-Match`, and the settings page has the same
+guard. Every write takes an `Idempotency-Key`. A task becomes gold only while
+nobody was ever given it and nothing about it stands out; suggestions go to
+tasks nobody was given and stay out of a batch with a held-out share. The
+routes, the OpenAPI 3.1 description at `/api/v1/openapi.json` and
+`docs/api-calls.md` come from one table, and tests hold every answer against
+it. Left out: rescoring, retiring and copying gold, and the settings outside
+the main form. Labeling stays out for good.

@@ -20,6 +20,7 @@ import { lockTaskOfAssignment, prisma, retryOnLockConflict, utc } from '~/lib/db
 import { logActivity } from './activity.server';
 import { submissionSentBack } from './automation-events.server';
 import { notify } from './notifications.server';
+import { payForDecision } from './review-pay.server';
 import {
   lockStages,
   stageAccess,
@@ -448,8 +449,9 @@ async function stepFrom(
 
 /**
  * When the decision was made, for the review row: never before the decision
- * it follows. With several stages the order of the decisions says which
- * correction stands, and the clocks of two servers may disagree.
+ * it follows. The order of the decisions says which score and which
+ * correction stand, while a clock can be set back and the clocks of two
+ * servers may disagree.
  */
 async function decidedAt(tx: Prisma.TransactionClient, assignmentId: string, now: Date) {
   const last = await tx.review.aggregate({ where: { assignmentId }, _max: { createdAt: true } });
@@ -514,9 +516,10 @@ export async function recordReview(
         // what was decided on: a resubmission replaces the answer on the submission
         answer: assignment.answer ?? undefined,
         ...(step.at ? { stage: step.at.key, stageName: step.at.name } : {}),
-        createdAt: step.at ? await decidedAt(tx, assignmentId, now) : now,
+        createdAt: await decidedAt(tx, assignmentId, now),
       },
     });
+    await payForDecision(tx, review, assignment.projectId, now);
     await refreshTaskStatus(assignment.taskId, tx, now);
     await logDecision(tx, assignment, review, now);
     if (step.status === 'SENT_BACK') await submissionSentBack(tx, assignment, review, now);

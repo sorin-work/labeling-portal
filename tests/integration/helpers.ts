@@ -22,6 +22,7 @@ export async function resetDb() {
     ['Activity', 'Activity_no_truncate'],
     ['PayRun', 'PayRun_no_truncate'],
     ['PayRunLine', 'PayRunLine_no_truncate'],
+    ['PayLine', 'PayLine_no_truncate'],
   ];
   await prisma.$transaction([
     ...guards.map(([table, trigger]) =>

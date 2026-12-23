@@ -70,6 +70,29 @@
   and after, and the activity tab says what changed
 - Pairwise consensus averages only the dimensions of the current rubric,
   over the answers that have a score for them
+- Mail through your own SMTP server (`SMTP_URL`, `MAIL_FROM`, `PUBLIC_URL`):
+  invitations with a link that sets the password, links for a forgotten
+  password, and notifications at once or once a day, chosen per kind on the
+  account page. Off without a server
+- People shows how each invitation stands, can send it again, and sets the
+  hour of the daily mail
+- The names on People no longer run under the role list on a phone
+- An installation can keep the pictures of its tasks itself, in a folder or in
+  an S3-compatible bucket. The import page then takes a zip or single
+  pictures, and rows name them instead of giving an address
+- Only people who may see a task get its picture, at an address that works for
+  minutes and for them alone
+- Deleting a batch deletes its pictures once no other task uses them
+- A role for clients: they see the projects they are added to, with progress,
+  finished tasks and results, and nothing about gold tasks, times or pay
+- Clients accept a batch or send it back with a comment; reviewers keep or
+  correct the results, and nobody's pay changes
+- To clients, people are "Annotator 1" and "Reviewer 1" on every page and in
+  every file
+- When a result changes in an accepted batch, the client and the managers are
+  told
+- Managers choose what clients may download, and open audits and comment
+  threads to them
 
 ### Importing and labeling
 
@@ -258,6 +281,15 @@
 - Tests: a `dom` test project (jsdom, Testing Library, `vitest-axe`) checks
   the interfaces and the main pages with axe, and a unit test works out the
   contrast of every text colour from the stylesheet
+- An import notices rows that are in the project already, or in the file more
+  than once, and asks whether to leave them out, take them in or stop. Case,
+  spaces and columns the task does not show do not count
+- `POST /api/v1/projects/:id/batches` takes `duplicates` (`import`, `skip` or
+  `stop`) and answers with how many there were. Without it they are taken in,
+  as before
+- The batch page and the audit trail say how many rows were left out
+- Two imports into one project at the same moment no longer give their tasks
+  the same positions
 
 ### Review and quality
 
@@ -361,6 +393,22 @@
   `adjudicated`), the CSV export a `task_status` column, the quality page counts both, and batch pages filter by the
   new status. Existing projects are unchanged and completed tasks are never
   reopened
+- A project that compares two answers can name the columns that say which
+  model wrote each side. Annotators and reviewers do not see them, and they
+  are not sent to a language model
+- Results by model, linked from the Quality tab: an order of the models with a
+  range for each place, wins, losses and ties per pair, mean scores and how
+  often side A won, with a filter by a field of the row and a CSV
+- The import page names the hidden columns, and the message after an import
+  counts the rows that name no model
+- Signs of careless work: a daily job tells managers when someone gives one
+  answer far more often than others or many times in a row, hands in long
+  texts faster than they can be read, or shares wrong answers with someone
+  else. A sign is no proof and changes nothing by itself
+- A manager can look at the tasks behind a sign, have all further work of the
+  person reviewed, or put the sign aside with a reason
+- The demo data has another project, _Reasons for returns_, with a sign to
+  look at
 
 ### Pay and export
 
@@ -417,6 +465,42 @@ upgrade gets the new rule: the review date, the submission date where no
 review was needed, or the date of the overturn for a send-back that a dispute
 overturned. Work submitted before the upgrade and approved after it counts in
 the period of its approval.
+
+- Versions of the dataset on the Export tab: the results of the finished tasks
+  at one moment, from all of them or from a filter of the task table, in every
+  export format. Nothing done later changes one
+- Every task of a version is in train, validation or test, and stays there in
+  every later version of the project. A part can be downloaded alone
+- Two versions can be compared: tasks with another label, added and gone, with
+  the answers side by side
+- A task that is deleted leaves the versions with its answers, and they say
+  which ones are missing
+- `GET /api/v1/projects/:id/versions`, `.../versions/:number` and
+  `.../versions/:number/export`
+- Making, renaming, deleting and downloading a version are in the audit trail
+- Bonuses and corrections: an admin can add to somebody's pay or take off,
+  with a reason the person reads. Lines are never changed, and larger ones
+  need a second admin
+- A pay total below zero carries over into the next period instead of showing
+  as money owed
+- Projects can pay reviewers for each decision. Off unless you set a rate
+- The pay CSV has a type, a day and a reason for each row as soon as a period
+  holds more than work
+- The cost, estimate and budget on the Progress tab include pay for reviews
+  and the lines that name the project
+- Earnings are in the menu for reviewers and managers too
+- API tokens have scopes: read, import and manage. Existing tokens keep what
+  they could do; a new one gets read alone unless more is ticked
+- The API can make and change projects, launch, pause and archive them, pause
+  and prioritise batches, set gold answers, hand in suggestions for tasks that
+  exist, and list people with their numbers
+- Writes through the API take an `Idempotency-Key`, and the audit trail names
+  the token
+- An OpenAPI 3.1 description of the API at `/api/v1/openapi.json`, and
+  `docs/api-calls.md` made from the same table
+- Changing a project's settings by API needs `If-Match`. The settings page
+  also says when somebody changed them while it was open, instead of
+  overwriting them
 
 ### Operations
 
@@ -526,6 +610,12 @@ the period of its approval.
   to someone who labeled its original or an earlier copy
 - Quality page: the gold tasks with the lowest average score. Batch progress
   no longer counts gold tasks and test questions, which never complete
+- `FILES_DIR` or the `S3_` variables set up the storage; both empty, nothing
+  changes
+- The backup service copies the pictures of the folder after each dump, and a
+  restore puts back missing ones
+- `npm run test:browser` takes a task of each kind through the whole app in a
+  real browser, and opens every page on a phone and on a desktop
 
 ### Fixes
 
@@ -561,6 +651,10 @@ the period of its approval.
   qualification test has a "Nothing to label here" button for such a question
 - Box projects: the drawing layer no longer goes missing after a reload, when
   the image came from the browser cache before the page was ready
+- The first click on a question of the qualification test counts
+- The audit page fits on a phone
+- An approved answer is not exported with the score of an earlier send-back
+  when the server's clock was set back in between
 
 ## 1.0.0 - 2026-11-08
 

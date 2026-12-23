@@ -1,12 +1,24 @@
 import { Prisma, type Batch } from '@prisma/client';
 
 import type { AudienceChoice } from '~/domain/audience';
+import { contentHasher } from '~/domain/content-hash';
+import {
+  duplicatesIn,
+  findDuplicates,
+  readDuplicateCounts,
+  reportDuplicates,
+  type DuplicateChoice,
+  type DuplicateReport,
+} from '~/domain/duplicates';
 import type { ImportFormat, ImportRow } from '~/domain/import';
+import { taskPreview } from '~/domain/preview';
 import { diffSchema } from '~/domain/schema-diff';
 import { parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
+import type { TokenRef } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 
 import { logActivity, type ActivityInput } from './activity.server';
+import type { ApiCall } from './api-answers.server';
 import {
   audiencesOf,
   batchCoverage,
@@ -15,6 +27,8 @@ import {
   writeAudience,
 } from './audience.server';
 import { queueMoved } from './automation-events.server';
+import { hashesMissing, lockImports, tasksWithHashes } from './duplicates.server';
+import { claimFiles, dropUnusedFiles, FilesChanged, type BatchFile } from './files.server';
 import { startPrelabel } from './prelabel.server';
 
 export type CreateBatchResult =
@@ -25,10 +39,22 @@ export type CreateBatchResult =
       tasks: number;
       /** an earlier upload with the same Idempotency-Key made it; nothing new was written */
       repeated: boolean;
+      /** rows that were there already; null for a qualification test, which is not compared */
+      duplicates: DuplicateReport | null;
     }
-  | { ok: false; error: 'schema_changed' | 'key_reused' }
+  /** `files_changed`: a file its rows name was removed, or brought by another import */
+  | { ok: false; error: 'schema_changed' | 'key_reused' | 'files_changed' }
+  /**
+   * Nothing was written: the file has rows that are there already and the
+   * choice was to stop then (`duplicates`), or to leave them out and that
+   * was all of them (`nothing_left`).
+   */
+  | { ok: false; error: 'duplicates' | 'nothing_left'; duplicates: DuplicateReport }
   /** who the batch is for could not be used, and why */
   | { ok: false; error: 'audience'; message: string };
+
+/** What a line number of a file in this format counts. */
+const lineUnit = (format: ImportFormat) => (format === 'JSON' ? 'item' : 'line');
 
 /**
  * The batch an earlier upload with this key made, as its first result said,
@@ -47,7 +73,19 @@ export async function earlierBatch(
   if (!batch) return null;
   if (batch.idempotencyHash !== hash) return { ok: false, error: 'key_reused' };
   const tasks = await db.task.count({ where: { batchId: batch.id } });
-  return { ok: true, batch, tasks, repeated: true };
+  const counts = readDuplicateCounts(batch.duplicates);
+  return {
+    ok: true,
+    batch,
+    tasks,
+    repeated: true,
+    duplicates: counts && {
+      ...counts,
+      rows: tasks + counts.leftOut,
+      unit: lineUnit(batch.format),
+      examples: [],
+    },
+  };
 }
 
 /**
@@ -60,6 +98,11 @@ export async function earlierBatch(
  * asks for a stronger lock on the same row, so it either waits for this import
  * and then counts its gold answers, or it was first, and then the file has to
  * be read again against the new schema.
+ *
+ * Imports into one project run one after the other (`lockImports`), so rows
+ * that are there already are looked for in what every other import has
+ * written, and two of them at once cannot both take in the same row when it
+ * was to be left out.
  */
 export async function createBatch(
   projectId: string,
@@ -80,11 +123,16 @@ export async function createBatch(
     idempotencyHash?: string | null;
     /** for the audit trail: the import page or the API */
     via?: 'page' | 'api';
+    token?: TokenRef;
     /**
      * Who the batch is for; left out or null is everyone. It is written with
      * the tasks, so nobody else gets one of them in between.
      */
     audience?: AudienceChoice;
+    /** what to do with rows that are there already; they are taken in when it is left out */
+    duplicates?: DuplicateChoice;
+    /** the files of this installation that the rows name; they get their names here */
+    files?: BatchFile[];
   },
 ): Promise<CreateBatchResult> {
   const key = input.idempotencyKey ?? null;
@@ -97,6 +145,7 @@ export async function createBatch(
       const earlier = await earlierBatch(prisma, projectId, key, input.idempotencyHash ?? null);
       if (earlier) return earlier;
     }
+    if (error instanceof FilesChanged) return { ok: false, error: 'files_changed' };
     throw error;
   }
 }
@@ -106,7 +155,15 @@ async function writeBatch(
   input: Parameters<typeof createBatch>[1],
   key: string | null,
 ): Promise<CreateBatchResult> {
-  return prisma.$transaction(async (tx) => {
+  const hasher = contentHasher(input.schema);
+  // Made before any lock is taken. A gold row repeats another one on purpose
+  // and a test question is not work, so neither has one: it is not compared
+  // and nothing is ever found to be the same as it.
+  const hashes = input.rows.map((row) =>
+    hasher === null || input.qualification || row.gold !== undefined ? null : hasher.hash(row.data),
+  );
+  const write = async (tx: Prisma.TransactionClient): Promise<CreateBatchResult> => {
+    await lockImports(tx, projectId);
     if (key) {
       const earlier = await earlierBatch(tx, projectId, key, input.idempotencyHash ?? null);
       if (earlier) return earlier;
@@ -126,6 +183,28 @@ async function writeBatch(
     const resolved = await resolveAudience(tx, { id: projectId, orgId: project.orgId }, choice);
     if (!resolved.ok) return { ok: false, error: 'audience', message: resolved.error };
 
+    let report: DuplicateReport | null = null;
+    let kept = input.rows.map((row, i) => ({ row, hash: hashes[i] }));
+    if (!input.qualification) {
+      const known = await tasksWithHashes(tx, projectId, [
+        ...new Set(hashes.filter((hash) => hash !== null)),
+      ]);
+      const found = findDuplicates(hashes, known);
+      report = reportDuplicates(input.rows, found, {
+        complete: !(await hashesMissing(tx, projectId, hasher)),
+        unit: lineUnit(input.format),
+        preview: (data) => taskPreview(input.schema, data),
+      });
+      if (found.size > 0 && input.duplicates === 'stop') {
+        return { ok: false, error: 'duplicates', duplicates: report };
+      }
+      if (found.size > 0 && input.duplicates === 'skip') {
+        kept = kept.filter((_, i) => !found.has(i));
+        report.leftOut = found.size;
+        if (kept.length === 0) return { ok: false, error: 'nothing_left', duplicates: report };
+      }
+    }
+
     const last = await tx.task.aggregate({ where: { projectId }, _max: { position: true } });
     const start = (last._max.position ?? 0) + 1;
     const batch = await tx.batch.create({
@@ -137,15 +216,24 @@ async function writeBatch(
         idempotencyHash: key ? (input.idempotencyHash ?? null) : null,
         // the project's rule runs over the batch after the import, off the request
         prelabelState: project?.prelabel != null && !input.qualification ? 'PENDING' : null,
+        duplicates: report
+          ? {
+              inProject: report.inProject,
+              inFile: report.inFile,
+              leftOut: report.leftOut,
+              complete: report.complete,
+            }
+          : undefined,
       },
     });
     await tx.task.createMany({
-      data: input.rows.map((row, i) => ({
+      data: kept.map(({ row, hash }, i) => ({
         projectId,
         batchId: batch.id,
         externalId: row.externalId,
         position: start + i,
         data: row.data as Prisma.InputJsonValue,
+        contentHash: hash,
         isGold: row.gold !== undefined && !input.qualification,
         isQualification: input.qualification ?? false,
         goldAnswer: row.gold === undefined ? undefined : (row.gold as Prisma.InputJsonValue),
@@ -156,25 +244,34 @@ async function writeBatch(
       })),
     });
     if (choice) await writeAudience(tx, batch.id, choice);
+    if (input.files?.length) await claimFiles(tx, projectId, input.files);
     // the job commits with the batch, so a crash cannot leave one without the other
     if (batch.prelabelState === 'PENDING') await startPrelabel(tx, batch.id);
     await logActivity(tx, {
       projectId,
       actorId: input.actorId,
+      token: input.token,
       action: 'batch.imported',
       detail: {
         batchId: batch.id,
         name: input.name,
         format: input.format,
-        tasks: input.rows.length,
+        tasks: kept.length,
         qualification: input.qualification ?? false,
+        ...(report && report.leftOut > 0
+          ? { leftOut: report.leftOut }
+          : report && duplicatesIn(report) > 0
+            ? { duplicates: duplicatesIn(report) }
+            : {}),
         ...(input.via === 'api' ? { via: 'api' } : {}),
         ...(choice ? { audience: resolved.audience.names } : {}),
       },
     });
     await queueMoved(tx, projectId);
-    return { ok: true, batch, tasks: input.rows.length, repeated: false };
-  });
+    return { ok: true, batch, tasks: kept.length, repeated: false, duplicates: report };
+  };
+  // room for waiting behind other imports into the project
+  return prisma.$transaction(write, { maxWait: 10_000, timeout: 60_000 });
 }
 
 /**
@@ -216,7 +313,7 @@ export async function listBatches(projectId: string) {
 type QueueChange = { ok: true } | { ok: false; error: 'not_found' | 'unchanged' };
 
 /** Who changes a batch: a person, or an automation by its name. */
-export type BatchActor = Pick<ActivityInput, 'actorId' | 'actorName'>;
+export type BatchActor = Pick<ActivityInput, 'actorId' | 'actorName' | 'token'>;
 
 /**
  * Sets how early a batch is handed out: batches with a higher number come
@@ -308,6 +405,41 @@ export async function changeBatchPaused(
 }
 
 /**
+ * Pauses or resumes a batch and sets its priority in one go, for the API:
+ * what is given is made so, and what is so already is no change. The two
+ * parts are those of the batch page, with their entries in the audit trail.
+ */
+export async function changeBatch(
+  projectId: string,
+  batchId: string,
+  actorId: string,
+  change: { priority?: number; paused?: boolean },
+  api: ApiCall<{ batch: Batch; changed: boolean }>,
+  now = new Date(),
+): Promise<{ batch: Batch; changed: boolean } | null> {
+  const actor = { actorId, token: api.token };
+  return prisma.$transaction(async (tx) => {
+    let changed = false;
+    if (change.priority !== undefined) {
+      const set = await changeBatchPriority(tx, projectId, batchId, actor, change.priority, now);
+      if (set.ok) changed = true;
+    }
+    if (change.paused !== undefined) {
+      const set = await changeBatchPaused(tx, projectId, batchId, actor, change.paused, now);
+      if (set.ok) {
+        changed = true;
+        await queueMoved(tx, projectId, now);
+      }
+    }
+    const batch = await tx.batch.findFirst({ where: { id: batchId, projectId } });
+    if (!batch) return null;
+    const result = { batch, changed };
+    if (changed) await api.keep(tx, result);
+    return result;
+  });
+}
+
+/**
  * What is going on in a batch right now, for its page: open tasks, how many
  * of those already have some answers (they wait while the batch is paused),
  * and claims that are being worked on.
@@ -352,6 +484,7 @@ export async function deleteBatch(
     }
     const tasks = await tx.task.count({ where: { batchId } });
     await tx.batch.delete({ where: { id: batchId } });
+    await dropUnusedFiles(tx, projectId);
     await logActivity(tx, {
       projectId,
       actorId,

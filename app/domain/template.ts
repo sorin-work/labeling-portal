@@ -3,6 +3,7 @@ import { toCsv } from './csv';
 import type { ConversationSchema } from './conversation-schema';
 import { formFields, formInputs, isFreeText, shownIds } from './form-answer';
 import type { FormInput, FormSchema, FormValue } from './form-schema';
+import type { ModelColumns } from './model-columns';
 import type { TaskSchema } from './task-schema';
 
 /** A value the example gold answer can have. Free text is not scored, so it gives none. */
@@ -159,8 +160,14 @@ export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
   }
 }
 
-export function sampleFile(schema: TaskSchema, format: 'csv' | 'jsonl'): string {
-  const rows = sampleRows(schema);
+export function sampleFile(
+  schema: TaskSchema,
+  format: 'csv' | 'jsonl',
+  models: ModelColumns | null = null,
+): string {
+  const rows = sampleRows(schema).map((row) =>
+    models ? { ...row, [models.a]: 'model-one', [models.b]: 'model-two' } : row,
+  );
   if (format === 'jsonl') return rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   const header = [...new Set(rows.flatMap((r) => Object.keys(r)))];
   // an import file: its cells go back in as they are, so nothing is guarded

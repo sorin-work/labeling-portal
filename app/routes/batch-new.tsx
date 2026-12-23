@@ -1,15 +1,23 @@
+import { useState } from 'react';
 import { data, Form, Link, useNavigation } from 'react-router';
 
 import { AudienceFields } from '~/components/audience-fields';
+import { DuplicateQuestion, PartlyCompared } from '~/components/duplicate-question';
+import { noImplicitSubmit } from '~/components/no-implicit-submit';
+import { PictureUploads } from '~/components/picture-uploads';
 import { Alert, Button, Card, Field, Input } from '~/components/ui';
 import { readAudience } from '~/domain/audience';
+import { duplicateNote, parseDuplicateChoice, type DuplicateReport } from '~/domain/duplicates';
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
+import { savedColumns } from '~/domain/model-columns';
 import { requiredFields } from '~/domain/task-schema';
 import { fileNote } from '~/domain/template';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { readBoundedForm } from '~/lib/upload.server';
 import { audienceOptions } from '~/models/audience.server';
+import { followTaskHashes } from '~/models/duplicates.server';
+import { takesFiles } from '~/models/files.server';
 import { importFile } from '~/models/import.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -22,6 +30,8 @@ type ActionResult = {
   more?: number;
   unit?: 'line' | 'item';
   validRows?: number;
+  /** rows that are there already: the page asks what to do with them */
+  duplicates?: DuplicateReport;
 };
 
 export function meta() {
@@ -36,13 +46,19 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     projectId: project.id,
     fields: requiredFields(schema),
     about: fileNote(schema),
+    models: savedColumns(project),
+    takesFiles: takesFiles(schema),
     audience: await audienceOptions(project),
+    // null once every task can be compared with the rows of a file
+    compared: await followTaskHashes(project),
   };
 }
 
 /**
  * Wires the upload to the reader in `domain/import.ts` and stores what it
- * returns. A file is imported completely or not at all.
+ * returns. A file is imported completely or not at all. Rows that are there
+ * already stop it once, and the page asks; the answer comes with the same
+ * form, sent again.
  */
 export async function action({ request, params }: Route.ActionArgs) {
   const current = await requireUser(request);
@@ -68,29 +84,56 @@ export async function action({ request, params }: Route.ActionArgs) {
     name: String(form.get('name') ?? ''),
     qualification: form.get('qualification') === 'on',
     audience: audience.choice,
+    duplicates: parseDuplicateChoice(form.get('duplicates')) ?? 'stop',
+    uploads: String(form.get('uploads') ?? '')
+      .split(' ')
+      .filter(Boolean),
   });
   if (!result.ok) {
     const { status, ...body } = result;
     return data<ActionResult>(body, { status });
   }
+  const { models } = result;
+  const about = !models
+    ? ''
+    : models.unnamed === 0
+      ? ` Annotators and reviewers do not see ${models.columns.a} and ${models.columns.b}.`
+      : ` ${models.unnamed} ${models.unnamed === 1 ? 'row of the file does' : 'rows of the file do'} not say in ${models.columns.a} and ${models.columns.b} which models wrote the two sides, so the results by model leave ${models.unnamed === 1 ? 'it' : 'them'} out. Annotators and reviewers do not see the two columns.`;
   return redirectWithFlash(
     request,
     `/projects/${params.projectId}/batches/${result.batch.id}`,
-    `Imported ${result.tasks} tasks.`,
+    `Imported ${result.tasks} ${result.tasks === 1 ? 'task' : 'tasks'}.${duplicateNote(result.duplicates)}${
+      result.unusedFiles
+        ? ` Left out, because no row names them: ${result.unusedFiles} file${result.unusedFiles === 1 ? '' : 's'} of the upload.`
+        : ''
+    }${about}`,
   );
 }
 
 export default function NewBatch({ loaderData, actionData }: Route.ComponentProps) {
-  const { projectId, fields, about } = loaderData;
+  const { projectId, fields, about, compared, models } = loaderData;
   const navigation = useNavigation();
+  const [sending, setSending] = useState(false);
   const result = actionData as ActionResult | undefined;
+  // the question is about one file: with another one it is asked again
+  const [settled, setSettled] = useState<ActionResult | undefined>();
+  const question = result === settled ? undefined : result?.duplicates;
+  const outdated = () => setSettled(result);
+  const busy = navigation.state === 'submitting';
   const more = result?.more ?? 0;
   const problems = (result?.errors?.length ?? 0) + more;
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <Form method="post" encType="multipart/form-data" className="space-y-4 lg:col-span-2">
-        {result?.error && <Alert>{result.error}</Alert>}
+      <Form
+        method="post"
+        encType="multipart/form-data"
+        className="min-w-0 space-y-4 lg:col-span-2"
+        // while the question is open, Enter in a field does not answer it
+        onKeyDown={question ? noImplicitSubmit : undefined}
+      >
+        {result?.error && !result.duplicates && <Alert>{result.error}</Alert>}
+        {compared && <PartlyCompared {...compared} />}
         {result?.errors && result.errors.length > 0 && (
           <div className="rounded-md bg-white p-4 text-sm ring-1 ring-rose-200">
             <p className="mb-2 font-medium text-rose-700">
@@ -126,26 +169,43 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
             accept=".csv,.tsv,.jsonl,.ndjson,.json,text/csv,text/tab-separated-values,application/json,application/x-ndjson"
             className="block w-full text-sm"
             required
+            onChange={outdated}
           />
         </Field>
+        {loaderData.takesFiles && (
+          <PictureUploads
+            projectId={projectId}
+            used={result?.error !== undefined}
+            onBusy={setSending}
+          />
+        )}
         <Field label="Batch name" htmlFor="name" hint="Defaults to the file name.">
           <Input id="name" name="name" />
         </Field>
         <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" name="qualification" />
+          <input type="checkbox" name="qualification" onChange={outdated} />
           This batch is the qualification test (every row needs a <code>_gold</code> answer)
         </label>
         <AudienceFields options={loaderData.audience} />
-        <div className="flex gap-2">
-          <Button type="submit" disabled={navigation.state === 'submitting'}>
-            {navigation.state === 'submitting' ? 'Importing…' : 'Import'}
-          </Button>
-          <Link to={`/projects/${projectId}/batches`}>
-            <Button type="button" variant="secondary">
-              Cancel
+        {question ? (
+          <DuplicateQuestion
+            report={question}
+            projectId={projectId}
+            busy={busy || sending}
+            onStop={outdated}
+          />
+        ) : (
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy || sending}>
+              {busy ? 'Importing…' : sending ? 'Waiting for the pictures…' : 'Import'}
             </Button>
-          </Link>
-        </div>
+            <Link to={`/projects/${projectId}/batches`}>
+              <Button type="button" variant="secondary">
+                Cancel
+              </Button>
+            </Link>
+          </div>
+        )}
       </Form>
       <Card className="h-fit text-sm text-slate-600">
         <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
@@ -158,10 +218,24 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           ))}
         </ul>
         {about && <p className="mb-2">{about}</p>}
+        {loaderData.takesFiles && (
+          <p className="mb-2">
+            A picture is an address, or the name of a file: one you send along, or one this project
+            has already. When you zip a folder, the name without the folder will do.
+          </p>
+        )}
         <p>
           An optional <code className="font-mono">id</code> column is kept as the task&apos;s
           external id and included in exports. Other columns are stored with the task.
         </p>
+        {models && (
+          <p className="mt-2">
+            <code className="font-mono break-words">{models.a}</code> and{' '}
+            <code className="font-mono break-words">{models.b}</code> say which model wrote each
+            side. They are kept for the results and hidden from annotators and reviewers. Any other
+            column with a model&apos;s name in it is not hidden.
+          </p>
+        )}
         <p className="mt-2">
           Add a <code className="font-mono">_gold</code> column with the correct answer to make a
           row a gold task.
@@ -170,6 +244,15 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           A file is imported completely or not at all. One row with a problem stops the import, and
           the problems are listed with their lines.
         </p>
+        {fields.length > 0 && (
+          <p className="mt-2">
+            If rows are in the project already, or in the file twice, you are asked whether to leave
+            them out. What counts is{' '}
+            {fields.length === 1 ? 'the field above' : 'the fields above, all of them'}; upper and
+            lower case, spaces and other columns do not. Rows with a gold answer and qualification
+            questions are not compared.
+          </p>
+        )}
         <p className="mt-2">
           A JSON Lines or CSV export of this portal can be imported too: each task comes back with
           its data, and its consensus answer as the gold answer.

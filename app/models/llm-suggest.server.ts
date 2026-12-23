@@ -29,6 +29,7 @@ import {
   type SuggestionGroup,
   type SuggestSettings,
 } from '~/domain/llm-suggest';
+import { withoutModels } from '~/domain/model-columns';
 import { parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
 import { prisma, retryOnLockConflict } from '~/lib/db.server';
 import { enqueueJob, type JobHandler, type JobRun } from '~/lib/jobs.server';
@@ -161,8 +162,8 @@ const OPEN_FOR_IT = Prisma.sql`t."isQualification" = false AND t.status = 'OPEN'
 /** What an earlier run left and a new one may take back: nobody was handed it. */
 const TAKES_BACK = Prisma.sql`t."suggestionSource" = ${LLM_SOURCE} AND ${NOBODY_HAS_IT}`;
 
-/** Gold that annotators have been handed without a suggestion, which no run can give it any more. */
-function goldLeftOut(batchId: string): Prisma.TaskWhereInput {
+/** Gold that annotators have been handed without a suggestion, which nothing can give it any more. */
+export function goldLeftOut(batchId: string): Prisma.TaskWhereInput {
   return {
     batchId,
     isGold: true,
@@ -553,6 +554,8 @@ type Work = {
   secret: string;
   holdoutPercent: number;
   schema: TaskSchema;
+  /** the columns that name the models, which are not sent */
+  modelColumns: unknown;
   prompt: string;
   /** what is the same in every request, in bytes, and what a reply is expected to take */
   fixedBytes: number;
@@ -568,7 +571,7 @@ type Halt = { stop: RunStop } | { wait: LlmErrorCode } | { lost: true };
 
 /** The next tasks of the batch that this run has not dealt with. */
 async function nextTasks(work: Work): Promise<OpenTask[]> {
-  return prisma.$queryRaw<OpenTask[]>`
+  const tasks = await prisma.$queryRaw<OpenTask[]>`
     SELECT t.id, t.data, ${drawnOut(work.secret, work.holdoutPercent)} AS held
     FROM "Task" t
     WHERE t."batchId" = ${work.batchId} AND ${OPEN_FOR_IT}
@@ -577,6 +580,8 @@ async function nextTasks(work: Work): Promise<OpenTask[]> {
         WHERE s."runId" = ${work.runId} AND s."taskId" = t.id)
     ORDER BY t.position, t.id
     LIMIT ${PAGE}`;
+  // a suggestion is shown to annotators, and must not name a model
+  return tasks.map((task) => ({ ...task, data: withoutModels(work, task.data) }));
 }
 
 /**
@@ -915,7 +920,7 @@ export async function runSlice(
   const { runId, slice } = readPayload(payload);
   const run = await prisma.llmSuggestionRun.findUnique({
     where: { id: runId },
-    include: { project: { select: { schema: true, instructions: true } } },
+    include: { project: { select: { schema: true, instructions: true, modelColumns: true } } },
   });
   if (!run || !run.working || run.slice !== slice) return;
   const base = { jobRun, runId, slice, batchId: run.batchId };
@@ -935,6 +940,7 @@ export async function runSlice(
     secret: await queueSecretFor(prisma, run.projectId),
     holdoutPercent: run.holdoutPercent,
     schema: parsed.schema,
+    modelColumns: run.project.modelColumns,
     prompt,
     fixedBytes: promptBytes(how.suggester, prompt),
     outputPerRequest: (await measuredOutput(run.projectId, run.model)) ?? how.suggester.usualOutput,

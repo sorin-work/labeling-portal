@@ -16,6 +16,7 @@ app/
 prisma/        schema, migrations and the demo seed
 tests/unit/         domain logic, no database
 tests/integration/  loaders and actions against a real PostgreSQL
+tests/browser/      the main path and every page in Chromium (browser-tests.md)
 ```
 
 ## Core objects
@@ -23,17 +24,24 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | Model                  | What it is                                                           |
 | ---------------------- | -------------------------------------------------------------------- |
 | `Organization`         | A labeling vendor or team. Everything below belongs to one org.      |
-| `Membership`           | A user's role in an org: admin, project manager, reviewer, annotator |
+| `Membership`           | Role in an org: admin, project manager, reviewer, annotator, client  |
 | `Project`              | Instructions, schema, overlap, time limit, review and stages, pay    |
 | `ProjectTemplate`      | The setup of a project, kept for the next one of its kind            |
 | `InstructionVersion`   | The instructions from one change to the next: text, note, author     |
 | `InstructionRead`      | Someone pressed "I have read this" on a version                      |
 | `ProjectMember`        | Who may work on or review a project; `qualifiedAt` after the test    |
+| `ProjectClient`        | A client on a project; never a `ProjectMember`                       |
+| `ClientAlias`          | What clients call someone in a project: "Annotator 3"                |
+| `ClientVerdict`        | A client accepted a batch or sent it back, with their comment        |
+| `ClientReturn`         | A task a client marked or sent back, and what a reviewer answered    |
+| `ClientChange`         | A result that changed after its batch was accepted, with the old one |
 | `Team` / `TeamMember`  | People of an org who are given work together; opens no project       |
 | `BatchTeam`            | A team a batch is for; `BatchPerson` is a person it names            |
 | `Batch` / `Task`       | Imported rows. Tasks can be gold (honeypots) or qualification items  |
 | `Assignment`           | An annotator's claim on a task: a draft first, then their answer     |
 | `Review`               | A reviewer's decision on a submission, and the stage it was made in  |
+| `ReviewPay`            | What one review decision pays, at the rate it was made at            |
+| `PayLine`              | A bonus or correction, or a minus that a run carried over            |
 | `Dispute`              | An annotator's objection to one review decision, and its outcome     |
 | `CommentThread`        | A question or remark on a task or a submission, open or resolved     |
 | `Comment`              | One message in a thread, plain text                                  |
@@ -50,11 +58,18 @@ tests/integration/  loaders and actions against a real PostgreSQL
 | `LlmSuggester`         | A project's settings for a language model's suggestions              |
 | `LlmSuggestionRun`     | One run over a batch: state, model, limit, tokens                    |
 | `LlmSuggestionResult`  | How one task ended in one run, which also keeps it from coming twice |
+| `MailToken`            | The link of a mail that sets a password; only its hash               |
+| `MailNotice`           | A notification that waits for its mail                               |
 | `Webhook`              | An address a project tells about events, with its messages, attempts |
 | `Automation`           | "When ..., if ..., then ..." for a project, with its runs            |
 | `AutomationProposal`   | What an automation wants to do about a person; a manager decides     |
 | `AnnotatorHold`        | A manager's decision: review all of their work, give them no tasks   |
+| `WorkSign`             | Something odd in the work of a person, and what a manager decided    |
 | `LlmUsageDay`          | Calls and tokens of a project per UTC day                            |
+| `DatasetVersion`       | The results of the finished tasks at one moment, under a number      |
+| `DatasetItem`          | A task in a version, pointing at its result; a gap once it is gone   |
+| `DatasetResult`        | What a version holds of a task, once per distinct result             |
+| `DatasetAnswer`        | An answer versions point at, once per project however often it is so |
 
 ## Task lifecycle
 
@@ -990,8 +1005,8 @@ A task can carry a suggested answer (`Task.suggestion`, with
 `suggestionSource`: `file`, the name of a rule, or `llm`), so annotators correct
 instead of starting from nothing.
 
-- **Where they come from.** A `_prediction` column in the import file (any
-  model that ran elsewhere), or the project's rule (`Project.prelabel`, set
+- **Where they come from.** A `_prediction` column in the import file or the
+  API (any model that ran elsewhere; both are source `file`), or the project's rule (`Project.prelabel`, set
   under Settings). A rule is one entry of `PRELABEL_RULES` in
   `app/domain/prelabel.ts`: a name, the kinds it works for, a zod schema of
   its settings and a function `(schema, data, config) => Answer | null`. Two
@@ -1045,6 +1060,9 @@ instead of starting from nothing.
   model's when it goes among tasks that have those. A project that
   uses only file predictions therefore has gold tasks without suggestions,
   and the quality page says that they can be told apart.
+  Suggestions handed in through the API are written without knowing which
+  tasks are gold, so gold tasks take those (`suggestions.server.ts`), and a
+  batch that hands out tasks takes them only if no gold task is left without.
 
 ## Suggestions from a language model
 
@@ -1292,6 +1310,54 @@ A rule of a project: "When ..., if ..., then ...". The code: `domain/automations
 - **Copies.** "Duplicate project" copies no automations: they name batches and
   webhooks that the copy does not have.
 
+## Pictures the portal keeps
+
+What users see of it is in [files](files.md). A task holds the name of a file in
+its row and nothing else; `StoredFile` ties the name to an object, per project.
+
+- **Storage** (`app/lib/file-storage.server.ts`): a folder or an S3-compatible
+  bucket behind one type, `FileStorage`. `fileStorage()` is null without
+  settings, and everything else asks it first. Requests to a bucket are signed
+  by `domain/s3-signature.ts`, tested against the examples Amazon publishes.
+  A key is made of ids from the database (`storageKey`) and checked again by the
+  storage. A name from outside is never part of a path.
+- **Upload.** `startUpload` writes a `FileUpload` row and gives out an address
+  for exactly the announced number of bytes: the bucket's own, or `/uploads/:id`
+  for a folder. What arrives is under `incoming/` and is shown to nobody. An
+  address for an upload still works after the file was looked at, so an upload
+  is never served or kept as it is: the import reads the bytes, checks those
+  bytes, and writes them as a new object.
+- **Zip files** are read by `domain/zip-read.ts` through ranges: the directory
+  first, then only what rows name, one file at a time in memory. The comment at
+  the top of that file lists what is refused.
+- **Import.** `importFiles` gives `importFile` three things: what is wrong with
+  a name (`ImportOptions.fileProblem`; the rows are read twice, first to collect
+  the names), `keep`, which stores what is new, and `done`. A `StoredFile` is
+  written before its object, without a name. `createBatch` gives the names in
+  the transaction that writes the tasks (`claimFiles`), so a file without a name
+  is one nobody uses, whatever stopped the import. Lock order: project `FOR
+SHARE`, the advisory lock on the project's file names, then the files used
+  again `FOR SHARE`.
+- **Showing.** Every loader that sends a task's data to the browser sends it
+  through `pageTaskData` or `pageData` (`app/models/files.server.ts`), after it
+  has decided that the person may see the task. Names become addresses there. A
+  new page with task data has to do the same; without it the picture does not
+  load, and nothing leaks.
+- **The address** (`app/lib/file-address.server.ts`) has a sealed part with file,
+  task and person, encrypted because ids are in the order of time and a gold
+  copy's picture is older than its neighbours, and a date with a signature.
+  `openFile` asks again at every request who the session is and whether the
+  task is theirs to see (`maySeeTask`). A new role or a new way to see a task
+  needs an answer there. The sealed part stays the same when the date changes,
+  so `useImageFailed` keeps the picture on screen when a loader runs again, and
+  asks for a new address once when one fails.
+- **The end.** `deleteBatch` adds a `files-unused` job when the project has
+  files. The job takes the name from every file that no task of the project has
+  in any field, holding the files `FOR UPDATE`, and then deletes the objects and
+  the rows. An import that wants one of them again at the same moment either has
+  its tasks counted or fails with `files_changed`. `files-cleanup` runs once a
+  day for uploads and nameless files that are left over.
+
 ## Background jobs
 
 `Job` rows hold work that runs off the request: a kind, a JSON payload, when
@@ -1299,8 +1365,11 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 (`lockedUntil`, `lockedBy`), the last error, and `doneAt` or `failedAt`. The
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
-`llm-suggest`, `webhook`, `automation`, `automation-time`, and `forecast`,
-`webhook-cleanup` and `automation-day`, which run once a day.
+`llm-suggest`, `task-hashes`, `webhook`, `automation`, `automation-time`,
+`work-signs`, `dataset-version`, `files-unused`, `mail-invite`, `mail-reset`,
+`mail-notices`, `mail-org-day`, and `forecast`, `webhook-cleanup`,
+`automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup` and
+`mail-day`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -1321,7 +1390,7 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
 - **Beside.** Jobs of one take run one after the other. A kind marked
-  `beside` (`llm-check`, `llm-suggest`) spends its time waiting for another service, so its
+  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`) spends its time waiting for another service, so its
   jobs of one take run at the same time and next to the others. Otherwise ten
   slow calls would hold up an import, and the leases of the last ones would
   run out before their turn. The loop still waits for the whole take: at most
@@ -1332,7 +1401,8 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   handler's `giveUp` (for `prelabel`: the batch becomes `FAILED`). Both
   writes name the attempt they belong to, so a run whose lease ran out
   cannot undo what a newer run of the same job wrote. A handler that throws
-  `JobLater(at)` is put back until then without the run being counted.
+  `JobLater(at)` is put back until then without the run being counted, and one
+  that throws `JobFailed` fails at once, for when another try cannot help.
 - **Twice.** While a handler works, its lease is renewed every
   `HEARTBEAT_MS` (20 seconds) through the attempt fence, so only a run that
   hangs or whose process stopped loses its job. A lease that runs out while
@@ -1366,7 +1436,7 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Upgrade.** The migration turns every batch that was still `PENDING` into
   a job, so nothing waits for its batch page to be opened.
 - **Not here**: done and failed jobs other than daily ones and those of
-  webhooks and automations are never removed (one per import and one per
+  webhooks, automations and mail are never removed (one per import and one per
   checked submission; a run over a batch removes its own), and there is no page that
   lists jobs.
 
@@ -1563,6 +1633,50 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
   or is zoomed sets `touch-action: none`, so a finger draws and moves instead
   of scrolling the page. There is no pinch zoom.
 
+## Duplicates on import
+
+`Task.contentHash` is a hash of what a task shows. `contentHasher` in
+`app/domain/content-hash.ts` makes it, with a `switch` over the kinds that
+says which fields count and how each is read (as words, code, an address or
+turns). `createBatch` hashes the rows before it opens its transaction, looks
+the hashes up in the index on project and hash, and then writes, leaves out or
+stops (`app/domain/duplicates.ts` has the counting).
+
+- **One import at a time.** `createBatch` first takes an advisory lock for the
+  project (`lockImports`), so the second of two imports finds the rows of the
+  first. It is not the project's row: claims, submissions and a settings save
+  do not wait for an import longer than before. It comes before every other
+  lock of the transaction and nothing else takes it. Its other effect is that
+  two imports at once no longer give out the same positions. The transaction
+  may take a minute, since it can have to wait for its turn.
+- **A hash says how it was made.** It is `<how>:<what>`, and the first part
+  stands for the fields, how they are read, and `VERSION`. An edit of the
+  schema that shows other fields gives another first part. The stored hashes
+  are then neither right nor wrong but recognisably old: they match nothing,
+  and nothing has to be emptied in the transaction of the settings save.
+  Moving a field of a form, or new labels, leave it as it is. Raise `VERSION`
+  when the evening out changes; every hash is then made again.
+- **What is missing** is every regular task whose hash is empty or starts
+  differently. The column compares by bytes (`COLLATE "C"`, which Prisma's
+  schema cannot say, so it is only in the migration), and that makes it three
+  ranges of the index: asking costs a few milliseconds however large the
+  project is.
+- **The job** `task-hashes` fills them in, 200 tasks to a transaction, with the
+  task rows locked by id like everywhere else. After five seconds it puts
+  itself back (`JobLater`), so other jobs get their turn. The migration adds
+  one job that adds a job per project, `updateProject` adds one when the shown
+  fields change, and the import page and `importFile` add one when they notice
+  that something is missing and no job is there. Its key has the first part of
+  the hash in it, and a job whose schema is no longer the project's stops.
+- **Gold tasks and test questions have no hash** and every query leaves them
+  out as well. A gold copy repeats its task on purpose. The counts, the
+  examples and "how many can be compared" are about regular tasks only, so
+  they do not say that there is gold.
+- **The question** on the import page is the same form sent once more: the
+  first time without a `duplicates` field, which is read as `stop`. The file
+  stays in the browser. The decision is made against what is there when the
+  answer arrives, not against what the question said.
+
 ## The task table
 
 `/projects/:id/tasks` lists a project's tasks with columns the reader
@@ -1714,6 +1828,41 @@ table's own code (`useRowPicks`), and so are the actions.
 - **Qualification**: a project can require a passed test before claiming work.
 - **Quality audits** measure what came out of all that: see the next section.
 
+## Results by model
+
+`Project.modelColumns` (`{ a, b }`, or null) names the columns of a row that
+say which model wrote each side of a comparison. Everything about the names is
+in `domain/model-columns.ts`, the statistics are in `domain/model-results.ts`
+([quality](quality.md#results-by-model) explains them), and
+`model-results.server.ts` reads the answers in two statements.
+
+- **Nobody who judges sees the columns.** Someone who knows which model wrote an
+  answer judges the model. `withoutModels(project, data)` takes them out of a
+  row before it leaves a loader: on the work page, the revise page, the
+  qualification test, the review page, a dispute, a quality audit and the task
+  page of a task in adjudication. That holds for managers too: on those pages
+  they judge or label.
+- **Reviewers see them nowhere.** On the task page they get the row without
+  them, and in the task table `viewWithoutModels` drops them as columns and as
+  conditions, also from the views a manager shared: a condition says what a row
+  holds by which rows it finds.
+- **Managers** see them on the task page, in the task table, in exports and on
+  the results page, which needs `exportLabels`.
+- **Comments.** A thread can point at a field and quotes its value, so
+  `openThread` reads the row without the columns. A thread that was opened on
+  one before the project named it is shown as one on the whole task.
+- **Language models** are not sent the columns either: a suggestion is shown to
+  annotators and could name the model.
+- **The task page never shows one.** `setModelColumns` refuses a column the
+  schema shows and `updateProject` refuses a schema that shows one of the
+  columns, both under the lock of the project row.
+- **A new page that shows a row** has to call `withoutModels`. The test "who
+  learns which model wrote what" runs the loader of every route as an
+  annotator and as a reviewer and looks for the names, so a page that forgets
+  it fails there.
+- **Speed.** The fit works on counts per pair, and the draws on tasks grouped
+  by outcome. The page is worked out on every request and nothing is stored.
+
 ## Quality audits
 
 An audit draws a random sample of accepted work and has people who had no
@@ -1788,12 +1937,76 @@ its own pages say "audit" for short.
   downloaded the CSV. Single findings are not in it: the items hold them, with
   the auditor and the time.
 
+## Signs of careless work
+
+Gold tasks catch wrong answers. They miss somebody who always presses 1 on
+tasks without a known answer, or two accounts that hand in the same thing. A
+daily job looks for that. The code: `domain/sign-statistics.ts` (what is odd;
+pure), `domain/work-signs.ts` (what each labeling kind brings, and the words),
+`models/work-signs.server.ts` (reading, the job, what managers do) and
+`components/work-signs.tsx`. What each sign means is in
+[quality](quality.md#signs-of-careless-work).
+
+- **False alarms are the danger**, since people are judged by this. When in
+  doubt there is no sign, and careless work that cannot be told from honest work
+  is missed. The unit tests make up teams of honest and careless people
+  (`tests/unit/made-up-people.ts`) and count who is found.
+- **Against others, on comparable work.** On the same tasks when a person shares
+  at least 40 with others, otherwise on blocks of 25 tasks next to theirs in the
+  same batch. A batch with another mix, a batch for one team or a file sorted
+  by label is then no difference. With fewer than two others there is no sign.
+- **Three hurdles.** The difference has to be larger than honest people differ
+  (`MARGIN`: 15 points for labels and rows, 30 for pace and pairs, 10 more when
+  compared with tasks nearby). It has to be there on enough tasks (`MIN_TASKS`).
+  And the chance of it, by Chernoff's bound and with the others counted as a
+  sample too, has to be under `FALSE_ALARMS` (0.001) divided by the number of
+  comparisons made in the project that day. A sign that is open stays while
+  it is under 0.001 undivided, so that it does not come and go.
+- **What takes a sign back.** Somebody who gives a label a lot, but not where
+  the known answer is another one; who takes one label for another and gets the
+  rest right; who is fast and right on known answers; who stands apart from
+  some of the others only.
+- **Pairs** are compared by wrong answers, never by equal ones: two people who
+  are both right agree all the time. Wrong is measured against the gold answer,
+  the adjudicated answer, a reviewer's correction or the result of the task.
+  What is expected is how often others gave that same wrong answer to that task,
+  so a task that misleads everybody links nobody. Tasks with a suggestion are left
+  out: two people who both kept a wrong one did not copy.
+- **The job.** `work-signs-day` adds one `work-signs` job per active project and
+  day. It reads the last 400 tasks of each person from the last 90 days, 250
+  tasks at a time; texts are measured in the database and stay there. The
+  comparison hands the event loop back every few milliseconds. On the fixture of
+  20,000 tasks and 20 people the whole job took about 1.5 seconds on a busy
+  machine, for 8,000 answers.
+- **What is kept** is the sign: the numbers of its sentence and the ids of the
+  tasks behind it. Nobody else's numbers are written down, and there is no score
+  or profile of a person. An open sign gets today's numbers each day and is
+  removed when it holds no longer or the person has left. A decided one is
+  removed after 180 days; the trail keeps the decision.
+- **Nothing happens by itself.** No pay is held, nobody is taken off, nobody gets
+  a notice. "Have all further work reviewed" sets `AnnotatorHold.reviewAllAt`
+  (see "Automations", where it is ended too), for both people of a pair.
+  Work that was handed in, its reviews and its pay stay as they are.
+- **Put aside means aside.** `WorkSign.until` is the claim of the newest work that
+  was looked at. After a decision, either one, work up to there counts for no
+  further sign of that sort, and a new sign needs at least as much new work as
+  the old one had. Labels and rows are one sort. A revision does not make work new.
+- **Who sees them.** Admins and project managers. Annotators never do, and no page
+  or message tells them that there are signs. Reviewers do not either: somebody
+  who knows of a sign reviews by it, and their decisions are what the manager
+  needs to judge it. Nobody is shown a sign about themselves, a manager who
+  labels included, and deciding one is "not found" for them; the trail, which
+  managers read, does name it once somebody has decided.
+- **Reviewers' own decisions** are not looked at. Spot checks and quality audits
+  are for that.
+
 ## Keeping an eye on things
 
 - The dashboard shows managers a **needs attention** list: submissions waiting
   for review for more than a day, annotators whose gold accuracy is below
-  80% after at least three gold tasks, and batches the people they are for
-  cannot finish (see "Who a batch is for").
+  80% after at least three gold tasks, batches the people they are for
+  cannot finish (see "Who a batch is for"), and people whose work has a sign to
+  look at (see "Signs of careless work").
 - Every project has an **activity** tab, and admins have `/audit` for the
   whole organisation. See "Audit trail" below.
 - Sign-in attempts are rate limited per email (ten failures per fifteen
@@ -1834,12 +2047,18 @@ tenth of a second.
   rows of the pay report for all time, added up per block by the database and
   priced by the same `computePayouts`. An hourly project closed month by month
   can differ from it by a cent per block and month, as each is rounded alone.
+  The pay for its reviews and the pay lines that name the project are added
+  (`projectExtras` in `app/models/pay-report.server.ts`) and shown apart. The
+  budget is compared with all of it.
 - **The cost to finish** (`app/domain/cost-forecast.ts`) is an estimate and
   the page says so. The low end pays for the answers still needed at the
   project's rate of today, plus what is handed in at its frozen rates. The
   high end adds the extra annotators to expect and gold tasks at their share
   of the last four weeks. An hourly project takes the time per answer from
-  the same days as the forecast.
+  the same days as the forecast. Where reviews are paid, the decisions to come
+  are added at today's rate: the low end goes by the shares the settings ask
+  for, the high end by the decisions per accepted answer of the last four
+  weeks when that is more. Pay lines are not forecast.
 - **Who sees what.** Money and the budget need `viewPayouts` and are not even
   loaded for a reviewer, who sees the work, the range and the due date.
 - **Due date and budget** (`Project.dueDate`, `budgetCents`) have a form of
@@ -1858,12 +2077,13 @@ tenth of a second.
 
 `RateLimiter` in `app/lib/rate-limit.server.ts` counts in PostgreSQL, so
 every app process shares one count and a restart does not clear a lockout.
-There are six: `login` (ten wrong passwords per email and client address
+There are ten: `login` (ten wrong passwords per email and client address
 per fifteen minutes), `login-email` (wrong passwords per email from
 anywhere), `two-step` (five wrong codes per account and client address per
 fifteen minutes), `two-step-account` (twenty wrong codes per account per
-hour), `api` (120 requests a minute per token) and `comment` (thirty comments
-and edits per person per ten minutes).
+hour), `api` (120 requests a minute per token), `comment` (thirty comments
+and edits per person per ten minutes), and `forgot`, `forgot-address`,
+`forgot-email` and `invite` (see "Mail").
 
 - **Sign-in** reserves a try per email and client address before the
   password is checked, in the one `hit` statement, so a burst of parallel
@@ -1977,7 +2197,7 @@ number is no session: pages redirect to the sign-in page as for a cookie that
 expired.
 
 - **The number goes up** when an admin sets someone's password, when a person
-  changes their own, with "Sign out everywhere" on the account page and with
+  changes their own or sets one with a link from a mail, with "Sign out everywhere" on the account page and with
   "End sessions" for a person on People. Every cookie made before stops
   counting at the next request, in every browser.
 - **The tab that changed its own password** gets a new cookie with the new
@@ -2008,9 +2228,108 @@ expired.
 - **Not here**: a list of sessions with device and time. That needs a table of
   sessions and a write on every sign-in, which a version number does not.
 
+## Access for clients
+
+A client is the customer a project is done for. The role `CLIENT` starts with
+nothing allowed, and everything a client gets is on pages of their own. The
+rules are in `app/domain/client-access.ts`, the data access in
+`app/models/client-*.server.ts`, the pages in `app/routes/client-*.tsx`.
+
+**Refused by default.** `requireUser(request)` answers a client with 403. A
+page lets them in only with `requireUser(request, { clients: true })`, and the
+API has no such way in. `requireProject` finds no project for them, since they
+are on a project through `ProjectClient` and never through `ProjectMember`; so
+no list, count or notice about the people on a project can hold one either.
+`requireClientProject` is the only way to a project: added to it, in the same
+organisation, and the project active or paused. Everything else is 404.
+
+`tests/integration/client-walk.test.ts` keeps it that way. It builds its list
+from `app/routes.ts` and calls every loader and every action as a client, with
+every `intent` it finds in the source. Whatever is not refused has to be in the
+`OPEN` list there, with a reason, and nothing in the database may have changed.
+**A new page needs nothing to be closed to clients; a page that lets them in
+fails the test until it is on the list.** Another test there looks through what
+the open pages send for names, addresses, gold tasks and pay.
+
+**What goes out** is picked field by field (`client-view.server.ts`), because
+whatever a loader returns can be read in the page's source. Left out are:
+
+- gold and qualification tasks, in every list, count and file (`CLIENT_TASKS`),
+  and with them task numbers, where a gold task would be a gap. A gold task
+  answers like one that does not exist. One thing stays visible: when rows of
+  the client's own file are turned into gold tasks they are missing from what
+  the client sees, and a client who compares notices that. A copy ("Use
+  ticked as gold") leaves the original where it is.
+- names and ids. Whoever labeled is "Annotator 1", other staff "Reviewer 1"
+  (`clientNames`). A number is given when it is first needed, in an order that
+  says nothing, stays for the life of the project and goes to nobody else.
+  Clients read each other's names. Annotators read "The client" in a thread;
+  reviewers and managers read the name.
+- times of single tasks, review decisions, scores, pay, holds on people and
+  proposals about them.
+
+Text that people wrote goes through `withoutNames`: full names and addresses of
+the staff, and the first names of those who take part, become what the client
+calls them, or "someone". A nickname or a misspelt name stays, which the
+manager is told before opening a thread. The names of projects and batches are
+shown as they are; the project's description and an audit's name are not.
+
+**Batches.** A client can decide on a batch once all its ordinary tasks are
+complete. A decision is a `ClientVerdict` with a round number; the one that
+stands is `Batch.clientDecision`. The form posts the round it was drawn for, so
+the second of two people, or a form posted twice, gets 409. Marks on single
+tasks are seen by clients only, until the batch is sent back with them, and a
+batch with marks cannot be accepted.
+
+**What was sent back is about the result, not about anybody's work.** A client
+sees the result of a task, which can come from three people and a reviewer, and
+decides long after the work was accepted and maybe paid. So a send-back opens no
+submission again: review status, payable date, rate and pay run stay, and the
+annotators are told nothing and asked nothing. The tasks wait in a list of
+their own on the review queue. A reviewer keeps the result or gives the task
+another one, and answers the client in both cases. The new result is stored
+like one from adjudication, so later reviews and disputes leave it alone, and
+the task stays complete. When the last one is settled the batch is the client's
+to decide on again, and they are told. A manager can keep all that is left with
+one answer.
+
+Who may settle one (`settleRefusal`): never someone with a submission on the
+task. With review stages it goes to the last stage, where the work was
+accepted: its people or a manager, and nobody who decided on it in another
+stage. Whoever accepted it in the last stage may look again, as when work
+comes back to a stage. Nothing is reserved; the second of two answers gets 409.
+
+**An accepted batch is not locked.** A dispute settled in favour of an
+annotator, a correction or an adjudication can still change a result: these are
+other people's rights, and a client's signature must not decide about their
+pay. But it is said. `taskChanged` calls `resultChanged`, which keeps a
+`ClientChange` with what had been accepted; the batch then reads "Accepted,
+changed since" for both sides, the task shows both results, and the first
+change tells the clients and the managers. A result that comes back to what was
+accepted takes the note away. The client can accept the batch as it is now or
+send it back. Refused is only moving tasks into or out of a batch with a
+decision, since that would change what was decided on.
+
+**Locks.** A decision takes the batch's row `FOR NO KEY UPDATE` and no task.
+A change of a result has the task's row already and then takes the batch's
+`FOR SHARE`, and settling takes the task and then the batch, so the order is
+always the same. `resultChanged` takes no lock in a project without clients
+and without decisions.
+
+**Opened by a manager, one by one:** the result of a closed audit that is not
+about one person, the downloads (`Project.clientsMayExport`), and a comment
+thread, as a whole, with everything written in it before; not a thread on a gold
+task or on the manager's own work. Clients answer in it and cannot start one.
+
+**Changing the role.** Someone who has labeled or reviewed in the organisation
+cannot become a client: they know names and gold tasks. For anyone else the
+change takes them off projects, teams and batches and revokes their tokens,
+and notifications of the earlier role are no longer shown. A client who gets
+another role is taken off their projects as a client.
+
 ## Notifications
 
-The app sends no mail. People are told about their work inside it: a
+People are told about their work inside the app: a
 `Notification` row (person, organisation, kind, project, link, detail,
 created, read) is written in the same transaction as the event, through
 `notify` in `app/models/notifications.server.ts`, so a refused or rolled
@@ -2040,16 +2359,107 @@ after the settings save has committed and do not hold the project row.
 | An automation that tells someone                | whom it names, never annotators              |
 | A proposal of an automation                     | the admins and managers, not who it is about |
 | An automation that turned itself off            | who made it, or else admins and managers     |
+| A pay line that counts, or a minus carried over | the person whose pay it is                   |
+| A pay line that waits for a second admin        | the admins who may approve it                |
+| A pay line approved or declined                 | the admin who made it                        |
+| A changed amount for the second admin           | the other admins                             |
 | A comment                                       | see "Comments on tasks"                      |
+| A client accepts a batch or sends it back       | the organisation's admins and managers       |
+| A batch is finished, or settled after a return  | the clients of the project                   |
+| The first result changed in an accepted batch   | the clients, and the admins and managers     |
+| A thread opened to clients, or a comment in it  | the clients of the project                   |
 
 A notification holds what its sentence needs (a task number, an outcome,
-two scores, who acted), never an answer, feedback or a reason. A rescore
+two scores, who acted), never an answer, feedback, a reason or an amount of
+pay. A rescore
 says the task was gold, which gold feedback already tells the annotator
 after they hand it in; without feedback no notice is written, or it would
 mark which tasks were gold. A dispute goes to the managers and not to every
 reviewer who could settle it; reviewers see the count on the Disputes tab.
-Mail through an SMTP server the owner runs was left out: it brings bounces
-and unsubscribing, and can be a later item.
+Which of them go out by mail, and with what words, is under "Mail".
+
+## Mail
+
+Off unless `SMTP_URL`, `MAIL_FROM` and `PUBLIC_URL` are all right
+(`mailSettings` in `lib/mail.server.ts`, read when needed). Without `SMTP_URL`
+no page mentions mail, the two pages of it answer 404 and `notify` does what it
+did before. With `SMTP_URL` and one of the others missing it is off too, and
+People tells the admins why. What the mails say is `domain/mail.ts`, the links
+are `models/mail.server.ts`, the notices `models/mail-notices.server.ts`.
+
+- **What a mail holds.** A mailbox is outside of everything this app controls.
+  A mail says that something happened and in which project, and links to it. It
+  has no task data, answer, feedback, score, comment, message of an automation,
+  no name of who did it and nobody a proposal is about. `NOTICE_MAIL` decides
+  this for every kind of notification, with the line the mail has for it, and
+  does not compile without an answer for a new kind. `gold.rescored` is `null`:
+  it is never mailed, since it says which work was a gold task, and the account
+  page does not mention it. The tests put a marked text into every field a
+  notification can carry and look for it in the mail.
+- **Headers.** Subjects are the constants of `MAIL_SUBJECTS` and are checked
+  once more before sending. The recipient is one address that passes
+  `isMailAddress` (ASCII, no name, no comment, no second address, no line
+  break), given to the client as an object, so it is never parsed. Names people
+  typed (organisation, project) are only in the body, on one line, cut at 80
+  characters and without `://`, so an organisation cannot be named like a link.
+  Mails are plain text.
+- **The client** is `nodemailer`, which has no dependencies of its own. SMTP
+  with STARTTLS, sign-in and encodings is not something to write again. TLS is
+  required unless `SMTP_ALLOW_PLAIN=true`, and certificates are checked. What the
+  client reports can hold an address or text of the server, so the job keeps
+  words of our own and the code.
+- **Links** (`MailToken`). 32 random bytes, of which the database has the
+  SHA-256. The job that sends the mail makes the token: a payload with one in it
+  would leave it in the `Job` table. A link works once, until `expiresAt` (seven
+  days for an invitation, an hour for a forgotten password) and only while
+  `User.sessionVersion` is the number it was made under. That number goes up with
+  every password change, with signing out everywhere and when a person is
+  removed, so all of these end the links that are out without knowing about
+  them. Asking for another link does not end the first, or whoever asks in your
+  name could keep you out.
+- **Using one.** Opening the page changes nothing, because mail scanners open
+  links. The post writes the password on the condition that the session version is
+  still the one it read, so of two posts one wins. It signs nobody in: it ends
+  the session of that browser and leads to the sign-in page, which asks for the
+  password and then for the second step. The page is not cached and sends no
+  `Referer`, and `docker/server.mjs` keeps the token out of the access log.
+- **The same answer for every email.** `/forgot-password` looks nothing up: it
+  counts, writes a `mail-reset` job with the address and answers. Only the job
+  finds out whether there is an account. The loop is not woken for it, so what
+  it does next cannot be measured on the answer. The job removes its own row,
+  since it holds an address somebody typed.
+- **Limits.** `forgot`: five requests per email and client address per fifteen
+  minutes, like the sign-in, and `forgot-address`: thirty per client address
+  over all emails. Both answer 429. `forgot-email`: three mails per email per
+  hour from anywhere; past that the answer stays the usual one and no mail goes
+  out, and the links of the three are still good. `invite`: five invitations per
+  email per hour.
+- **Invitations.** A new account gets a random password nobody has seen, and
+  `User.invitePending` until a password is set, by the link or by an admin. The
+  account and the job are written in one transaction. Someone who has an account
+  gets a mail that says so, without a link that sets a password: an admin of one
+  organisation has no business with it. `inviteStates` reads how an invitation
+  stands from its newest job and token. Nobody who has not taken up their
+  invitation gets notices, since the address may be wrong.
+- **Notices.** `notify` writes a `MailNotice` next to each notification its
+  person wants by mail, in the same transaction and without a lock. "At once" adds a
+  job for two minutes later, which takes everything of that person that waits:
+  a burst is one mail. "Once a day" waits for `mail-org-day`, which makes a job
+  per person at `Organization.mailHour`. A job first writes its id on the rows it
+  takes, in one update, so two at once never mail the same notice, and removes
+  them once the mail is out. What was read in the app meanwhile, or is not
+  wanted by mail any more, is left out. A process that stops between the two
+  sends the mail again, with the same Message-ID.
+- **The hour** is one per organisation and in UTC, like every date in the app.
+  `mail-day` queues the day's jobs when the day begins, so a change counts from
+  the next day.
+- **Failures.** Ten tries over about three hours (six over a quarter of an hour
+  for a forgotten password); an address the server refuses for good is not tried
+  again. `mail-day` removes notices that waited three days, and links and jobs
+  a week after their end.
+- **Not here**: unsubscribing without signing in, handling of bounces, checking
+  that an address belongs to the person, and a mail when someone's password was
+  changed.
 
 ## Audit trail
 
@@ -2072,11 +2482,19 @@ turns an entry into the sentence both pages show, and covers every action.
   sign-ins and lockouts; edits of the categories for what was wrong; quality
   audits made and closed, and reviewers asked
   to work on one or taken off it; and the downloads of labels, the quality
-  table, the pay report and the results of a quality audit; project templates
-  saved, imported, renamed, removed and downloaded. Tasks settled in adjudication or sent there by hand are
+  table, the pay report, the results by model and the results of a quality audit;
+  the columns that name the models; project templates
+  saved, imported, renamed, removed and downloaded; versions of the dataset
+  made, renamed, deleted and downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and
-  what managers decided about their proposals. An automation has no account:
+  what managers decided about their proposals; and what a manager did with a
+  sign of careless work, with the reason when it was put aside; and clients
+  added and removed, what they may download and did download, their decisions,
+  the tasks settled after one, and threads and audits opened to them. Pay lines
+  made and decided on are in it with their amount, and so is a change of the
+  amount from which a second admin is needed; the reason stays with the line,
+  which is kept as long. An automation has no account:
   its entries have no `actorId` and name it in `actorName`.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
@@ -2112,14 +2530,86 @@ turns an entry into the sentence both pages show, and covers every action.
   organisation, so no entry of another one comes back.
 - **How long**: for ever, until size is a problem.
 
+## Versions of a dataset
+
+A version keeps the results of a project's finished tasks as they are at one
+moment (`models/dataset-versions.server.ts`; the rules of the split and of
+comparing are in `domain/dataset-versions.ts`).
+
+- **One moment.** The job `dataset-version` reads everything in one
+  transaction with one snapshot (repeatable read), the schema included, through
+  `exportTasks`, so what an export takes and how an answer is decided is said
+  once. Work that is committed meanwhile is not seen. The writes are
+  transactions of their own beside it, 500 tasks each, which gives the
+  progress. A version is `READY` with its last write; every attempt before that
+  starts over with a new snapshot. `takenAt` is the moment of the snapshot, not
+  of the button.
+- **What is kept.** `DatasetItem` is a small row per task and version.
+  `DatasetResult` holds the rest (consensus, agreement, annotations, batch name,
+  suggestion), with an id that is a hash of the task and the content, so
+  versions between which nothing happened to a task share one row.
+  `DatasetAnswer` holds each distinct answer of the project once, keyed by its
+  hash. Annotators are kept by id; pseudonyms and addresses are made at the
+  download.
+- **Never changed.** Triggers refuse every update of the three, and of a ready
+  version all but its name, note and deletion. An import never changes the data
+  of a task, so the data and the external id are read from the task.
+- **Gaps.** A deleted task takes its results along (`ON DELETE CASCADE`) and
+  leaves its items with an empty `resultId` (`SET NULL`, the one change the
+  trigger lets through): number, id and part, nothing it said. The answers only
+  it had go with the next sweep.
+- **The sweep** (`dataset-sweep`, after a deletion and once a day) removes the
+  contents of deleted versions, results without a version and answers without a
+  result. It and the writing of a page exclude each other with an advisory lock
+  per project, or an answer could go just when a page points at it.
+- **Locks**: the job's row, the advisory lock, the version's row, then answers
+  and results in key order. Tasks are locked `FOR KEY SHARE`, which neither a
+  claim nor a submission waits for; only deleting a task does.
+- **Files** go through `versionTasks` into the writers of `domain/export.ts`,
+  with the version's schema, project name and date. The rows are counted before
+  the first byte; if the version is deleted while it is read, the download
+  breaks off and does not end like a whole one.
+- **The split** is `splitPoint`, a hash of the external id or else the task id.
+  The shares belong to the project: the first version sets them and later ones
+  copy them, under the lock that also gives the number. With other shares tasks
+  would move between parts, so they are only free again once no version is left.
+- **Comparing** joins the items of two versions by task in the database and
+  leaves out those that point at the same result. "Changed" is about the label
+  as the label formats take it (`finalLabel`); other differences are listed
+  apart.
+- **Deleting** keeps the row with its number, name and who did it, so a number
+  never means two things. The maker and admins may (`mayDeleteVersion`);
+  making and renaming is for `manageProjects`, reading for `exportLabels`.
+- **Measured** with 40,180 finished tasks with two answers each, on a machine
+  that was busy with much else: making a version took about 40 s in the
+  background, a download as JSON Lines 7 s (28 MB, against 14 s for the live
+  export), the counts of a comparison 0.2 s, and any page of it 0.15 s. Four
+  versions, one of them after half of the labels changed, took 85 MB.
+
 ## JSON API
 
-- `apiRoute(access, handler)` in `app/lib/api.server.ts` marks a route as
-  part of the API. Only such routes take a token, and each one says whether
-  it reads or writes. It allows only `GET`/`HEAD` for reading and `POST` for
-  writing, refuses a read-only token for writing (the one place that rule
-  lives), and turns what the handler throws into JSON with its status (a
-  redirect becomes 401).
+- **One table.** `ENDPOINTS` in `app/domain/api-endpoints.ts` has every call
+  with its method, path, scope, parameters and bodies; the zod schemas of the
+  bodies are in `domain/api-schemas.ts`. `apiRoute(ENDPOINTS.x, handler)` in
+  `app/lib/api.server.ts` makes a loader or an action of an entry: it allows
+  only the entry's method, asks for its scope (the one place that is done),
+  checks the parameters and the body, and types what the handler gets and
+  answers. A write passes `may` as well, which asks for the role before the
+  body is read and before an earlier answer is given out. What a handler
+  throws becomes JSON with its status (a redirect becomes 401).
+- **The description is made from it.** `domain/openapi.ts` makes the OpenAPI
+  document (`/api/v1/openapi.json`) and `docs/api-calls.md` from the same
+  table and schemas. `npm run docs:api` writes the page, and a test fails when
+  it is old. Tests call the API through `tests/integration/api-client.ts`,
+  which compares every answer with what the description says about it, with
+  no unknown fields allowed; another test asks that every success of every
+  call was seen, and that `routes.ts` and the table have the same addresses.
+- **Scopes** (`domain/api-scopes.ts`) stand beside each other. `READ` and
+  `IMPORT` are what tokens could do before; every call added since then needs
+  `MANAGE`, the reads among them too, so no old token can do more than it
+  could. Only the versions of the dataset take `READ`, which could download
+  their labels before. `ApiToken.readOnly` is still written, for going back a version, and
+  nothing reads it.
 - `requireApiUser` in `app/lib/auth.server.ts` is the only code that reads a
   token, and it only says who it is. It hashes the token, refuses a revoked
   or expired one or one whose person left the organisation, applies the
@@ -2132,8 +2622,35 @@ turns an entry into the sentence both pages show, and covers every action.
 - The API does not have checks of its own. The import page and the API both
   call `importFile` (`app/models/import.server.ts`), the download route and
   the API both call `labelExport`, the task page and the task lookup both
-  call `requireTaskViewer`, and the project routes call `requireProject` and
-  `listProjects` like the pages.
+  call `requireTaskViewer`, the settings page and the API both call
+  `createProject`, `updateProject` and `setProjectStatus`, and gold answers go
+  through `editGoldIn` from both. `changeBatch`, `setGoldAnswers` and
+  `handInSuggestions` put what the pages do one by one into one transaction.
+- **Two people, one form.** `settingsVersion` (`project-settings.server.ts`)
+  is a hash over the settings a form or a PATCH writes. The API gives it out
+  as the `ETag`, the settings page has it in a hidden field, and
+  `updateProject` compares it with what is stored after it has locked the
+  project row. So of two saves that went out from the same settings, one is
+  refused and says so. It is a hash and not a counter, so whatever else writes
+  a setting counts too, and what is not on the form (the checks, the
+  categories) does not get in the way. The page takes a second press as "save
+  mine anyway".
+- **Idempotency keys** are in `ApiAnswer`, per token, with a hash of the
+  request and the answer it got. A model function that changes something takes
+  an `ApiCall` and calls `keep` with its result as the last thing in its
+  transaction, so change, audit entry and stored answer are there together or
+  not at all. The key is unique: of two requests at once the slower one is
+  undone and answers with what the faster one did. Answers older than 30 days
+  go when the token writes again. An import keeps its key on the batch.
+- **The audit trail** says which token it was: `logActivity` takes `token` and
+  puts its id and name in the entry, also in entries of the pages' own kinds.
+- **What a write by API may not give away.** A regular task becomes gold only
+  while nobody was ever given it (any assignment counts), while it does not
+  lack a suggestion that others in its batch have, and while the batch keeps
+  other open tasks. Suggestions go only to tasks nobody was given and not to a
+  batch with a held-out share; gold tasks take them like any other, their list
+  does not mark them, and a batch does not hand out tasks with some gold still
+  without (see "Suggested answers").
 - `ApiToken` keeps the SHA-256 of a token (`tokenHash`, unique) and its first
   characters, never the token. `lastUsedAt` is written at most once a minute.
 - An upload with `Idempotency-Key` stores the key and the SHA-256 of the body
@@ -2203,6 +2720,14 @@ breaking one of them loses backups:
 - A row is in the next dump, not its own, so a restored database lists the
   runs up to the dump before the restored one, and the dashboard says so.
   The script keeps the newest 500 rows.
+
+- Pictures the app keeps in a folder are copied after the dump, never before:
+  later ones are copied too much, earlier ones would be missing. The list of a
+  dump is written once all of its pictures are copied, and a copy is only
+  removed when every dump has a list and none names it. A copy that fails makes
+  the row of the dump a failure, so that admins hear of it, but does not count
+  as a failed dump for the loop: a new dump a minute later would push out an old
+  one each time.
 
 `docker/check-backup-loop.sh` checks the loop, the pruning and the restore
 with stand-ins for the database tools, a pretend set of databases and dump
@@ -2350,8 +2875,13 @@ was closed, or as not paid yet. A closing is in the audit trail
   the whole organisation. Work a run paid keeps its run, payable date,
   active time, rate, pay mode and status (`Assignment_paid_is_final`); a
   gold rescore or an overturned correction that leaves it accepted is still
-  allowed. A run is never reopened. Mistakes and bonuses would need
-  adjustment lines, which are not built yet.
+  allowed. A run is never reopened. Mistakes and bonuses are pay lines (see
+  "Pay lines"), which are paid with the next run.
+- **It pays reviews and pay lines too.** The close reads and marks the
+  `ReviewPay` and `PayLine` rows of the period in the same way as the work.
+  Reviews become `PayRunLine`s of the kind `REVIEW`; pay lines are in the run
+  as they are, since they never change. `PayRun.totalCents` is what is paid:
+  each person's total, or nothing where it is below zero.
 - **Late credit goes to the next run.** Nothing may become payable inside a
   closed period. When a write gives work a payable date on a day a run
   covers (a resubmission of work taken back keeps the date of its first
@@ -2364,7 +2894,8 @@ was closed, or as not paid yet. A closing is in the audit trail
   transaction advisory lock on `pay-run:<orgId>`) exclusively, then the
   assignment rows of the period in id order with `FOR NO KEY UPDATE` (so the
   foreign-key checks of reviews, disputes, spot checks and rescores on those
-  rows do not wait), and no task row or work clock. Every write that sets a
+  rows do not wait), then the pay for reviews and the pay lines of the period,
+  each in id order, and no task row or work clock. Every write that sets a
   payable date takes the same lock shared, in the trigger above, so a close
   and such a write run one after the other: either the write sees the run
   and moves the date, or the close sees the written date and pays it.
@@ -2378,7 +2909,86 @@ was closed, or as not paid yet. A closing is in the audit trail
   a resubmission, a manager's release); taking work back clears the date,
   which takes no lock; an overturned correction keeps its date. A future
   write that moves the payable date of work that is already payable has to
-  take the pay run lock before its rows.
+  take the pay run lock before its rows. The pay for a review is a new row in
+  the transaction of the decision and takes the lock in the same place.
+
+## Pay lines
+
+A bonus or a correction is a `PayLine`: a person, an amount in whole cents
+with its sign, a reason, a day, and a project if it is about one. Admins make
+them on `/payouts/lines` (`app/models/pay-lines.server.ts`, the rules in
+`app/domain/pay-lines.ts`); project managers read them there. The person sees
+the line with its reason on `/earnings`.
+
+- **Never changed.** A line that is wrong is put right by another one; "Put
+  right" fills in the form with the opposite. Triggers refuse any other
+  `UPDATE`, and every `DELETE` and `TRUNCATE`, except the cascade of deleting
+  the organisation. The one thing written later is the second admin's
+  decision and the run, each once. A line keeps names and ids without foreign
+  keys, so deleting a project or an account takes nothing away from it.
+- **Made once.** The form carries a key that is unique in the organisation.
+  The same form again gets the line it made; the same key with other values is
+  refused with 409.
+- **The sign is a choice.** The amount is typed without one and the form asks
+  whether it adds or takes off, so a forgotten minus is no bonus.
+- **Nobody for themselves.** The maker is never the person the line is for,
+  and the second admin is neither of them. Both are `CHECK`s as well.
+- **A second admin** is needed for a line over
+  `Organization.payLineLimitCents`, either way: $100 to begin with, 0 for
+  every line, empty for none. The line waits and counts for nothing until
+  another admin approves it; its person hears of it only then. Its maker can
+  withdraw it.
+- **An organisation with one admin** makes lines up to the amount alone. Over
+  it nobody could approve, so the line is refused and the page says what to
+  do: make somebody else an admin, or raise the amount. One admin can do
+  either, so this is no lock against an admin who means harm. It makes them
+  leave a trace: both are in the audit trail, and a changed amount is told to
+  the other admins. Several small lines are not added up.
+- **Lines and a close at the same moment.** A line can be dated up to 92 days
+  back. Making and approving one takes the pay run lock shared, and a trigger
+  moves a day inside a closed run to the moment of the write. So the close
+  sees the line and pays it, or the line sees the run and counts from now.
+- **Below zero.** Nobody's total is taken off what others get, and nobody is
+  asked to pay. A close whose total for a person is below zero pays them
+  nothing and makes a line of the kind `CARRY` over the rest, dated the first
+  moment after the run (or now, when that day is closed too). The closed
+  period shows it as carried over and comes to nothing, the next one starts
+  with it, and the earnings page explains it. It goes on until later pay
+  covers it. For somebody who left, an admin can write it off with a line that
+  adds as much.
+- **Gaps.** A line or a carried amount in days that no run covers would be
+  missed when periods are closed with a gap. `/payouts` says so when there is
+  one before the period it shows.
+- **Projects.** A line that names a project is in the cost of it on the
+  Progress page and counts against its budget. One that names none is in no
+  project's cost, and that page says so.
+- **The CSV** has the columns it always had while there is only work, so the
+  file of an older run stays the same. As soon as a row is something else, all
+  rows get `type`, `day` and `reason` behind the others.
+
+### Pay for reviews
+
+`Project.reviewRateCents` pays reviewers for each decision. It is empty, and
+off, unless a manager sets it. `payForDecision` in
+`app/models/review-pay.server.ts` writes a `ReviewPay` row in the transaction
+of the decision, with the rate of that moment, which never changes after.
+
+- **What is paid**: every decision in the review queue (approved, fixed, sent
+  back, returned to the stage before), in every stage. A decision that a
+  dispute overturns stays paid: the reading was done, and pay that hangs on
+  the outcome would make a reviewer argue for their own.
+- **What is not**: spot checks, quality audits, adjudication and settling
+  disputes. A reviewer picks spot checks and disputes themselves, so a rate
+  would pay for picking many; a manager asks for the others and can add a pay
+  line for them.
+- **Who is not paid**: admins and project managers, since they set the rate.
+- **Not by the hour.** Pay by time needs a time that is measured and the rule
+  that no minute is paid twice (`CreditedInterval`). The review page measures
+  no active time, and a hold is renewed while the page is open, so the only
+  time there is would be how long a tab was open. Until the page measures work
+  as the labeling page does, there is a rate per decision only.
+- **A table of its own**, and not columns on `Review`: what loads a review to
+  show it to an annotator cannot carry its pay along by accident.
 
 ## Changing the schema once work exists
 
@@ -2599,7 +3209,8 @@ Everything kind-specific goes through a `switch (schema.kind)`, so TypeScript
 points at every place that needs a new branch once the kind is added to the
 schema union:
 
-1. `app/domain/task-schema.ts`: the zod schema, `requiredFields`, a template.
+1. `app/domain/task-schema.ts`: the zod schema, `requiredFields`, a template,
+   and in `content-hash.ts` which fields make two tasks the same.
 2. `app/domain/answers.ts`: the answer type and its validator, and
    `app/domain/drafts.ts`: how an unfinished answer is read back.
 3. `app/domain/consensus.ts`, `gold.ts`, `agreement.ts`: how answers merge,
@@ -2622,6 +3233,12 @@ schema union:
    does not (`suggesterFor`).
 10. A `TaskKind` enum value and a migration, and its name in `KIND_NAMES`
     (`app/lib/format.ts`), which is keyed by that enum.
+11. `tests/browser/kinds.ts`: how it is labeled and revised by hand, for the
+    browser test that takes a task of each kind to the export.
+
+12. `app/domain/work-signs.ts`: which signs of careless work make sense for it:
+    what counts as one answer, what has to be read, and when two wrong answers
+    are the same. The table at the top of the file says so for every kind.
 
 TypeScript finds the places above. It does not find these, which compare
 the kind with `===` or ask for one field and have to be checked by hand:

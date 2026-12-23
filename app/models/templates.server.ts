@@ -73,7 +73,7 @@ export type PickedTemplate = TemplateLabel & {
   ref: string;
   setup: ProjectSetup;
   /** null when it does not say: one from a file or from the app */
-  pay: { payMode: PayMode; rateCents: number } | null;
+  pay: { payMode: PayMode; rateCents: number; reviewRateCents: number | null } | null;
   /** made-up rows for the preview; only the app's own templates have any */
   examples: Array<Record<string, unknown>>;
 };
@@ -93,13 +93,13 @@ export async function findTemplate(
   if (!row) return 'missing';
   const { setup } = readSetup(row.setup);
   if (!setup) return 'unreadable';
-  const { name, description, payMode, rateCents } = row;
+  const { name, description, payMode, rateCents, reviewRateCents } = row;
   return {
     ref,
     name,
     description,
     setup,
-    pay: payMode === null || rateCents === null ? null : { payMode, rateCents },
+    pay: payMode === null || rateCents === null ? null : { payMode, rateCents, reviewRateCents },
     examples: [],
   };
 }
@@ -160,6 +160,7 @@ async function addTemplate(
       setup: setup as unknown as Prisma.InputJsonValue,
       payMode: pay?.payMode,
       rateCents: pay?.rateCents,
+      reviewRateCents: pay?.reviewRateCents,
       createdById: actorId,
     },
   });
@@ -199,7 +200,11 @@ export async function saveAsTemplate(
       const saved = await addTemplate(tx, project.orgId, actorId, {
         ...label.value,
         setup,
-        pay: { payMode: row.payMode, rateCents: row.rateCents },
+        pay: {
+          payMode: row.payMode,
+          rateCents: row.rateCents,
+          reviewRateCents: row.reviewRateCents,
+        },
       });
       if (!saved.ok) return saved;
       await logActivity(tx, {

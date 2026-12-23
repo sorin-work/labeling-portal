@@ -85,7 +85,7 @@ describe('account', () => {
     const otherBrowser = await cookieFor(user, org.orgId);
     await createApiToken(org.orgId, user.id, {
       name: 'Nightly',
-      readOnly: true,
+      scopes: ['READ'],
       expiresInDays: null,
     });
     const result = await run(

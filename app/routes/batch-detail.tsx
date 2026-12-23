@@ -2,10 +2,12 @@ import type { Prisma } from '@prisma/client';
 import { data, Form, Link } from 'react-router';
 
 import { AudienceForm } from '~/components/audience-fields';
+import { ClientSidePanel } from '~/components/client/client-side-panel';
 import { LlmBatchLine } from '~/components/llm-suggest-form';
 import { Pagination } from '~/components/pagination';
 import { Alert, Badge, Button, EmptyState, Input, PageHeader } from '~/components/ui';
 import { coverageProblem, describeAudience, readAudience } from '~/domain/audience';
+import { duplicateNote, readDuplicateCounts } from '~/domain/duplicates';
 import { taskPreview } from '~/domain/preview';
 import { MAX_BATCH_PRIORITY, parseBatchPriority } from '~/domain/queue-order';
 import { refSuffix } from '~/domain/reference';
@@ -29,6 +31,7 @@ import {
   setBatchPriority,
 } from '~/models/batches.server';
 import { logActivity } from '~/models/activity.server';
+import { clientSideOfBatch } from '~/models/client-batches.server';
 import { openBatches, promoteToGold } from '~/models/gold.server';
 import { wakeJobs } from '~/lib/jobs.server';
 import { batchSuggestState } from '~/models/llm-suggest.server';
@@ -115,6 +118,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   });
 
   const audience = (await audiencesOf([batch])).get(batch.id)!;
+  const duplicates = readDuplicateCounts(batch.duplicates);
   const coverage = (await batchCoverage({ batchId: batch.id })).get(batch.id);
   const isTest =
     (await prisma.task.count({ where: { batchId: batch.id, isQualification: true } })) > 0;
@@ -140,10 +144,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       pausedAt: batch.pausedAt,
       prelabelState: batch.prelabelState,
       prelabelNote: batch.prelabelNote,
+      // what the import did with rows that were there already; empty when there were none
+      duplicates: duplicateNote(duplicates && { ...duplicates, complete: true }).trim(),
     },
     hasRule: project.prelabel !== null,
     model: await batchSuggestState(project.id, batch.id),
     standing: await batchStanding(batch.id),
+    client: await clientSideOfBatch(project.id, batch.id),
     status,
     q,
     page,
@@ -292,6 +299,7 @@ export async function action({ request, params }: Route.ActionArgs) {
   if (form.get('intent') !== 'delete') throw badRequest('Unknown action');
   const result = await deleteBatch(project.id, params.batchId, current.user.id);
   if (!result.ok) return data({ error: result.error }, { status: 409 });
+  wakeJobs();
   return redirectWithFlash(
     request,
     `/projects/${project.id}/batches`,
@@ -330,6 +338,9 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
         <div className="mb-4">
           <Alert>{actionData.error}</Alert>
         </div>
+      )}
+      {batch.duplicates && (
+        <p className="mb-4 text-sm text-slate-600">Import: {batch.duplicates}</p>
       )}
       {(loaderData.hasRule || batch.prelabelState) && (
         <Form
@@ -412,6 +423,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
         </div>
       )}
       {loaderData.audience && <AudienceForm {...loaderData.audience} />}
+      {loaderData.client && <ClientSidePanel projectId={projectId} side={loaderData.client} />}
       <div className="mb-3 flex flex-wrap items-center gap-1">
         {filters.map((f) => (
           <Link

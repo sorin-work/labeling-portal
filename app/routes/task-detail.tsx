@@ -13,6 +13,7 @@ import { parseAnswerJson, type Answer } from '~/domain/answers';
 import { pickedLabels } from '~/domain/error-categories';
 import { formatGoldScore, parseGoldReason } from '~/domain/gold';
 import { finalAnswer, isAccepted, isWaitingForReview, standingFix } from '~/domain/outcome';
+import { withoutModels } from '~/domain/model-columns';
 import { assignmentRef } from '~/domain/reference';
 import { releaseConfirmation, spokenDuration } from '~/domain/release-claim';
 import { SPOT_CHECK_VERDICTS, spotCheckRefusal } from '~/domain/spot-check';
@@ -38,7 +39,9 @@ import {
   type AdjudicationChoice,
   type AdjudicationRefusal,
 } from '~/models/adjudication.server';
+import { openReturnOf } from '~/models/client-batches.server';
 import { projectCategories } from '~/models/error-categories.server';
+import { pageTaskData } from '~/models/files.server';
 import {
   applyRescore,
   editGoldAnswer,
@@ -107,6 +110,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         }
       : null;
   const stages = readStages(project.reviewStages);
+  // a manager reads the whole row, but not while the task waits for somebody to settle it
+  const forThem = (row: Record<string, unknown>) =>
+    canManage && task.status !== 'ADJUDICATION' ? row : withoutModels(project, row);
   const checks = await checksOf(project.id, task, task.assignments, current.user.id);
   const errorCategories = projectCategories(project);
 
@@ -114,6 +120,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     projectId: project.id,
     schema: projectSchema(project),
     gold,
+    // a client sent it back and nobody has looked at it since
+    clientReturn: can(role, 'review') ? await openReturnOf(project.id, task.id) : null,
     // the batch page is for managers; a reviewer reads only its name
     canOpenBatch: canManage,
     // where a gold copy of this task could go: batches that still have open tasks
@@ -134,7 +142,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       status: task.status,
       isGold: task.isGold,
       goldRetired: task.goldRetiredAt !== null,
-      data: task.data as Record<string, unknown>,
+      data: forThem(await pageTaskData(current.user.id, project, task)),
+      // as it is stored: a file by its name and not by an address of ten minutes
+      row: forThem(task.data as Record<string, unknown>),
       consensus: task.consensus as Answer | null,
       // while it waits for adjudication: what the majority says, not a result
       majority: task.majority as Answer | null,
@@ -464,6 +474,17 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
           </span>
         }
       />
+      {loaderData.clientReturn && (
+        <Alert tone="info">
+          The client sent the result of this task back.{' '}
+          <Link
+            to={`/projects/${projectId}/client-returns/${loaderData.clientReturn}`}
+            className="font-medium underline"
+          >
+            Look at it again
+          </Link>
+        </Alert>
+      )}
 
       {actionData?.error && <Alert>{actionData.error}</Alert>}
       {adjudication && (
@@ -682,7 +703,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
 
       <details className="rounded-lg bg-white p-4 text-sm ring-1 ring-slate-200">
         <summary className="cursor-pointer font-medium">Raw task data</summary>
-        <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(task.data, null, 2)}</pre>
+        <pre className="mt-2 overflow-x-auto text-xs">{JSON.stringify(task.row, null, 2)}</pre>
       </details>
     </div>
   );

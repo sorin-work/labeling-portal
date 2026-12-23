@@ -5,6 +5,8 @@ build
 .react-router
 site
 coverage
+test-results
+playwright-report
 .env
 .env.*
 !.env.example

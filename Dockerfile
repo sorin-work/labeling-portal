@@ -29,6 +29,8 @@ COPY --from=build --chown=node:node /app/app/domain ./app/domain
 COPY --chown=node:node docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 # where the entrypoint keeps a generated SESSION_SECRET; a volume in compose
 RUN mkdir -p /app/data && chown node:node /app/data
+# pictures, when FILES_DIR=/app/files; a volume in compose
+RUN mkdir -p /app/files && chown node:node /app/files
 # the worker service runs the background jobs from the same build
 COPY --chown=node:node docker/worker.mjs ./docker/worker.mjs
 # the web server, which hands the client's socket address to the app

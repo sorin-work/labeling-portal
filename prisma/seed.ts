@@ -7,6 +7,7 @@
 import { PrismaClient, type Prisma, type Role, type TaskKind } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+import { seedClients } from './seed-clients';
 import { seedInstructionVersions } from './seed-instructions';
 import { seedLayouts } from './seed-layouts';
 import {
@@ -18,11 +19,13 @@ import {
 import { seedReviewRounds } from './seed-review';
 import { seedAutomations } from './seed-automations';
 import { seedChecks } from './seed-checks';
+import { seedDatasetVersions } from './seed-dataset-versions';
 import { seedLlmCheck } from './seed-llm-check';
 import { seedLlmSuggest } from './seed-llm-suggest';
 import { seedProgressProject } from './seed-progress';
 import { seedQualityAudits } from './seed-quality-audits';
 import { seedComments } from './seed-comments';
+import { seedContentHashes } from './seed-duplicates';
 import { seedErrorCategories } from './seed-error-categories';
 import { parsePrelabel, suggest } from '../app/domain/prelabel';
 import { parseTaskSchema } from '../app/domain/task-schema';
@@ -43,10 +46,13 @@ import {
   sceneRows,
   streetRows,
 } from './seed-data';
+import { seedModelResults } from './seed-model-results';
+import { seedPay } from './seed-pay';
 import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
 import { seedTeams } from './seed-teams';
 import { seedTemplates } from './seed-templates';
+import { seedWorkSigns } from './seed-work-signs';
 
 const prisma = new PrismaClient();
 
@@ -59,6 +65,21 @@ const PEOPLE: Array<{ email: string; name: string; role: Role }> = [
   { email: 'annotator@example.com', name: 'Ana Lindqvist', role: 'ANNOTATOR' },
   { email: 'annotator2@example.com', name: 'Ben Okafor', role: 'ANNOTATOR' },
   { email: 'annotator3@example.com', name: 'Chen Wei', role: 'ANNOTATOR' },
+  { email: 'client@example.com', name: 'Carla Menezes', role: 'CLIENT' },
+];
+
+/** The projects as the lists show them, apart from two that are older. */
+const NEWEST_FIRST = [
+  'Travel support messages',
+  'Incident report severity',
+  'Four assistants compared',
+  'Assistant conversations',
+  'Support reply check',
+  'Street scene check',
+  'Street scene objects',
+  'Assistant response comparison',
+  'News entity tagging',
+  'Product review sentiment',
 ];
 
 async function main() {
@@ -302,9 +323,17 @@ async function main() {
       ...ids,
       manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
     });
+    if (spec.kind === 'TEXT_CLASSIFICATION') {
+      const manager = users.find((_, i) => PEOPLE[i].role === 'PROJECT_MANAGER')!;
+      await seedDatasetVersions(prisma, project.id, manager);
+    }
   }
 
   await seedProgressProject(prisma, org.id, {
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedModelResults(prisma, org.id, {
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
@@ -326,9 +355,38 @@ async function main() {
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
+  await seedClients(prisma, org.id, {
+    client: users[PEOPLE.findIndex((p) => p.role === 'CLIENT')].id,
+    manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  // after the stages: it pays the reviews of that project
+  await seedPay(prisma, org.id, {
+    admin: users[PEOPLE.findIndex((p) => p.role === 'ADMIN')].id,
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedWorkSigns(
+    prisma,
+    org.id,
+    users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  );
+
+  // last: every task is there now
+  await seedContentHashes(prisma, org.id);
+
+  // The lists show the newest project first. The order is fixed here, so that it
+  // is the same whatever the clock did while the data was made.
+  for (const [i, name] of NEWEST_FIRST.entries()) {
+    await prisma.project.updateMany({
+      where: { orgId: org.id, name },
+      data: { createdAt: new Date(org.createdAt.getTime() - i * 1000) },
+    });
+  }
 
   console.log(
-    `seeded ${org.name}: ${PEOPLE.length} users, ${projects.length + 2} projects (password: ${DEMO_PASSWORD})`,
+    `seeded ${org.name}: ${PEOPLE.length} users, ${await prisma.project.count()} projects (password: ${DEMO_PASSWORD})`,
   );
 }
 

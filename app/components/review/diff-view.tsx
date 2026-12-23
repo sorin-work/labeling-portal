@@ -5,6 +5,7 @@ import type { Box } from '~/domain/answers';
 import type { TaskSchema } from '~/domain/task-schema';
 import type { CompareKind } from '~/models/review-view.server';
 
+import { useImageFailed } from '../labeling/task-image';
 import { cx } from '../ui';
 
 /**
@@ -249,7 +250,7 @@ function MarkedPicture({
 }) {
   // the picture's own size, in whose pixels the boxes are stored
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { ref, src: shown, failed, onError } = useImageFailed(src);
   const measure = (img: HTMLImageElement | null) => {
     // an image from the cache can be there before React listens for `load`
     if (!size && img?.complete && img.naturalWidth > 0) {
@@ -303,12 +304,15 @@ function MarkedPicture({
     <div>
       <div className="relative inline-block max-w-full">
         <img
-          ref={measure}
-          src={src}
+          ref={(img) => {
+            ref.current = img;
+            measure(img);
+          }}
+          src={shown}
           alt="The boxes that differ, with the numbers of the list"
           className="block max-h-[60vh] max-w-full rounded-md ring-1 ring-slate-200"
           onLoad={(event) => measure(event.currentTarget)}
-          onError={() => setFailed(true)}
+          onError={onError}
         />
         {size && (
           <svg

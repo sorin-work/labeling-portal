@@ -170,7 +170,7 @@ describe('people admin', () => {
     const theirs = await cookieFor(ann, org.id);
     const token = await createApiToken(org.id, ann.id, {
       name: 'Nightly',
-      readOnly: true,
+      scopes: ['READ'],
       expiresInDays: null,
     });
     const ended = await run(
@@ -221,7 +221,7 @@ describe('people admin', () => {
     const other = await createMember(org.id, 'ANNOTATOR');
     const otherToken = await createApiToken(org.id, other.id, {
       name: 'Other',
-      readOnly: true,
+      scopes: ['READ'],
       expiresInDays: null,
     });
     const mismatched = await run(
@@ -243,7 +243,7 @@ describe('people admin', () => {
     const theirs = await cookieFor(ann, org.id);
     const token = await createApiToken(org.id, ann.id, {
       name: 'Nightly',
-      readOnly: true,
+      scopes: ['READ'],
       expiresInDays: null,
     });
     await run(
@@ -280,7 +280,7 @@ describe('people admin', () => {
     });
     const foreign = await createApiToken(elsewhere.id, ann.id, {
       name: 'Other org',
-      readOnly: true,
+      scopes: ['READ'],
       expiresInDays: null,
     });
     const revoke = await run(

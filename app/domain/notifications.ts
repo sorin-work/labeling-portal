@@ -1,6 +1,7 @@
 /**
- * Notifications inside the app: what each kind says. The app sends no mail;
- * a person sees these on `/notifications` and as a count in the header.
+ * Notifications inside the app: what each kind says. A person sees these on
+ * `/notifications` and as a count in the header. What a mail says about one is
+ * less, and is decided for every kind in `NOTICE_MAIL` (domain/mail.ts).
  *
  * A notification never holds an answer or a reason someone wrote, only what
  * the sentence needs: a task number, an outcome, two scores. A gold rescore
@@ -28,9 +29,34 @@ export const NOTIFICATION_KINDS = {
   'automation.proposal': 'Proposal from an automation',
   'automation.turned_off': 'Automation turned itself off',
   'webhook.off': 'Webhook turned off',
+  'client.accepted': 'Batch accepted by the client',
+  'client.sent_back': 'Batch sent back by the client',
+  'client.batch_ready': 'Batch ready for the client',
+  'client.batch_changed': 'Accepted batch changed',
+  'client.comment': 'Question for the client',
+  'pay.line': 'Bonus or correction in your pay',
+  'pay.carried': 'Pay carried over',
+  'pay.line_waiting': 'Pay line needs a second admin',
+  'pay.line_decided': 'Pay line decided',
+  'pay.limit': 'Second admin for pay lines changed',
 } as const;
 
 export type NotificationKind = keyof typeof NOTIFICATION_KINDS;
+
+/**
+ * Everything a client is ever shown. These name nobody. The others do, or say
+ * something about pay or gold tasks, and someone who had another role before
+ * may still have some.
+ */
+export const CLIENT_NOTIFICATIONS = [
+  'client.batch_ready',
+  'client.batch_changed',
+  'client.comment',
+] as const satisfies readonly NotificationKind[];
+
+export function isForClients(kind: string): boolean {
+  return (CLIENT_NOTIFICATIONS as readonly string[]).includes(kind);
+}
 
 /** Read notifications older than this are removed when the page is opened. */
 export const NOTIFICATION_RETENTION_DAYS = 90;
@@ -50,6 +76,7 @@ export function describeNotification(kind: string, detail: unknown): string {
   const project = typeof d.projectName === 'string' ? `“${d.projectName}”` : 'a project';
   const task = typeof d.position === 'number' ? `task #${d.position}` : 'a task';
   const who = typeof d.actorName === 'string' ? d.actorName : 'Someone';
+  const batch = typeof d.batchName === 'string' ? `the batch “${d.batchName}”` : 'a batch';
   switch (kind as NotificationKind) {
     case 'review.sent_back':
       return `${who} sent back your work on ${task} in ${project}. It needs changes.`;
@@ -108,6 +135,34 @@ export function describeNotification(kind: string, detail: unknown): string {
       return `The automation “${String(d.name)}” in ${project} failed several times in a row and turned itself off.`;
     case 'webhook.off':
       return `The webhook to ${String(d.host)} in ${project} was turned off: nothing reached it for a day.`;
+    case 'client.accepted':
+      return `${who} accepted ${batch} in ${project}.`;
+    case 'client.sent_back':
+      return `${who} sent back ${
+        d.tasks === 1 ? 'a task' : `${String(d.tasks)} tasks`
+      } of ${batch} in ${project}. The reviewers have to look at the results again.`;
+    // the three below are read by clients: no names of people in them
+    case 'client.batch_ready':
+      return d.again === true
+        ? `The tasks you sent back in ${batch} in ${project} were looked at again. You can accept the batch or send it back.`
+        : `${batch.replace(/^t/, 'T')} in ${project} is finished. You can accept it or send it back.`;
+    case 'client.batch_changed':
+      return `A result in ${batch} in ${project} changed after the batch was accepted.`;
+    case 'client.comment':
+      return `There is something new in a question about a task in ${project}.`;
+    // no amounts and no reasons: the pages have them, for who may still open them
+    case 'pay.line':
+      return `${who} ${d.adds === false ? 'took something off' : 'added something to'} your pay${
+        typeof d.projectName === 'string' ? ` for ${project}` : ''
+      }. The amount and the reason are on your earnings page.`;
+    case 'pay.carried':
+      return `Your pay for ${String(d.from)} to ${String(d.to)} came out below zero, because more was taken off than you earned. Nothing was paid for it and you do not have to do anything: the difference is taken off what you earn next.`;
+    case 'pay.line_waiting':
+      return `${who} made a pay line that needs a second admin. It counts for nothing until somebody approves it.`;
+    case 'pay.line_decided':
+      return `${who} ${d.approved === true ? 'approved' : 'declined'} a pay line you made.`;
+    case 'pay.limit':
+      return `${who} changed the amount from which a pay line needs a second admin.`;
     default:
       return kind;
   }

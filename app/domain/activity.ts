@@ -6,13 +6,16 @@
  * whose. A settings change holds the instructions as two lengths. A review or
  * a gold edit names the task, not what was answered.
  */
+import type { ApiScope } from '@prisma/client';
+
+import { describeScopes } from './api-scopes';
 import { describeAudience, joinNames, readAudienceNames } from './audience';
 import { describeProposal, isPersonAction } from './automations';
 import { checkTitle } from './checks';
 import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { describeRunEvent, describeSuggestChanges } from './llm-suggest';
-import { centsToDecimal } from './payouts';
+import { centsToDecimal, formatCents } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
 import { sameText } from './text-diff';
@@ -36,10 +39,12 @@ export const ACTIVITY_ACTIONS = {
   'template.removed': 'Project template removed',
   'project.error_categories': 'Categories for what was wrong changed',
   'project.stages': 'Review stages changed',
+  'project.model_columns': 'Columns that name the models changed',
   'batch.prelabel': 'Suggestions run again',
   'batch.llm_suggest': 'Language model run over a batch',
   'batch.imported': 'Batch imported',
   'batch.deleted': 'Batch deleted',
+  'batch.suggestions': 'Suggested answers handed in',
   'batch.priority': 'Batch priority changed',
   'batch.paused': 'Batch paused',
   'batch.resumed': 'Batch resumed',
@@ -53,6 +58,7 @@ export const ACTIVITY_ACTIONS = {
   'member.removed': 'Removed from a project',
   'member.tags': 'Tags on a project changed',
   'qualification.reset': 'Qualification reset',
+  'gold.marked': 'Tasks made into gold',
   'gold.created': 'Gold tasks made',
   'gold.edited': 'Gold answer changed',
   'gold.retired': 'Gold task retired',
@@ -64,6 +70,7 @@ export const ACTIVITY_ACTIONS = {
   'dispute.resolved': 'Dispute settled',
   'comment.removed': 'Comment removed',
   'person.added': 'Person added',
+  'person.invited': 'Invitation sent again',
   'person.role': 'Role changed',
   'person.password': 'Password set by an admin',
   'person.removed': 'Person removed',
@@ -73,19 +80,28 @@ export const ACTIVITY_ACTIONS = {
   'team.members': 'People put in or taken out of a team',
   'team.deleted': 'Team deleted',
   'account.password': 'Own password changed',
+  'account.password_link': 'Password set with a link from a mail',
   'account.two_step': 'Two-step sign-in turned on or off',
   'person.two_step_reset': 'Two-step sign-in reset by an admin',
   'org.two_step_rule': 'Two-step rule changed',
+  'org.mail_hour': 'Hour of the daily mail changed',
   'token.created': 'API token made',
   'token.revoked': 'API token revoked',
   'auth.signed_in': 'Signed in',
   'auth.locked': 'Sign-in locked',
   'auth.two_step_locked': 'Second step locked',
+  'dataset.created': 'Version of the dataset made',
+  'dataset.renamed': 'Version of the dataset renamed',
+  'dataset.deleted': 'Version of the dataset deleted',
   'export.labels': 'Labels downloaded',
   'export.quality': 'Quality table downloaded',
+  'export.model_results': 'Results by model downloaded',
   'export.payouts': 'Pay report downloaded',
   'export.template': 'Project template downloaded',
   'payrun.closed': 'Pay period closed as paid',
+  'payline.made': 'Bonus or correction of pay made',
+  'payline.decided': 'Bonus or correction of pay decided',
+  'org.pay_line_limit': 'Second admin for pay lines changed',
   'quality_audit.created': 'Quality audit made',
   'quality_audit.asked': 'Reviewer asked to audit',
   'quality_audit.unasked': 'Reviewer taken off an audit',
@@ -102,10 +118,20 @@ export const ACTIVITY_ACTIONS = {
   'automation.accepted': 'Proposal of an automation accepted',
   'automation.declined': 'Proposal of an automation declined',
   'hold.ended': 'Measure about a person ended',
+  'sign.reviews': 'Reviews asked for after a sign of careless work',
+  'sign.put_aside': 'Sign of careless work put aside',
   'webhook.created': 'Webhook made',
   'webhook.changed': 'Webhook changed',
   'webhook.secret': 'New secret for a webhook',
   'webhook.deleted': 'Webhook deleted',
+  'client.added': 'Client added to a project',
+  'client.removed': 'Client removed from a project',
+  'client.export': 'Downloads by clients allowed or stopped',
+  'client.accepted': 'Batch accepted by the client',
+  'client.sent_back': 'Batch sent back by the client',
+  'client.settled': 'Task from the client settled',
+  'client.thread': 'Comment thread opened or closed to clients',
+  'client.audit': 'Audit result opened or closed to clients',
 } as const;
 
 export type ActivityAction = keyof typeof ACTIVITY_ACTIONS;
@@ -134,6 +160,8 @@ export type ProjectSettings = {
   qualificationPassPercent: number;
   payMode: string;
   rateCents: number;
+  /** left out by a save that did not have the field */
+  reviewRateCents?: number | null;
   workLayout: string;
   workLayoutLocked: boolean;
 };
@@ -156,6 +184,7 @@ const COMPARED = [
   'qualificationPassPercent',
   'payMode',
   'rateCents',
+  'reviewRateCents',
   'workLayout',
   'workLayoutLocked',
 ] as const satisfies ReadonlyArray<keyof ProjectSettings>;
@@ -172,7 +201,8 @@ export type SettingsChanges = Record<string, [unknown, unknown]>;
 export function settingsChanges(before: ProjectSettings, after: ProjectSettings): SettingsChanges {
   const changes: SettingsChanges = {};
   for (const field of COMPARED) {
-    if (before[field] !== after[field]) changes[field] = [before[field], after[field]];
+    if (after[field] !== undefined && before[field] !== after[field])
+      changes[field] = [before[field], after[field]];
   }
   if (!sameText(before.instructions, after.instructions)) {
     changes.instructions = [before.instructions.length, after.instructions.length];
@@ -198,6 +228,7 @@ const FIELD_NAMES: Record<string, string> = {
   qualificationPassPercent: 'the pass mark',
   payMode: 'the pay mode',
   rateCents: 'the rate',
+  reviewRateCents: 'the pay for a review decision',
   workLayout: 'the labeling layout',
   workLayoutLocked: 'one layout for everyone',
 };
@@ -207,6 +238,7 @@ function formatValue(field: string, value: unknown): string {
   if (typeof value === 'boolean') return value ? 'on' : 'off';
   switch (field) {
     case 'rateCents':
+    case 'reviewRateCents':
       return typeof value === 'number' ? `$${centsToDecimal(value)}` : String(value);
     case 'timeLimitMinutes':
       return `${String(value)} minutes`;
@@ -265,12 +297,32 @@ function plural(n: unknown, one: string, many = `${one}s`): string {
   return `${String(n)} ${n === 1 ? one : many}`;
 }
 
+/** What an import did with rows that were in the project or in the file already. */
+function describeDuplicateRows(d: Record<string, unknown>): string {
+  if (typeof d.leftOut === 'number') {
+    return `, leaving out ${plural(d.leftOut, 'row')} that ${d.leftOut === 1 ? 'was' : 'were'} there already`;
+  }
+  return typeof d.duplicates === 'number' ? `, ${d.duplicates} of them there already` : '';
+}
+
+/** One person, or the two something is about. */
+const bothOf = (d: Detail, who: string) =>
+  typeof d.otherName === 'string' ? `${who} and ${d.otherName}` : who;
+
 /**
  * An entry as a sentence that follows the actor's name. An action this does
  * not know, from a newer version, reads as its name.
  */
 export function describeActivity(action: string, detail: unknown): string {
   const d: Detail = typeof detail === 'object' && detail !== null ? (detail as Detail) : {};
+  const token = d.apiToken as { name?: unknown } | null | undefined;
+  const said = sentenceOf(action, d);
+  if (!token) return said;
+  // two sentences say already that it was done through the API
+  return `${said}${d.via === 'api' ? '' : ', through the API'} with the token “${String(token.name)}”`;
+}
+
+function sentenceOf(action: string, d: Detail): string {
   const who = typeof d.userName === 'string' ? d.userName : 'someone';
   const project = typeof d.projectName === 'string' ? ` “${d.projectName}”` : '';
   switch (action as ActivityAction) {
@@ -345,10 +397,16 @@ export function describeActivity(action: string, detail: unknown): string {
           : '';
       return `changed the review stages from ${list(d.from)} to ${list(d.to)}${moved}`;
     }
+    case 'project.model_columns': {
+      const { a, b } = (d.to ?? {}) as { a?: unknown; b?: unknown };
+      return d.to
+        ? `named ${String(a)} and ${String(b)} as the columns that say which model wrote each side`
+        : 'stopped naming columns that say which model wrote each side, so they are shown with the tasks again';
+    }
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
-      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}`;
+      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}${describeDuplicateRows(d)}`;
     case 'batch.deleted':
       return `deleted ${typeof d.name === 'string' ? `the batch “${d.name}” of` : 'a batch of'} ${plural(d.tasks, 'task')}`;
     case 'batch.priority':
@@ -432,7 +490,9 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'comment.removed':
       return `removed a comment by ${who} on task #${String(d.position)}`;
     case 'person.added':
-      return `added ${who} as ${String(d.role).toLowerCase().replace('_', ' ')}`;
+      return `added ${who} as ${String(d.role).toLowerCase().replace('_', ' ')}${d.invited === true ? ' and sent an invitation' : ''}`;
+    case 'person.invited':
+      return `sent the invitation of ${who} again`;
     case 'person.role':
       return `changed the role of ${who} from ${String(d.from).toLowerCase().replace('_', ' ')} to ${String(d.to).toLowerCase().replace('_', ' ')}`;
     case 'person.password':
@@ -467,6 +527,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return d.own === true ? 'signed out everywhere' : `ended every session of ${who}`;
     case 'account.password':
       return 'changed their own password';
+    case 'account.password_link':
+      return d.purpose === 'INVITE'
+        ? 'took up the invitation and set a password'
+        : 'set a new password with a link from a mail';
     case 'account.two_step':
       return d.on === false ? 'turned off two-step sign-in' : 'turned on two-step sign-in';
     case 'person.two_step_reset':
@@ -475,8 +539,12 @@ export function describeActivity(action: string, detail: unknown): string {
       return d.required === false
         ? 'stopped requiring two-step sign-in for admins and project managers'
         : 'required two-step sign-in for admins and project managers';
+    case 'org.mail_hour':
+      return `set the daily mail to ${String(d.hour)}`;
     case 'token.created':
-      return `made the ${d.readOnly === false ? 'read and write' : 'read-only'} API token “${String(d.name)}” (${String(d.prefix)}…)`;
+      return Array.isArray(d.scopes)
+        ? `made the API token “${String(d.name)}” (${String(d.prefix)}…), which may ${describeScopes(d.scopes as ApiScope[])}`
+        : `made the ${d.readOnly === false ? 'read and write' : 'read-only'} API token “${String(d.name)}” (${String(d.prefix)}…)`;
     case 'token.revoked':
       return `revoked the API token “${String(d.name)}” (${String(d.prefix)}…)${typeof d.userName === 'string' ? ` of ${who}` : ''}`;
     case 'auth.signed_in':
@@ -489,10 +557,26 @@ export function describeActivity(action: string, detail: unknown): string {
       return 'was locked out of the second sign-in step after too many wrong codes';
     case 'auth.locked':
       return 'was locked out of signing in after too many failed attempts';
+    case 'dataset.created':
+      return `made version ${String(d.number)} of the dataset, “${String(d.name)}”, from ${plural(d.tasks, 'finished task')}${d.filter ? ` (${String(d.filter)})` : ''}`;
+    case 'dataset.renamed':
+      return d.from === d.name
+        ? `changed the note of version ${String(d.number)} of the dataset, “${String(d.name)}”`
+        : `renamed version ${String(d.number)} of the dataset from “${String(d.from)}” to “${String(d.name)}”`;
+    case 'dataset.deleted':
+      return `deleted version ${String(d.number)} of the dataset, “${String(d.name)}”, with ${plural(d.tasks, 'task')}`;
     case 'export.labels':
-      return `downloaded the labels${project} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}`;
+      return `downloaded the labels${project}${typeof d.version === 'number' ? ` of version ${d.version} of the dataset` : ''}${typeof d.part === 'string' ? ` (${d.part})` : ''} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}${d.via === 'client' ? ', as a client' : ''}`;
     case 'export.quality':
       return `downloaded the quality table${project}`;
+    case 'export.model_results':
+      return `downloaded the results by model${d.table === 'pairs' ? ', pair by pair,' : ''}${project}${
+        typeof d.field === 'string' ? ` for a part of the tasks, chosen by ${d.field}` : ''
+      }`;
+    case 'batch.suggestions':
+      return `handed in suggested answers for ${plural(d.tasks, 'task')} of “${String(d.name)}”`;
+    case 'gold.marked':
+      return `made ${plural(d.tasks, 'task')} into gold: ${String(d.reason)}`;
     case 'export.template':
       return `downloaded the project template “${String(d.name)}”`;
     case 'export.payouts':
@@ -502,7 +586,25 @@ export function describeActivity(action: string, detail: unknown): string {
     case 'payrun.closed': {
       const total =
         typeof d.totalCents === 'number' ? `$${centsToDecimal(d.totalCents)}` : 'an amount';
-      return `closed ${String(d.from)} to ${String(d.to)} as paid: ${total} for ${plural(d.people, 'person', 'people')}`;
+      const carried =
+        typeof d.carriedCents === 'number'
+          ? `, with ${formatCents(d.carriedCents)} carried over into the next period`
+          : '';
+      return `closed ${String(d.from)} to ${String(d.to)} as paid: ${total} for ${plural(d.people, 'person', 'people')}${carried}`;
+    }
+    case 'payline.made':
+      return `${lineText(d, who)}${project ? ` for the project${project}` : ''}${
+        d.waits === true ? ', which waits for a second admin' : ''
+      }`;
+    case 'payline.decided': {
+      const did =
+        d.decision === 'approve' ? 'approved' : d.decision === 'decline' ? 'declined' : 'withdrew';
+      return `${did} a pay line: ${lineAmount(d)} for ${who}`;
+    }
+    case 'org.pay_line_limit': {
+      const limit = (value: unknown) =>
+        typeof value === 'number' ? `lines over ${formatCents(value)}` : 'no line';
+      return `changed what needs a second admin from ${limit(d.from)} to ${limit(d.to)}`;
     }
     case 'quality_audit.created':
       return `made the quality audit “${String(d.name)}”: ${plural(d.items, 'item')} drawn from ${String(d.population)}`;
@@ -545,6 +647,10 @@ export function describeActivity(action: string, detail: unknown): string {
       return d.kind === 'take_off_queue'
         ? `put ${who} back on the queue`
         : `ended the review of all of the work of ${who}`;
+    case 'sign.reviews':
+      return `looked at a sign in the work of ${bothOf(d, who)} and had all of the work reviewed from now on`;
+    case 'sign.put_aside':
+      return `put aside a sign in the work of ${bothOf(d, who)}: ${String(d.reason)}`;
     case 'webhook.created':
       return `made a webhook to ${String(d.host)} for ${eventList(d.events)}`;
     case 'webhook.changed': {
@@ -561,9 +667,44 @@ export function describeActivity(action: string, detail: unknown): string {
       return `made a new secret for the webhook to ${String(d.host)}`;
     case 'webhook.deleted':
       return `deleted the webhook to ${String(d.host)}`;
+    case 'client.added':
+      return `gave ${who} access as a client`;
+    case 'client.removed':
+      return `took the access as a client from ${who}`;
+    case 'client.export':
+      return d.allowed === true
+        ? 'let the clients download the finished labels'
+        : 'stopped the clients from downloading the labels';
+    case 'client.accepted':
+      return `accepted the batch “${String(d.name)}” as a client (${plural(d.tasks, 'task')})`;
+    case 'client.sent_back':
+      return `sent back ${plural(d.tasks, 'task')} of the batch “${String(d.name)}” as a client`;
+    case 'client.settled': {
+      const which =
+        typeof d.position === 'number' ? `task #${d.position}` : plural(d.tasks, 'task');
+      return d.outcome === 'CORRECTED'
+        ? `corrected the result of ${which}, which the client had sent back`
+        : `kept the result of ${which}, which the client had sent back`;
+    }
+    case 'client.thread':
+      return `${d.open === true ? 'opened' : 'closed'} a comment thread on task #${String(d.position)} to the clients`;
+    case 'client.audit':
+      return `${d.open === true ? 'showed' : 'hid'} the result of the quality audit “${String(d.name)}” ${d.open === true ? 'to' : 'from'} the clients`;
     default:
       return action;
   }
+}
+
+function lineAmount(d: Detail): string {
+  const cents = typeof d.amountCents === 'number' ? d.amountCents : 0;
+  return `${cents > 0 ? '+' : ''}${formatCents(cents)}`;
+}
+
+function lineText(d: Detail, who: string): string {
+  const cents = typeof d.amountCents === 'number' ? d.amountCents : 0;
+  return cents < 0
+    ? `took ${formatCents(-cents)} off the pay of ${who}`
+    : `added ${formatCents(cents)} to the pay of ${who}`;
 }
 
 function aboutPerson(kind: unknown, who: string): string {

@@ -1,3 +1,5 @@
+import type { ApiScope } from '@prisma/client';
+
 import { prisma } from '~/lib/db.server';
 import { hashToken, newToken, TOKEN_PREFIX } from '~/lib/tokens.server';
 
@@ -8,13 +10,18 @@ const SHOWN = 8;
 export const MAX_TOKEN_NAME = 80;
 export const TOKEN_LIFETIMES = [30, 90, 365] as const;
 
-export type NewToken = { name: string; readOnly: boolean; expiresInDays: number | null };
+export type NewToken = {
+  name: string;
+  /** what it may do (domain/api-scopes.ts) */
+  scopes: ApiScope[];
+  expiresInDays: number | null;
+};
 
 /**
  * Makes a token for the signed-in person in their organisation. The token is
  * returned once, here, and never again: only its hash and its first
- * characters are stored. The audit trail gets the name and whether it can
- * write, not the token.
+ * characters are stored. The audit trail gets the name and the scopes, not
+ * the token.
  */
 export async function createApiToken(
   orgId: string,
@@ -29,7 +36,9 @@ export async function createApiToken(
         orgId,
         userId,
         name: input.name,
-        readOnly: input.readOnly,
+        scopes: input.scopes,
+        // for the version before scopes, should it be put back
+        readOnly: !input.scopes.includes('IMPORT'),
         tokenHash: hashToken(token),
         prefix: token.slice(0, TOKEN_PREFIX.length + SHOWN),
         expiresAt:
@@ -47,7 +56,7 @@ export async function createApiToken(
         tokenId: row.id,
         name: row.name,
         prefix: row.prefix,
-        readOnly: row.readOnly,
+        scopes: row.scopes,
         expiresAt: row.expiresAt?.toISOString() ?? null,
       },
       createdAt: now,
@@ -65,7 +74,7 @@ export function listApiTokens(orgId: string, userId: string) {
       id: true,
       name: true,
       prefix: true,
-      readOnly: true,
+      scopes: true,
       createdAt: true,
       lastUsedAt: true,
       expiresAt: true,
@@ -88,7 +97,7 @@ export function listActiveApiTokens(orgId: string, userId: string, now = new Dat
       OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
     },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, name: true, prefix: true, readOnly: true, lastUsedAt: true },
+    select: { id: true, name: true, prefix: true, scopes: true, lastUsedAt: true },
   });
 }
 

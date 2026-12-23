@@ -18,6 +18,7 @@ import { payoutReport } from '~/models/payouts.server';
 import { openDispute, resolveDispute } from '~/models/disputes.server';
 import { recordReview } from '~/models/reviews.server';
 import { taskPage, taskPageSql, taskWhere } from '~/models/task-query.server';
+import { lookForSigns } from '~/models/work-signs.server';
 import { boardSql, taskBoard } from '~/models/task-stage.server';
 import { readTaskView } from '~/domain/task-filters';
 
@@ -400,5 +401,19 @@ describe('a project with 20,000 tasks', () => {
     const page = await plan(taskPageSql(where('stage=in_review'), sort, {}, 50));
     expect(rowsRead(page, 'Task')).toBeLessThanOrEqual(20_000 - 9_800);
     expect(rowsRead(page, 'Assignment')).toBeLessThan(22_000);
+  });
+
+  it('looks for signs of careless work in the last tasks of each person, some hundreds at a time', async () => {
+    const findMany = vi.spyOn(prisma.assignment, 'findMany');
+    const raw = vi.spyOn(prisma, '$queryRaw');
+    const { comparisons } = await lookForSigns(fx.project.id);
+    // 20 people with 400 tasks each, two of them on a task: 4,000 to 8,000 tasks
+    expect(raw.mock.calls.length).toBeLessThanOrEqual(33);
+    expect(findMany.mock.calls.length).toBeLessThanOrEqual(20 + 2 * 33);
+    findMany.mockRestore();
+    raw.mockRestore();
+    expect(comparisons).toBeGreaterThan(20);
+    // people who say what everybody says to the same tasks
+    expect(await prisma.workSign.count()).toBe(0);
   });
 });

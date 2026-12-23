@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import bcrypt from 'bcryptjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { action as loginAction } from '~/routes/login';
 import { loader as homeLoader } from '~/routes/dashboard';
@@ -45,6 +46,17 @@ describe('sign in', () => {
 
     expect(statusOf(result)).toBe(401);
     expect(payload<{ error: string }>(result).error).toMatch(/do not match/);
+  });
+
+  it('compares a password for an unknown email too, so the time does not tell', async () => {
+    const compare = vi.spyOn(bcrypt, 'compare');
+    const result = await run(
+      loginAction,
+      makeRequest('/login', { form: { email: 'nobody@example.test', password: 'nope' } }),
+    );
+    expect(statusOf(result)).toBe(401);
+    expect(compare).toHaveBeenCalledOnce();
+    compare.mockRestore();
   });
 
   it('blocks an email and address after too many wrong passwords', async () => {

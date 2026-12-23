@@ -67,6 +67,8 @@ describe('who a batch is for', () => {
     projectId: 'p1',
     fields: ['text'],
     about: null,
+    models: { a: 'model_a', b: 'model_b' },
+    takesFiles: false,
     audience: {
       teams: [{ id: 't1', name: 'Nurses', people: 3, onProject: 1 }],
       tags: [{ tag: 'french', people: 2 }],
@@ -75,6 +77,7 @@ describe('who a batch is for', () => {
         { id: 'u2', name: 'Ben', onProject: false },
       ],
     },
+    compared: null,
   };
 
   it('is everyone until "Only" is picked, and then what is ticked', async () => {
@@ -109,6 +112,7 @@ describe('tags on the Members tab', () => {
   it('are shown, and changed in a labelled field', async () => {
     const data: Awaited<ReturnType<typeof membersLoader>> = {
       projectId: 'p1',
+      clients: { open: true, mayExport: false, clients: [], candidates: [] },
       qualificationRequired: false,
       members: [
         {

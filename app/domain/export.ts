@@ -42,6 +42,8 @@ export type ExportAnnotation = {
 
 export type ExportTask = {
   id: string;
+  /** the number of the task in its project */
+  position?: number;
   externalId: string | null;
   batch: string;
   data: Record<string, unknown>;
@@ -53,6 +55,8 @@ export type ExportTask = {
   annotations: ExportAnnotation[];
   /** the task's suggested answer and where it came from; never an annotation */
   suggestion?: { answer: Answer; source: string } | null;
+  /** from a version of the dataset, when asked for: train, validation or test */
+  split?: string;
 };
 
 export type ExportContext = {
@@ -61,6 +65,8 @@ export type ExportContext = {
   now: Date;
   /** with the version of the instructions each annotation was made under */
   versions?: boolean;
+  /** with the part of the dataset each task is in (versions of a dataset) */
+  split?: boolean;
 };
 
 type Chunk = string | Uint8Array;
@@ -97,7 +103,11 @@ export function finalLabel(task: ExportTask): Answer | null {
 // JSON Lines ----------------------------------------------------------------
 
 /** Adds the covered text to each span so exports are readable on their own. */
-function withSpanText(schema: TaskSchema, data: Record<string, unknown>, answer: Answer | null) {
+export function withSpanText(
+  schema: TaskSchema,
+  data: Record<string, unknown>,
+  answer: Answer | null,
+) {
   if (!answer || schema.kind !== 'ner') return answer;
   const text = String(data[schema.textField] ?? '');
   return {
@@ -139,6 +149,7 @@ export function jsonlLine(schema: TaskSchema, task: ExportTask): string {
           source: task.suggestion.source,
         }
       : null,
+    ...(task.split ? { split: task.split } : {}),
   });
 }
 
@@ -153,7 +164,7 @@ async function* writeJsonl({ schema }: ExportContext, tasks: AsyncIterable<Expor
 
 // CSV -------------------------------------------------------------------------
 
-function answerColumns(schema: TaskSchema): string[] {
+export function answerColumns(schema: TaskSchema): string[] {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
@@ -190,7 +201,7 @@ function formCell(value: FormValue | undefined): CsvCell {
   return value;
 }
 
-function answerCells(
+export function answerCells(
   schema: TaskSchema,
   data: Record<string, unknown>,
   answer: Answer | null,
@@ -254,7 +265,7 @@ function answerCells(
  * for reading. `answer` and `data` at the end hold the whole answer and the
  * whole task as JSON, which is what makes the file importable again.
  */
-export function csvHeader(schema: TaskSchema, versions = false): string[] {
+export function csvHeader(schema: TaskSchema, versions = false, split = false): string[] {
   return [
     'task_id',
     'external_id',
@@ -269,6 +280,7 @@ export function csvHeader(schema: TaskSchema, versions = false): string[] {
     'data',
     'task_status',
     ...(versions ? ['claimed_under_version', 'handed_in_under_version'] : []),
+    ...(split ? ['split'] : []),
   ];
 }
 
@@ -289,6 +301,7 @@ export function csvRows(schema: TaskSchema, task: ExportTask, versions = false):
     data,
     task.status.toLowerCase(),
     ...(versions ? [a.versions?.claimed ?? null, a.versions?.handedIn ?? null] : []),
+    ...(task.split ? [task.split] : []),
   ]);
   if (task.consensus) {
     rows.push([
@@ -306,6 +319,7 @@ export function csvRows(schema: TaskSchema, task: ExportTask, versions = false):
       task.status.toLowerCase(),
       // a merged answer was made under no version
       ...(versions ? [null, null] : []),
+      ...(task.split ? [task.split] : []),
     ]);
   }
   return rows;
@@ -319,8 +333,11 @@ export function toCsvExport(schema: TaskSchema, tasks: ExportTask[], versions = 
   );
 }
 
-async function* writeCsv({ schema, versions }: ExportContext, tasks: AsyncIterable<ExportTask>) {
-  yield toCsvLine(csvHeader(schema, versions));
+async function* writeCsv(
+  { schema, versions, split }: ExportContext,
+  tasks: AsyncIterable<ExportTask>,
+) {
+  yield toCsvLine(csvHeader(schema, versions, split));
   for await (const task of tasks) {
     yield csvRows(schema, task, versions)
       .map((row) => toCsvLine(row))

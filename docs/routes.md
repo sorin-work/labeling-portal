@@ -6,12 +6,16 @@ under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
 pages and their comment panel, described at the end, and `/layout-choice` are the other routes that
 answer JSON. The table
-lists who can open each page.
+lists who can open each page. "Signed in" means the people who do the work:
+a client is refused (403, or 404 for a project) everywhere but on the pages
+that name clients.
 
 | Path                                | What                                     | Who                                          |
 | ----------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | `/login`, `/logout`                 | Sign in and out                          | everyone                                     |
 | `/login/two-step`                   | The code after the password              | a sign-in that has passed the password       |
+| `/forgot-password`                  | Ask for a link; 404 without mail         | everyone                                     |
+| `/set-password?token=`              | Set a password; 404 without mail         | whoever has a link from a mail               |
 | `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
@@ -26,10 +30,13 @@ lists who can open each page.
 | `/projects/:id/review` (POST)       | Reserve the next one; release a hold     | reviewers; releasing: admin, project manager |
 | `/review/:assignmentId`             | Compare, reserve, decide, or spot check  | reviewers, managers (not on their own work)  |
 | `/projects/:id/disputes`            | Disputes on review decisions             | reviewers, managers                          |
+| `/projects/:id/client-returns`      | Tasks the client sent back               | reviewers, managers                          |
+| `.../client-returns/:returnId`      | Keep or correct one, and answer          | the same (not on their own work)             |
 | `/projects/:id/disputes/:disputeId` | Uphold or overturn a disputed decision   | reviewers, managers (not who decided it)     |
 | `/projects/:id/comments`            | Comment threads, open and resolved       | reviewers, managers                          |
 | `/projects/:id/adjudication`        | Tasks whose answers agreed too little    | reviewers, managers                          |
 | `/projects/:id/quality`             | Annotator stats, kappa, gold accuracy    | reviewers, managers                          |
+| `/projects/:id/results`             | Which model won, in a comparison project | admin, project manager                       |
 | `/projects/:id/audits`              | Quality audits, not the audit trail      | managers; reviewers see those they work on   |
 | `/projects/:id/audits/new`          | Count what matches and draw a sample     | admin, project manager                       |
 | `/projects/:id/audits/:auditId`     | Items and progress; results, ask, close  | managers; asked reviewers, without results   |
@@ -38,8 +45,11 @@ lists who can open each page.
 | `.../batches/:id/suggestions`       | A language model's run over the batch    | admin, project manager                       |
 | `/projects/:id/tasks`               | Every task: table, board, gallery        | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
-| `/projects/:id/members`             | Add people, tags, reset qualification    | admin, project manager                       |
+| `/projects/:id/members`             | People, tags, qualification; the clients | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
+| `.../export/versions/new`           | Make a version of the dataset            | admin, project manager                       |
+| `.../export/versions/:number`       | A version: download, rename, delete      | the same (delete: admins, whoever made it)   |
+| `.../export/compare?from=&to=`      | What changed between two versions        | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
@@ -51,13 +61,44 @@ lists who can open each page.
 | `/my-work/:assignmentId`            | Revise or dispute work, see a gold check | the annotator who did the work               |
 | `/comments`                         | Threads on your own work                 | signed in                                    |
 | `/comments/:threadId`               | One thread; where notifications lead     | whoever may see the thread                   |
-| `/earnings`                         | Your own pay for a date range            | signed in (the menu shows it to annotators)  |
+| `/earnings`                         | Your own pay for a date range            | whoever can be paid here (not clients)       |
 | `/payouts`                          | Pay report; closed runs; close (admin)   | admin, project manager                       |
-| `/people`                           | Members, roles, passwords, sessions      | admin                                        |
+| `/payouts/lines`                    | Bonuses and corrections; make (admin)    | admin, project manager                       |
+| `/people`                           | Members, roles, passwords, invitations   | admin                                        |
 | `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
-| `/account`                          | Password, sessions, tokens, teams        | signed in                                    |
-| `/notifications`                    | Your notifications; POST marks them read | signed in                                    |
+| `/account`                          | Password, sessions, tokens, teams, mail  | signed in, clients too (without tokens)      |
+| `/notifications`                    | Your notifications; POST marks them read | signed in, clients too                       |
+| `/files/:sealed`                    | A picture the portal keeps               | the person it was made for, with the task    |
+| `/client`                           | The projects of a client                 | clients                                      |
+| `/client/projects/:id`              | Progress by batch, download              | clients added to the project                 |
+| `.../batches/:batchId`              | Finished tasks; accept or send back      | the same                                     |
+| `.../tasks/:taskId`                 | One finished task; mark it as wrong      | the same                                     |
+| `.../quality`                       | Audits a manager showed to clients       | the same                                     |
+| `.../questions[/:threadId]`         | Threads a manager opened; reply          | the same                                     |
+
+The pages under `/client/projects/:id` answer 404 to everybody who is not a
+client on the project, managers included: they have their own. Accepting and
+sending back (`intent=accept`, `intent=send-back` with `which=marked` or
+`which=all`, and `comment`) post the `round` the page was drawn for and get 409
+when somebody decided meanwhile. `intent=mark` with a `note` and
+`intent=unmark` on the page of a task are seen by clients only until the batch
+is sent back. `/projects/:id/client-returns/:returnId` takes `intent=keep` or
+`intent=correct` with the `answer`, both with a `reply` the client reads: 409
+when it is settled already, 403 for someone who may not settle it.
+`intent=keep-rest` with a `batchId` on the list is for managers. On the members
+page `client-add` and `client-remove` take a `userId`, and `client-export`
+takes `allowed=yes` or `no`; `client-show` and `client-hide` on the page of an
+audit show its result to the clients. How it works is in
+[architecture](architecture.md#access-for-clients).
+
+`/forgot-password` answers 200 with `sent` for every email address, 400 for
+something that is none and 429 past the limits. `/set-password` answers 410
+when the link does not work (any more), and otherwise leads to `/login`; it
+never signs anybody in. With mail on, `/people` also takes `intent=add` with
+`how=invite` and no password, `intent=invite` with a `userId`, and
+`intent=mail-hour` with `hour`; `/account` takes `intent=mail` with a
+`mail:<kind>` (`now`, `daily` or `off`) per kind of notification.
 
 The project's rule checks are saved on the settings page by a form of their
 own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
@@ -99,6 +140,15 @@ tasks than `tasks`, or gold tasks that were handed out without a suggestion.
 `?again=yes` plans a run that also asks again about what an earlier one
 suggested and nobody was handed.
 
+`/projects/:id/export/versions/new` takes the filter of the task table in its
+address and in the form, with `name`, `note`, `requestKey` and, for the first
+version of a project, `train`, `validation` and `test`. It answers 400 when no
+finished task matches and 409 when somebody else made the first version
+meanwhile with other shares. `/projects/:id/export/versions/:number` takes
+`intent=rename`, `delete` and `retry` (409 unless it failed). A deleted version
+answers 410 with who deleted it, on every address. The comparison takes
+`show=changed`, `added`, `gone` or `details`, and `page`.
+
 The review stages are saved with `intent=stages`: `stages` (how many),
 `base` (the list the form started from, as the loader gave it), and per stage
 `key.N`, `name.N`, `who.N` (`reviewers`, `managers` or `people`), `people.N`
@@ -122,6 +172,22 @@ has arrived.
 automation posts `name`, `enabled` and the rule as JSON in `rule`, and gets 400
 with `errors` by place when something in it is not right; the page of one also
 takes `intent=remove`. `?example=` on the page for a new one fills in a start.
+
+The settings page takes `intent=model-columns` with `modelA` and `modelB`, the
+columns that say which model wrote each side; both empty takes them away. The
+results page and its CSV read one condition from `field`, `op` and `value`, as
+the task table does.
+
+`/projects/:id/uploads` takes the files of an import, for managers and from a
+page of this site: POST `{ name, bytes }` as JSON answers `{ ok, id, address }`,
+the browser PUTs the file to `address`, and the import form posts the ids in
+`uploads`, separated by spaces. DELETE `{ id }` removes one. With a folder as
+storage the address is `/uploads/:id` with a date and a signature, which takes
+exactly the announced number of bytes; with a bucket it is the bucket's.
+`/files/:sealed` needs `until` and `sig` from the page that showed the task, and
+answers 410 once it has run out and 404 for everything else that is wrong.
+`/files/:sealed/again` answers `{ address }`, a new one, while the person may
+still see the task. See [files](files.md).
 
 The settings page also takes `intent=limits` with `dueDate` (a day, UTC) and
 `budget` (an amount), both optional; empty takes the limit away.
@@ -159,7 +225,17 @@ nothing. `/projects/:id/activity` shows one project's entries in pages to the
 managers of the project.
 
 `/earnings` takes no person from the request. Whose earnings it shows comes
-from the session, so nobody can open someone else's.
+from the session, so nobody can open someone else's. It needs the
+`viewEarnings` capability and answers 403 without it.
+
+`/payouts/lines` takes POSTs from admins only. `intent=make` takes `userId`,
+`direction` (`add` or `take`), `amount` without a sign, `reason`, an optional
+`projectId` and `day`, and the `requestKey` of the form. The same form again
+makes nothing new, and the same key with other values gets 409.
+`intent=approve`, `decline` and `withdraw` take a `lineId` and answer 409 when
+the line was decided in the meantime. `intent=limit` takes the `limit` over
+which a line needs a second admin; empty is never. `?correct=<lineId>` starts
+the form with the opposite of a line.
 
 `/projects/:id/tasks` keeps all of its state in the address: `show` (`board`
 or `gallery`, else the table), `q`, `batch`, `status`, `stage` (`open`,
@@ -197,9 +273,11 @@ These are resource routes that return files or JSON instead of pages.
 | `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                 |
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
+| `GET /client/projects/:id/download?format=&batch=`                       | Finished labels for a client, where the project allows it, or 403        |
 | `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
+| `GET /projects/:id/results.csv?table=models\|pairs`                      | Results by model, with the filter of the page (admins, project managers) |
 | `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |
-| `GET /payouts/export?from=&to=`                                          | Payout CSV, one row per person, project, rate                            |
+| `GET /payouts/export?from=&to=`                                          | Pay CSV: a row per person, project, rate; reviews; pay lines             |
 | `GET /payouts/runs/:runId/export`                                        | The CSV of a closed pay run, read from its copied lines                  |
 | `GET /audit/export?person=&action=&project=&from=&to=`                   | Audit CSV with the filters of `/audit`, oldest first (admins)            |
 | `GET /templates/:templateId/export`                                      | A project template as a JSON file, without its rate (managers)           |
@@ -253,6 +331,8 @@ for reviewers and managers. `POST /comment-threads` takes a form with `intent`:
 | `edit`              | `commentId`, `body`                                                              | the author, for ten minutes                                    |
 | `resolve`, `reopen` | `threadId`                                                                       | reviewers, managers; annotators on what they asked             |
 | `remove`            | `commentId`                                                                      | admins, project managers                                       |
+| `open-to-clients`   | `threadId`                                                                       | admins, project managers, not on their own work                |
+| `close-to-clients`  | `threadId`                                                                       | admins, project managers                                       |
 
 `key` is made by the page for each comment, 16 to 64 letters, digits or
 hyphens. The same key from the same person again answers with the comment it

@@ -81,6 +81,34 @@ export function costToFinish(input: CostInput): CostEstimate {
   };
 }
 
+export type ReviewCostInput = Pick<CostInput, 'status' | 'days' | 'left'> & {
+  /** what a decision pays now; null when reviews are not paid */
+  rateCents: number | null;
+  /** decisions an answer goes through by the settings: the shares of its reviews added up */
+  planned: number;
+  /** decisions made in `days` */
+  decisions: number;
+};
+
+/**
+ * What the reviews still to come cost, as if reviewers make every decision.
+ * An answer goes through as many as the settings say, or as many as it did in
+ * the last weeks, when work was sent back and reviewed again; the low end
+ * takes the smaller number and the high end the larger one, with the answers
+ * of extra annotators. Decisions that were made are in the cost so far.
+ */
+export function reviewsToFinish(input: ReviewCostInput): { lowCents: number; highCents: number } {
+  const { rateCents, planned, left } = input;
+  if (rateCents === null || input.status === 'ARCHIVED') return { lowCents: 0, highCents: 0 };
+  const accepted = input.days.reduce((sum, d) => sum + d.accepted, 0);
+  const lately = accepted < MIN_ANSWERS ? planned : input.decisions / accepted;
+  return {
+    lowCents: rateCents * Math.floor(left.toAccept * Math.min(planned, lately)),
+    highCents:
+      rateCents * Math.ceil((left.toAccept + left.expectedExtras) * Math.max(planned, lately)),
+  };
+}
+
 /** How the cost so far plus the estimate stands to the budget. */
 export function budgetState(
   soFarCents: number,

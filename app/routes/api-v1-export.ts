@@ -1,4 +1,5 @@
-import { apiRoute } from '~/lib/api.server';
+import { ENDPOINTS } from '~/domain/api-endpoints';
+import { apiRoute, otherMethods } from '~/lib/api.server';
 import { labelExport } from '~/models/label-export.server';
 
 /**
@@ -6,6 +7,8 @@ import { labelExport } from '~/models/label-export.server';
  * the export page, with the same `format`, `scope`, `batch`,
  * `annotators` and `versions`.
  */
-export const loader = apiRoute('read', ({ current, params, request }) =>
+export const loader = apiRoute(ENDPOINTS.exportLabels, ({ current, params, request }) =>
   labelExport(current, params.projectId ?? '', request, 'api'),
 );
+
+export const action = otherMethods(ENDPOINTS.exportLabels.path);

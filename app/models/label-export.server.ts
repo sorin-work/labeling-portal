@@ -1,6 +1,6 @@
-import { findExportFormat, type ExportContext } from '~/domain/export';
+import { findExportFormat, type ExportContext, type ExportFormat } from '~/domain/export';
 import type { TaskSelection } from '~/domain/task-filters';
-import { KIND_LABELS } from '~/domain/task-schema';
+import { KIND_LABELS, type TaskSchema } from '~/domain/task-schema';
 import { MAX_ZIP_ENTRIES } from '~/domain/zip';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
@@ -10,7 +10,7 @@ import { logActivity } from './activity.server';
 import { countExportSelection, countExportTasks, exportTasks } from './export.server';
 import { projectSchema, requireProject } from './projects.server';
 
-function slug(name: string): string {
+export function slug(name: string): string {
   return (
     name
       .toLowerCase()
@@ -20,7 +20,7 @@ function slug(name: string): string {
 }
 
 /** Sends the pieces a writer gives as they come, so nothing is held but the piece in hand. */
-function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStream<Uint8Array> {
+export function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const iterator = chunks[Symbol.asyncIterator]();
   return new ReadableStream({
@@ -40,6 +40,34 @@ function stream(chunks: AsyncIterable<string | Uint8Array>): ReadableStream<Uint
       await iterator.return?.();
     },
   });
+}
+
+/** The format an address asks for; refused when it does not exist or not for this kind. */
+export function askedFormat(name: string | null, schema: TaskSchema): ExportFormat {
+  const format = findExportFormat(name ?? 'jsonl');
+  if (!format) throw badRequest('Unknown export format');
+  if (format.kinds && !format.kinds.includes(schema.kind)) {
+    const kinds = format.kinds.map((kind) => KIND_LABELS[kind].toLowerCase()).join(' or ');
+    throw badRequest(`${format.label} export is only available for ${kinds} projects`);
+  }
+  return format;
+}
+
+/** A zip has room for 65,535 files, and two of them are not labels. */
+export function refuseOverfull(format: ExportFormat, tasks: number, instead: string) {
+  if (!format.archive || tasks <= MAX_ZIP_ENTRIES - 2) return;
+  throw badRequest(
+    `A ${format.label} export holds at most ${MAX_ZIP_ENTRIES - 2} tasks. ${instead}`,
+  );
+}
+
+export function fileHeaders(format: ExportFormat, name: string): Record<string, string> {
+  return {
+    'Content-Type': format.contentType,
+    'Content-Disposition': `attachment; filename="${name}.${format.extension}"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  };
 }
 
 /**
@@ -63,13 +91,8 @@ export async function labelExport(
 ): Promise<Response> {
   const url = new URL(request.url);
   const project = await requireProject(current, projectId, 'exportLabels');
-  const format = findExportFormat(url.searchParams.get('format') ?? 'jsonl');
-  if (!format) throw badRequest('Unknown export format');
   const schema = projectSchema(project);
-  if (format.kinds && !format.kinds.includes(schema.kind)) {
-    const kinds = format.kinds.map((kind) => KIND_LABELS[kind].toLowerCase()).join(' or ');
-    throw badRequest(`${format.label} export is only available for ${kinds} projects`);
-  }
+  const format = askedFormat(url.searchParams.get('format'), schema);
   const scope = selection || url.searchParams.get('scope') === 'all' ? 'all' : 'complete';
   const batchId = selection ? null : url.searchParams.get('batch') || null;
   // pseudonyms unless the address is asked for: exports get passed around
@@ -82,19 +105,9 @@ export async function labelExport(
     selection
       ? countExportSelection(project, selection)
       : countExportTasks(project, scope, batchId);
-  // a zip has room for 65,535 files, and two of them are not labels
-  if (format.archive && (await count()) > MAX_ZIP_ENTRIES - 2) {
-    throw badRequest(
-      `A ${format.label} export holds at most ${MAX_ZIP_ENTRIES - 2} tasks. Export one batch at a time.`,
-    );
-  }
+  if (format.archive) refuseOverfull(format, await count(), 'Export one batch at a time.');
 
-  const headers = {
-    'Content-Type': format.contentType,
-    'Content-Disposition': `attachment; filename="${slug(project.name)}-${selection ? 'selection' : scope}.${format.extension}"`,
-    'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'no-store',
-  };
+  const headers = fileHeaders(format, `${slug(project.name)}-${selection ? 'selection' : scope}`);
   if (request.method.toUpperCase() === 'HEAD') return new Response(null, { headers });
 
   // who took the labels, and in which form; recorded before the first byte goes out
@@ -102,6 +115,7 @@ export async function labelExport(
     orgId: project.orgId,
     projectId: project.id,
     actorId: current.user.id,
+    token: current.token,
     action: 'export.labels',
     detail: {
       projectName: project.name,

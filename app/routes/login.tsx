@@ -4,6 +4,7 @@ import { Alert, Button, Field, Input } from '~/components/ui';
 import { authenticate, getCurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { clientAddress } from '~/lib/client-address.server';
+import { mailOn } from '~/lib/mail.server';
 import { signInKey } from '~/domain/sign-in-key';
 import { BUSY_EMAIL_TRIES, loginEmailLimiter, loginLimiter } from '~/lib/rate-limit.server';
 import { safeRedirect } from '~/lib/redirect';
@@ -18,7 +19,7 @@ export function meta() {
 
 export async function loader({ request }: Route.LoaderArgs) {
   if (await getCurrentUser(request)) throw redirect('/');
-  return { showDemoLogins: process.env.SHOW_DEMO_LOGINS === 'true' };
+  return { showDemoLogins: process.env.SHOW_DEMO_LOGINS === 'true', mail: mailOn() };
 }
 
 const DEMO_LOGINS = [
@@ -123,6 +124,9 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
           className="mt-8 space-y-4 rounded-lg bg-white p-6 shadow ring-1 ring-slate-200"
         >
           {actionData?.error && <Alert>{actionData.error}</Alert>}
+          {loaderData?.mail && searchParams.get('password') === 'set' && !actionData && (
+            <Alert tone="success">Your password is set. Sign in with it.</Alert>
+          )}
           <input type="hidden" name="next" value={next ?? ''} />
           <Field label="Email" htmlFor="email">
             <Input
@@ -146,6 +150,13 @@ export default function Login({ loaderData, actionData }: Route.ComponentProps) 
           <Button type="submit" className="w-full" disabled={navigation.state !== 'idle'}>
             Sign in
           </Button>
+          {loaderData?.mail && (
+            <p className="text-center text-sm">
+              <a href="/forgot-password" className="text-indigo-700 hover:underline">
+                Forgot your password?
+              </a>
+            </p>
+          )}
         </Form>
         {loaderData?.showDemoLogins && (
           <div className="mt-6 rounded-lg bg-white p-4 text-sm ring-1 ring-slate-200">

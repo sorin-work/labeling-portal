@@ -1,12 +1,14 @@
 import QRCode from 'qrcode';
 import { data, Form } from 'react-router';
 
+import { MailChoices } from '~/components/mail-choices';
+import { TokenScopes } from '~/components/token-scopes';
 import { Alert, Button, Card, Field, Input, PageHeader } from '~/components/ui';
 import { beforeSignOut } from '~/components/use-draft-save';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '~/lib/password.server';
-import { ROLE_LABELS } from '~/lib/permissions';
+import { can, ROLE_LABELS } from '~/lib/permissions';
 import { formatDateTime } from '~/lib/format';
 import { destroyUserSession, renewSessionCookie } from '~/lib/session.server';
 import { logActivity } from '~/models/activity.server';
@@ -18,8 +20,12 @@ import {
   revokeApiToken,
   TOKEN_LIFETIMES,
 } from '~/models/api-tokens.server';
+import { hourLabel, mailableKinds, mailChoiceOf } from '~/domain/mail';
+import { describeScopes, readScopes } from '~/domain/api-scopes';
 import { groupSecret, otpauthUri } from '~/domain/totp';
 import { TotpKeyMissing } from '~/lib/env.server';
+import { mailOn } from '~/lib/mail.server';
+import { saveMailChoices } from '~/models/mail-notices.server';
 import { endSessions } from '~/models/people.server';
 import { teamNamesOf } from '~/models/teams.server';
 import {
@@ -45,7 +51,7 @@ async function setupView(email: string, secret: string) {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const current = await requireUser(request);
+  const current = await requireUser(request, { clients: true });
   const { user, membership } = current;
   // only the person's own tokens, and nothing in them that could be used
   const [tokens, active, twoStep, org] = await Promise.all([
@@ -54,9 +60,13 @@ export async function loader({ request }: Route.LoaderArgs) {
     twoStepStatus(user.id),
     prisma.organization.findUniqueOrThrow({
       where: { id: membership.orgId },
-      select: { twoStepRequired: true },
+      select: { twoStepRequired: true, mailHour: true },
     }),
   ]);
+  const { mailChoices } = await prisma.user.findUniqueOrThrow({
+    where: { id: user.id },
+    select: { mailChoices: true },
+  });
   let setup: { secret: string; qr: string } | null = null;
   try {
     const pending = twoStep.enabledAt ? null : await pendingTwoStepSecret(user.id);
@@ -73,6 +83,15 @@ export async function loader({ request }: Route.LoaderArgs) {
     lifetimes: TOKEN_LIFETIMES,
     // the names only, never who else is in them
     teams: await teamNamesOf(membership.orgId, user.id),
+    mail: mailOn()
+      ? {
+          dailyAt: hourLabel(org.mailHour),
+          kinds: mailableKinds((capability) => can(membership.role, capability)).map((kind) => ({
+            kind,
+            choice: mailChoiceOf(mailChoices, kind),
+          })),
+        }
+      : null,
     twoStep: {
       ...twoStep,
       required: twoStepRequiredFor(membership.role, org.twoStepRequired),
@@ -94,17 +113,22 @@ type ActionData = {
   twoStepMessage?: string;
   /** the recovery codes that were just made, shown this once */
   recoveryCodes?: string[];
+  mailMessage?: string;
 };
 
 const KEY_MISSING =
   'Two-step sign-in needs TOTP_KEY on the server. Ask whoever runs it to set one.';
 
 export async function action({ request }: Route.ActionArgs) {
-  const signedIn = await requireUser(request);
+  const signedIn = await requireUser(request, { clients: true });
   const { user, membership } = signedIn;
   const form = await request.formData();
   const intent = String(form.get('intent') ?? 'password');
   if (intent === 'token-create') {
+    // the API refuses clients, so a token of theirs would open nothing
+    if (membership.role === 'CLIENT') {
+      return data<ActionData>({ tokenError: 'The API is not open to clients.' }, { status: 403 });
+    }
     // a token must not be the way around the organisation's two-step rule
     if (signedIn.mustSetUpTwoStep) {
       return data<ActionData>(
@@ -121,10 +145,16 @@ export async function action({ request }: Route.ActionArgs) {
     }
     const days = Number(form.get('expiresInDays') ?? 0);
     const expiresInDays = (TOKEN_LIFETIMES as readonly number[]).includes(days) ? days : null;
+    const scopes = readScopes(form.getAll('scope'));
+    if (scopes.length === 0) {
+      return data<ActionData>(
+        { tokenError: 'Tick at least one thing the token may do.' },
+        { status: 400 },
+      );
+    }
     const created = await createApiToken(membership.orgId, user.id, {
       name,
-      // read-only unless writing is asked for
-      readOnly: form.get('write') !== 'on',
+      scopes,
       expiresInDays,
     });
     return data<ActionData>(
@@ -199,6 +229,11 @@ export async function action({ request }: Route.ActionArgs) {
     await endSessions(membership.orgId, user.id, user.id);
     return destroyUserSession(request);
   }
+  if (intent === 'mail' && mailOn()) {
+    const kinds = mailableKinds((capability) => can(membership.role, capability));
+    await saveMailChoices(user.id, kinds, (kind) => form.get(`mail:${kind}`));
+    return data<ActionData>({ mailMessage: 'Saved.' });
+  }
   if (intent !== 'password') return data<ActionData>({ error: 'Unknown action.' }, { status: 400 });
   const current = String(form.get('current') ?? '');
   const next = String(form.get('next') ?? '');
@@ -255,7 +290,7 @@ function tokensStillWork(count: number) {
 }
 
 export default function Account({ loaderData, actionData }: Route.ComponentProps) {
-  const { user, role, tokens, activeTokens, lifetimes, twoStep, teams } = loaderData;
+  const { user, role, tokens, activeTokens, lifetimes, twoStep, teams, mail } = loaderData;
   const result = actionData as ActionData | undefined;
   return (
     <div className="max-w-xl space-y-6">
@@ -454,91 +489,95 @@ export default function Account({ loaderData, actionData }: Route.ComponentProps
           </Button>
         </Form>
       </Card>
-      <Card>
-        <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-slate-500">
-          API tokens
-        </h2>
-        <p className="mb-3 text-sm text-slate-600">
-          A token lets a script use the JSON API as you, with your role. It is shown once, when it
-          is made. Keep it like a password. See <code>docs/api.md</code>.
-        </p>
-        {result?.token && (
-          <Alert tone="success">
-            <div>Your token “{result.token.name}”. Copy it now: it is not shown again.</div>
-            <code className="mt-2 block break-all rounded bg-white px-2 py-1 text-slate-900">
-              {result.token.value}
-            </code>
-          </Alert>
-        )}
-        {result?.tokenError && <Alert>{result.tokenError}</Alert>}
-        <Form method="post" className="space-y-3">
-          <input type="hidden" name="intent" value="token-create" />
-          <Field label="Name" htmlFor="token-name">
-            <Input
-              id="token-name"
-              name="name"
-              maxLength={80}
-              required
-              placeholder="Nightly import"
-            />
-          </Field>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="write" />
-            It may write (import batches). Without this the token can only read.
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block text-slate-600">Expires</span>
-            <select
-              name="expiresInDays"
-              defaultValue="90"
-              className="block rounded-md border-0 py-2 pl-2 pr-8 text-sm ring-1 ring-slate-300"
-            >
-              {lifetimes.map((days) => (
-                <option key={days} value={days}>
-                  after {days} days
-                </option>
-              ))}
-              <option value="0">never</option>
-            </select>
-          </label>
-          <Button type="submit" variant="secondary">
-            Make a token
-          </Button>
-        </Form>
-        {tokens.length > 0 && (
-          <ul className="mt-4 divide-y divide-slate-100 text-sm">
-            {tokens.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span>
-                  <span className="font-medium">{t.name}</span>{' '}
-                  <code className="text-slate-500">{t.prefix}…</code>{' '}
-                  <span className="text-slate-500">
-                    {t.readOnly ? 'read-only' : 'read and write'} · made{' '}
-                    {formatDateTime(t.createdAt)}
-                    {t.lastUsedAt
-                      ? ` · last used ${formatDateTime(t.lastUsedAt)}`
-                      : ' · never used'}
-                    {t.revokedAt
-                      ? ` · revoked ${formatDateTime(t.revokedAt)}`
-                      : t.expiresAt
-                        ? ` · expires ${formatDateTime(t.expiresAt)}`
-                        : ''}
+      {mail && <MailChoices {...mail} email={user.email} message={result?.mailMessage} />}
+      {role !== 'CLIENT' && (
+        <Card>
+          <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            API tokens
+          </h2>
+          <p className="mb-3 text-sm text-slate-600">
+            A token lets a script use the JSON API as you, with your role. It is shown once, when it
+            is made. Keep it like a password. What the API can do is in <code>docs/api.md</code>{' '}
+            and, for tools, in{' '}
+            <a href="/api/v1/openapi.json" className="text-indigo-700 underline">
+              its OpenAPI description
+            </a>
+            .
+          </p>
+          {result?.token && (
+            <Alert tone="success">
+              <div>Your token “{result.token.name}”. Copy it now: it is not shown again.</div>
+              <code className="mt-2 block break-all rounded bg-white px-2 py-1 text-slate-900">
+                {result.token.value}
+              </code>
+            </Alert>
+          )}
+          {result?.tokenError && <Alert>{result.tokenError}</Alert>}
+          <Form method="post" className="space-y-3">
+            <input type="hidden" name="intent" value="token-create" />
+            <Field label="Name" htmlFor="token-name">
+              <Input
+                id="token-name"
+                name="name"
+                maxLength={80}
+                required
+                placeholder="Nightly import"
+              />
+            </Field>
+            <TokenScopes />
+            <label className="block text-sm">
+              <span className="mb-1 block text-slate-600">Expires</span>
+              <select
+                name="expiresInDays"
+                defaultValue="90"
+                className="block rounded-md border-0 py-2 pl-2 pr-8 text-sm ring-1 ring-slate-300"
+              >
+                {lifetimes.map((days) => (
+                  <option key={days} value={days}>
+                    after {days} days
+                  </option>
+                ))}
+                <option value="0">never</option>
+              </select>
+            </label>
+            <Button type="submit" variant="secondary">
+              Make a token
+            </Button>
+          </Form>
+          {tokens.length > 0 && (
+            <ul className="mt-4 divide-y divide-slate-100 text-sm">
+              {tokens.map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>
+                    <span className="font-medium">{t.name}</span>{' '}
+                    <code className="text-slate-500">{t.prefix}…</code>{' '}
+                    <span className="text-slate-500">
+                      may {describeScopes(t.scopes)} · made {formatDateTime(t.createdAt)}
+                      {t.lastUsedAt
+                        ? ` · last used ${formatDateTime(t.lastUsedAt)}`
+                        : ' · never used'}
+                      {t.revokedAt
+                        ? ` · revoked ${formatDateTime(t.revokedAt)}`
+                        : t.expiresAt
+                          ? ` · expires ${formatDateTime(t.expiresAt)}`
+                          : ''}
+                    </span>
                   </span>
-                </span>
-                {!t.revokedAt && (
-                  <Form method="post">
-                    <input type="hidden" name="intent" value="token-revoke" />
-                    <input type="hidden" name="tokenId" value={t.id} />
-                    <Button type="submit" variant="secondary">
-                      Revoke
-                    </Button>
-                  </Form>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+                  {!t.revokedAt && (
+                    <Form method="post">
+                      <input type="hidden" name="intent" value="token-revoke" />
+                      <input type="hidden" name="tokenId" value={t.id} />
+                      <Button type="submit" variant="secondary">
+                        Revoke
+                      </Button>
+                    </Form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

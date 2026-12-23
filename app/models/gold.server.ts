@@ -18,6 +18,7 @@ import {
 import { LLM_SOURCE } from '~/domain/llm-suggest';
 import { taskPreview } from '~/domain/preview';
 import { parseTaskSchema } from '~/domain/task-schema';
+import type { TokenRef } from '~/lib/auth.server';
 import { prisma, retryOnLockConflict } from '~/lib/db.server';
 
 import { logActivity } from './activity.server';
@@ -92,44 +93,55 @@ export async function editGoldAnswer(
   input: { answer: unknown; reason: string },
   now = new Date(),
 ): Promise<GoldResult> {
-  const schema = projectSchema(project);
-  return prisma.$transaction(async (tx) => {
-    if (!(await lockTask(tx, project.id, taskId))) return { ok: false, error: 'not_found' };
-    const task = await tx.task.findUniqueOrThrow({ where: { id: taskId } });
-    if (!task.goldAnswer || !(task.isGold || task.isQualification)) {
-      return { ok: false, error: 'not_gold' };
-    }
-    const parsed = parseGold(schema, task.data as Record<string, unknown>, input.answer);
-    if (!parsed.ok) return { ok: false, error: 'invalid', message: parsed.error };
-    if (sameAnswer(parsed.answer, task.goldAnswer)) return { ok: false, error: 'unchanged' };
+  return prisma.$transaction((tx) => editGoldIn(tx, project, taskId, actorId, input, now));
+}
 
-    const answer = parsed.answer as Prisma.InputJsonValue;
-    await tx.task.update({ where: { id: taskId }, data: { goldAnswer: answer } });
-    await tx.goldRevision.create({
-      data: {
-        taskId,
-        change: 'EDITED',
-        previousAnswer: task.goldAnswer,
-        answer,
-        reason: input.reason,
-        changedById: actorId,
-        createdAt: now,
-      },
-    });
-    await logActivity(tx, {
-      orgId: project.orgId,
-      projectId: project.id,
-      actorId,
-      action: 'gold.edited',
-      detail: {
-        taskId,
-        position: task.position,
-        reason: input.reason,
-      },
+/** `editGoldAnswer` as part of a transaction that changes more. */
+export async function editGoldIn(
+  tx: Tx,
+  project: Project,
+  taskId: string,
+  actorId: string,
+  input: { answer: unknown; reason: string; token?: TokenRef },
+  now: Date,
+): Promise<GoldResult> {
+  const schema = projectSchema(project);
+  if (!(await lockTask(tx, project.id, taskId))) return { ok: false, error: 'not_found' };
+  const task = await tx.task.findUniqueOrThrow({ where: { id: taskId } });
+  if (!task.goldAnswer || !(task.isGold || task.isQualification)) {
+    return { ok: false, error: 'not_gold' };
+  }
+  const parsed = parseGold(schema, task.data as Record<string, unknown>, input.answer);
+  if (!parsed.ok) return { ok: false, error: 'invalid', message: parsed.error };
+  if (sameAnswer(parsed.answer, task.goldAnswer)) return { ok: false, error: 'unchanged' };
+
+  const answer = parsed.answer as Prisma.InputJsonValue;
+  await tx.task.update({ where: { id: taskId }, data: { goldAnswer: answer } });
+  await tx.goldRevision.create({
+    data: {
+      taskId,
+      change: 'EDITED',
+      previousAnswer: task.goldAnswer,
+      answer,
+      reason: input.reason,
+      changedById: actorId,
       createdAt: now,
-    });
-    return { ok: true };
+    },
   });
+  await logActivity(tx, {
+    orgId: project.orgId,
+    projectId: project.id,
+    actorId,
+    token: input.token,
+    action: 'gold.edited',
+    detail: {
+      taskId,
+      position: task.position,
+      reason: input.reason,
+    },
+    createdAt: now,
+  });
+  return { ok: true };
 }
 
 /**

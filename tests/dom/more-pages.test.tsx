@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_CHOICE } from '~/domain/work-layout';
 import MyWorkRevise, { type loader as reviseLoader } from '~/routes/my-work-revise';
 import Earnings, { type loader as earningsLoader } from '~/routes/earnings';
+import PayLines, { type loader as payLinesLoader } from '~/routes/pay-lines';
 import Payouts, { type loader as payoutsLoader } from '~/routes/payouts';
 import ProjectQualification, {
   type loader as qualificationLoader,
@@ -118,6 +119,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     canUseAsGold: false,
     adjudication: null,
     canEscalate: false,
+    clientReturn: null,
     task: {
       id: 't1',
       externalId: 'row-7',
@@ -126,6 +128,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
       isGold: false,
       goldRetired: false,
       data: KINDS[kind].data,
+      row: KINDS[kind].data,
       consensus: answers[kind] as never,
       majority: null,
       agreement: 1,
@@ -178,6 +181,8 @@ describe('more pages have no axe violations', () => {
 });
 
 const settings: Data<typeof settingsLoader> = {
+  modelColumns: { saved: { a: 'model_a', b: 'model_b' }, fields: ['model_a', 'model_b', 'topic'] },
+  version: 'v1',
   errorCategories: {
     list: [
       { key: 'missed', label: 'Something was missed' },
@@ -203,6 +208,7 @@ const settings: Data<typeof settingsLoader> = {
     qualificationPassPercent: 80,
     payMode: 'PER_TASK',
     rate: '0.25',
+    reviewRate: '0.05',
     queueOrder: 'IMPORT',
     goldEvery: null,
     agreementThreshold: null,
@@ -268,6 +274,7 @@ const annotator = (userId: string, name: string, flagged: boolean) => ({
 });
 
 const quality: Data<typeof qualityLoader> = {
+  resultsLink: true,
   wrong: {
     decisions: 4,
     named: 3,
@@ -332,6 +339,31 @@ const quality: Data<typeof qualityLoader> = {
   ],
 };
 
+/** What somebody has besides work: paid reviews, and corrections that go below zero. */
+const entry = {
+  id: 'l1',
+  kind: 'line' as const,
+  userId: 'u1',
+  name: 'Ann',
+  email: 'ann@example.test',
+  amountCents: -500,
+  reason: 'October counted a batch twice',
+  projectId: null,
+  projectName: null,
+  day: '2026-11-03',
+  madeBy: 'Ada',
+  runId: null,
+};
+const reviewBlock = {
+  projectId: 'p2',
+  projectName: 'Severity',
+  payMode: 'PER_TASK' as const,
+  rateCents: 5,
+  tasks: 4,
+  seconds: 0,
+  amountCents: 20,
+};
+
 const payouts: Data<typeof payoutsLoader> = {
   range: { from: '2026-11-01', to: '2026-11-20' },
   projectId: null,
@@ -369,9 +401,18 @@ const payouts: Data<typeof payoutsLoader> = {
           amountCents: 300,
         },
       ],
+      reviews: [reviewBlock],
+      decisions: 4,
+      reviewCents: 20,
+      entries: [entry],
+      entryCents: -500,
+      balanceCents: -180,
     },
   ],
-  totalCents: 300,
+  totalCents: 0,
+  carriedCents: -180,
+  waitingLines: 1,
+  openBefore: { count: 2, from: '2026-10-31' },
   pending: 2,
 };
 
@@ -424,16 +465,95 @@ describe('manager pages have no axe violations', () => {
         unpaid: { blocks: [block], tasks: 12, seconds: 840, totalCents: 300 },
         paid: [],
       },
+      extras: {
+        reviews: [{ ...reviewBlock, closedAt: null }],
+        decisions: 4,
+        reviewCents: 20,
+        entries: [{ ...entry, closedAt: null }],
+        entryCents: -500,
+      },
     };
     renderPage({ path: '/earnings', url: '/earnings', Component: Earnings, loaderData: earnings });
     await screen.findAllByText('Reviews');
     await expectAccessible();
+    // below zero is nothing to pay, and it says so
+    expect(screen.getByText(/You do not have to pay anything back/).textContent).toContain('$1.80');
+    expect(screen.getByText(/October counted a batch twice/)).toBeTruthy();
+    expect(
+      screen.getByText('Payable for this period', { selector: 'div' }).nextSibling,
+    ).toHaveProperty('textContent', '$0.00');
   });
 
   it('payouts', async () => {
     renderPage({ path: '/payouts', url: '/payouts', Component: Payouts, loaderData: payouts });
     await screen.findAllByText('Ann');
     await expectAccessible();
+    expect(screen.getByText(/carries over into the\s+next one/).textContent).toContain(
+      'Ann gets $0.00',
+    );
+    expect(screen.getByText('4 decisions')).toBeTruthy();
+    expect(screen.getByText(/2 bonuses, corrections or paid reviews from before/)).toBeTruthy();
+  });
+
+  it('bonuses and corrections', async () => {
+    const line = {
+      name: 'Ann',
+      email: 'ann@example.test',
+      amountCents: -50_000,
+      reason: 'October counted a batch twice',
+      projectName: 'Reviews',
+      day: '2026-11-03',
+      madeBy: 'Ada',
+      madeOn: '2026-11-03',
+    };
+    const counted = {
+      ...line,
+      carried: false,
+      state: 'COUNTS' as const,
+      decidedBy: null,
+      run: null,
+    };
+    const page: Data<typeof payLinesLoader> = {
+      info: { page: 1, pageCount: 1, pageSize: 25, skip: 0, take: 25, total: 2 },
+      limitCents: 10_000,
+      lines: [
+        { ...counted, id: 'l1', canCorrect: true },
+        { ...counted, id: 'l2', carried: true, canCorrect: false },
+        { ...counted, id: 'l3', state: 'DECLINED', decidedBy: 'Grace', canCorrect: false },
+      ],
+      waiting: [
+        { ...line, id: 'w1', approvers: ['Grace', 'You'], canDecide: true, canWithdraw: false },
+        { ...line, id: 'w2', approvers: [], canDecide: false, canWithdraw: true },
+      ],
+      form: {
+        requestKey: '6b7c1f5e-0000-4000-8000-000000000001',
+        today: '2026-11-20',
+        people: [{ id: 'u1', name: 'Ann', email: 'ann@example.test', left: false }],
+        projects: [{ id: 'p1', name: 'Reviews' }],
+        otherAdmins: 0,
+        start: null,
+      },
+    };
+    const show = (loaderData: typeof page) =>
+      renderPage({
+        path: '/payouts/lines',
+        url: '/payouts/lines',
+        Component: PayLines,
+        loaderData,
+      });
+    const { unmount } = show(page);
+    await screen.findByText('Can be approved by Grace and You.');
+    await expectAccessible();
+    expect(screen.getByText(/^Nobody can approve this/)).toBeTruthy();
+    // what one admin can and cannot do is said, not found out
+    expect(screen.getByText(/^You are the only admin/).textContent).toContain('over $100.00');
+    expect(screen.getAllByRole('link', { name: /^Put right/ })).toHaveLength(1);
+    unmount();
+
+    // a project manager reads the lines and has no form
+    show({ ...page, form: null });
+    await screen.findByText(/^Only admins make lines/);
+    expect(screen.queryByRole('button', { name: /Approve|Withdraw|Make the line/ })).toBeNull();
   });
 });
 

@@ -1,6 +1,7 @@
 import type { Project } from '@prisma/client';
 
-import { canonicalQuery, mayChangeView } from '~/domain/task-filters';
+import { viewWithoutModels } from '~/domain/model-columns';
+import { canonicalQuery, mayChangeView, readTaskView, writeTaskView } from '~/domain/task-filters';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { can } from '~/lib/permissions';
@@ -29,7 +30,12 @@ export async function listTaskViews(project: Project, current: CurrentUser) {
     return {
       id: view.id,
       name: view.name,
-      query: canonicalQuery(view.query),
+      // a manager's shared view can ask for a model by name, which is not for reviewers
+      query: manages
+        ? canonicalQuery(view.query)
+        : writeTaskView(
+            viewWithoutModels(project, readTaskView(new URLSearchParams(view.query))),
+          ).toString(),
       shared: view.shared,
       mine,
       owner: view.owner.name,

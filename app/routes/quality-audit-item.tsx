@@ -25,6 +25,7 @@ import {
 import { sameAnswer } from '~/domain/gold';
 import { pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
+import { withoutModels } from '~/domain/model-columns';
 import {
   HAND_REFUSALS,
   MAX_FINDINGS,
@@ -38,6 +39,7 @@ import { redirectWithFlash } from '~/lib/flash.server';
 import { formatDateTime, REVIEW_BADGES } from '~/lib/format';
 import { badRequest, forbidden, notFound } from '~/lib/http';
 import { can } from '~/lib/permissions';
+import { pageTaskData } from '~/models/files.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
   auditItemView,
@@ -116,7 +118,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       position: task.position,
       externalId: task.externalId,
       batch: task.batch.name,
-      data: task.data as Record<string, unknown>,
+      data: withoutModels(project, await pageTaskData(me, project, task)),
     },
     timeline: view.timeline,
     answers: view.answers,

@@ -1,4 +1,4 @@
-import { Form, Link } from 'react-router';
+import { Form, Link, redirect } from 'react-router';
 
 import { Badge, Button, Card, EmptyState, StatCard } from '~/components/ui';
 import { startOfUtcDay } from '~/domain/daily-limit';
@@ -19,7 +19,9 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const current = await requireUser(request);
+  const current = await requireUser(request, { clients: true });
+  // where everyone lands after signing in; clients have a start page of their own
+  if (current.membership.role === 'CLIENT') throw redirect('/client');
   const { user, membership } = current;
   const projects = await listProjects(current);
   const canAnnotate = can(membership.role, 'annotate');
@@ -45,7 +47,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   // a dump holds every organisation, so only admins hear about it
   const backups = membership.role === 'ADMIN' ? await backupStatus(now) : null;
   const attention = can(membership.role, 'manageProjects')
-    ? [...(await needsAttention(membership.orgId, now)), ...(backups?.items ?? [])]
+    ? [...(await needsAttention(membership.orgId, now, user.id)), ...(backups?.items ?? [])]
     : null;
 
   return {
@@ -197,6 +199,19 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
                           {item.projectName}, “{item.batchName}”
                         </Link>
                         : {item.problem}
+                      </li>
+                    );
+                  case 'work-signs':
+                    return (
+                      <li key={`w-${item.projectId}-${item.names.join()}`}>
+                        <Link
+                          to={`/projects/${item.projectId}/annotators/${item.userId}`}
+                          className="text-indigo-700 hover:underline"
+                        >
+                          {item.projectName}
+                        </Link>
+                        : {item.count === 1 ? 'a sign' : `${item.count} signs`} in the work of{' '}
+                        {item.names.join(' and ')} to look at, which is no proof of anything
                       </li>
                     );
                   case 'backup-failed':

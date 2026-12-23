@@ -8,6 +8,8 @@ import { ACCEPTED_STATUSES } from '~/domain/outcome';
 import { publicUrl } from '~/lib/env.server';
 
 import { batchFinished, isListening, taskEscalated } from './automation-events.server';
+import { hasClients } from './client-access.server';
+import { resultChanged, tellBatchReady } from './client-events.server';
 import { tellWebhooks, webhookEvents } from './webhooks.server';
 
 /**
@@ -58,6 +60,7 @@ export async function taskChanged(tx: Tx, before: Result, after: Changed, now: D
   // the same answers counted again, or one more that agrees
   if (corrected && sameAnswer(before.consensus, after.consensus)) return;
 
+  await resultChanged(tx, before, after, now);
   await tellAboutTask(tx, after, corrected, now);
   if (is && !corrected) {
     // a task that was opened again and finished again is another event
@@ -107,11 +110,11 @@ async function tellAboutTask(tx: Tx, after: Changed, corrected: boolean, now: Da
   }
 }
 
-/** Whether a webhook or an automation of the project waits for batches to be done. */
+/** Whether a webhook, an automation or a client of the project waits for batches to be done. */
 async function batchesMatter(tx: Tx, projectId: string) {
   const webhooks = (await webhookEvents(tx, projectId)).has('batch.completed');
   const automations = await isListening(tx, projectId, 'batch.completed');
-  return webhooks || automations;
+  return webhooks || automations || (await hasClients(tx, projectId));
 }
 
 /**
@@ -150,6 +153,7 @@ async function batchMayBeDone(
     now,
   });
   await batchFinished(tx, projectId, { ...batch, tasks }, cause, now);
+  await tellBatchReady(tx, projectId, batchId, now);
 }
 
 /**

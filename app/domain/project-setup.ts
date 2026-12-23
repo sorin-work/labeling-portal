@@ -14,6 +14,7 @@ import {
   type CheckSettings,
 } from './llm-check';
 import { NO_SUGGESTER, parseSuggestForm, suggesterFor, type SuggestSettings } from './llm-suggest';
+import { columnsProblem, readColumns, type ModelColumns } from './model-columns';
 import { parsePrelabel, PRELABEL_RULES, type PrelabelConfig } from './prelabel';
 import { projectFormSchema } from './project-form';
 import { parseGoldEvery, parseQueueOrder } from './queue-order';
@@ -64,6 +65,9 @@ export const PROJECT_PARTS = {
   checks: 'setup',
   errorCategories: 'setup',
   errorCategoryRequired: 'setup',
+  // names of columns, not of models: the next file most likely has the same ones,
+  // and a copy that forgot them would show annotators what the original hides
+  modelColumns: 'setup',
   status: 'own',
   overlap: 'setup',
   timeLimitMinutes: 'setup',
@@ -81,6 +85,7 @@ export const PROJECT_PARTS = {
   qualificationPassPercent: 'setup',
   payMode: 'pay',
   rateCents: 'pay',
+  reviewRateCents: 'pay',
   dueDate: 'own',
   budgetCents: 'own',
   dueNoticeAt: 'own',
@@ -115,8 +120,22 @@ export const PROJECT_PARTS = {
   automations: 'own',
   automationProposals: 'own',
   annotatorHolds: 'own',
+  workSigns: 'own',
   // an address outside, with a secret: decided per project
   webhooks: 'own',
+  // who the labels are for, and what they may take along, is decided per project
+  clients: 'own',
+  clientsMayExport: 'own',
+  clientAliases: 'own',
+  clientVerdicts: 'own',
+  clientReturns: 'own',
+  reviewPay: 'own',
+  // the labels of this project
+  datasetVersions: 'own',
+  datasetAnswers: 'own',
+  // they belong to its tasks
+  storedFiles: 'own',
+  fileUploads: 'own',
 } as const satisfies Record<ProjectPart, Fate>;
 
 type PartsWith<F extends Fate> = {
@@ -335,6 +354,19 @@ const SETTINGS = {
         : { ok: false, error: 'must be true or false' },
     about: (required) =>
       required ? 'Reviewers have to say what was wrong when they send work back or fix it' : null,
+  }),
+  modelColumns: carried<ModelColumns | null>({
+    usual: null,
+    read: (value) => (value === null ? { ok: true, value: null } : readColumns(value)),
+    about: (columns) =>
+      columns &&
+      `The columns that say which model wrote each side, hidden from whoever judges the work: ${columns.a} and ${columns.b}`,
+    fit: (value, { schema }) => {
+      const read = value === null ? null : readColumns(value);
+      return read?.ok && columnsProblem(read.value, schema)
+        ? { value: null, left: 'the columns that name the models' }
+        : { value, left: null };
+    },
   }),
   overlap: likeForm<number>('overlap', 1),
   timeLimitMinutes: likeForm<number>('timeLimitMinutes', 30),

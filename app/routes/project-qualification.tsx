@@ -9,9 +9,11 @@ import { Alert, Button, Card, cx, EmptyState, PageHeader } from '~/components/ui
 import { emptyAnswer, type Answer, type ImageSize } from '~/domain/answers';
 import { packTestAnswers, restoreTestAnswers, testAnswersKey } from '~/domain/drafts';
 import { renderMarkdown } from '~/domain/markdown';
+import { withoutModels } from '~/domain/model-columns';
 import { requireUser } from '~/lib/auth.server';
 import { forbidden } from '~/lib/http';
 import { can } from '~/lib/permissions';
+import { pageData } from '~/models/files.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
   qualificationStatus,
@@ -41,7 +43,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     justFailed: result === 'failed',
     instructionsHtml: renderMarkdown(project.instructions),
     // never send gold answers to the browser
-    tasks: tasks.map((t) => ({ id: t.id, data: t.data as Record<string, unknown> })),
+    tasks: (await pageData(current.user.id, project, tasks)).map((shown, i) => ({
+      id: tasks[i].id,
+      data: withoutModels(project, shown),
+    })),
   };
 }
 
@@ -192,8 +197,10 @@ export default function Qualification({ loaderData, actionData }: Route.Componen
           </EmptyState>
         ) : (
           <>
-            {keysUnclaimed && (
-              <p className="text-sm text-slate-500">
+            {/* It keeps its room once a question has the keys. That happens while the
+                pointer is still down, and a question that moved up then would lose the click. */}
+            {tasks.length > 1 && (
+              <p className={cx('text-sm text-slate-500', !keysUnclaimed && 'invisible')}>
                 Click a question to use the keyboard shortcuts on it.
               </p>
             )}

@@ -307,6 +307,66 @@ right. How it works is in [architecture](architecture.md#quality-audits).
   items, though a hard task makes both go wrong more often.
 - The rate is about the work that matched when the sample was drawn: not about
   work accepted later, and not about gold tasks or disputed work.
+- **For clients**: a manager can show the result of a closed audit to the
+  clients of the project. They read the rate, the range and the mistakes by
+  category and severity, and what the sample was drawn from. They do not get the
+  audit's name, its items or the tables by person, and an audit of one
+  person's work cannot be shown.
+
+## Signs of careless work
+
+Managers see these on a person's page and in "needs attention". A sign is
+something odd in the numbers, not a finding of guilt. Read the tasks behind it
+first. How they are worked out is in
+[architecture](architecture.md#signs-of-careless-work).
+
+| Sign                                          | What was seen                                                      | What else it can be                                             |
+| --------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------- |
+| One answer far more often than others give it | A label on far more tasks than others give it, on 40 tasks or more | Another reading of the instructions; being the one who is right |
+| One answer many times in a row                | 40 or more in a row where others give several answers              | Tasks of one sort in a row; a rule taken too literally          |
+| Faster than the text can be read              | Half or more of 30 long texts at over 100 characters a second      | Texts they know; the answer is in the first lines               |
+| The same wrong answers as someone else        | Two people who repeat 80% of each other's errors, 12 or more each  | They learned the task together and share a misreading           |
+
+Which signs a labeling kind has:
+
+| Kind                 | One answer, rows      | Pace              | Same wrong answers        |
+| -------------------- | --------------------- | ----------------- | ------------------------- |
+| Text classification  | the label             | the text          | the labels                |
+| Image classification | the label             | no                | the labels                |
+| Named entities       | nothing marked        | the text          | all entities              |
+| Bounding boxes       | nothing marked        | no                | all boxes                 |
+| Pairwise comparison  | A, B or tie           | prompt, responses | the choice and the scores |
+| Custom form          | the main question     | the texts shown   | everything but free text  |
+| Conversation rating  | whether it went wrong | the turns         | ratings, tags, the turn   |
+
+Pictures have no pace: they are seen at once. Texts under 400 characters have
+none either. Where no time was measured, the time since the claim is used, which
+can only make somebody look slower.
+
+**How often it is wrong.** In simulations with made-up people, none of the honest
+ones got a sign: 3,000 teams of 5, 800 teams of 20 and 100 teams of 100, with
+one to three answers to a task, sorted files, batches per team, few tasks, no
+gold, and people with strong opinions or a quick eye. Made-up people are not
+real ones, so expect a wrong sign now and then. The one honest person who got
+one was in a team of five where three pressed one key and there was no gold.
+
+**What it misses**, on purpose or because it cannot know:
+
+- Of made-up people who press one key on 80% of their 300 tasks or more, or any
+  key within seconds of a long text, all were found. Of those who press one on
+  half of their tasks, a third with one answer to a task and two thirds with
+  two. A stretch of 60 tasks in a row was found 9 times out of 10.
+- Two accounts are found only through errors on tasks with a right answer or a
+  result. With gold on every fifth task a fourth to a half of the pairs in teams
+  of 5 and 20 were found and none in a team of 100; with gold on every
+  fifteenth, none.
+- No sign is possible for somebody who is alone on their batch, with one other
+  person, for an answer that others give nearly always as well, or for two people who
+  share errors where only two answers exist.
+- When most of a team is careless and there is no gold, nobody can say from the
+  numbers who is.
+
+Gold tasks and a small share of reviews make every one of these better.
 
 ## Suggested answers
 
@@ -314,11 +374,11 @@ When tasks carry suggestions (see `docs/architecture.md`), the quality page
 shows, for each annotator, how many of their submissions had one, the share
 they handed in unchanged and the average time on them. It also scores the
 suggestions on gold tasks against the gold answers with `scoreAgainstGold`,
-per source (the import file or the rule). That costs nothing and says how good
+per source (the import file or API, or the rule). That costs nothing and says how good
 the rule is before anyone relies on it.
 
-When tasks have suggestions from the import file and the project has no rule,
-gold tasks are the ones without a suggestion, and the page says that gold can
+When tasks have suggestions from the import file or the API, gold tasks have
+none and the project has no rule, gold tasks are the ones without a suggestion, and the page says that gold can
 be told apart.
 
 Suggestions are not answers. They never count in consensus, agreement, gold
@@ -351,6 +411,53 @@ those with the tasks the model was asked about:
   agreeing with the suggestion looks like.
 - The groups differ in nothing but the draw as long as one share was used. When
   the share changed between batches, the batches differ too.
+
+## Results by model
+
+For a project that compares two answers, when its settings name the columns
+that say which model wrote each side. Admins and project managers open the page
+from the quality page.
+
+**What counts.** Every accepted answer once, as it stands after review
+(`finalAnswer`). Gold tasks and test questions are left out. How a task was
+settled in adjudication is no further answer. An answer to a row that does not
+name both models counts for the sides only; one that compares a model with
+itself counts for the sides and the mean scores.
+
+**The order** comes from a Bradley-Terry model: each model has a strength, and
+the chance that one is preferred over another is its share of the two
+strengths. The strengths are the ones that make the answers most likely.
+
+- A tie is half a win for each side.
+- Every model also gets one tie against an imagined average model. Without it
+  a model that won every time would be infinitely strong. It weighs as much as
+  one answer: with a hundred it is not seen, with three it keeps a model near
+  the middle.
+- "Would be preferred" is the mean chance against each of the other models in
+  the table, so 50% is average. It differs from the plain share of wins when
+  models were compared with stronger or weaker ones.
+- Models that never met, not even through others, are shown in separate groups
+  without an order across them.
+
+**The ranges** come from drawing as many tasks as there are, with replacement,
+1,000 times (fewer above 10,000 tasks, never under 200), and fitting each draw.
+The middle 95% of the draws is the range. Tasks are drawn and not answers,
+because several answers to one task are not independent. The draws start from a
+fixed number, so the same answers always give the same page. A model with fewer
+than 20 tasks gets no range. A range says what chance could do; it says nothing
+about tasks that do not look like the ones you care about.
+
+**Side A or side B.** How often response A was preferred, ties apart, with a
+95% range by task. The page warns when the range leaves out one half and the
+share is at least five points off. The order does not correct for such a pull.
+It harms the models that were mostly on one side (65% or more), and the warning
+names them. Put each pair on both sides equally often in the file.
+
+**Mean scores** are plain means over the answers that scored the dimension.
+They do not allow for how hard a model's tasks were.
+
+With more than 40 different names the page shows no order: such a column most
+likely holds something else.
 
 ## Checks before a submission
 

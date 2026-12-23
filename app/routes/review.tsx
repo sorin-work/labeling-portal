@@ -34,6 +34,7 @@ import { readIgnoredWarnings } from '~/domain/checks';
 import { activeCategories, parsePicked, pickedLabels } from '~/domain/error-categories';
 import { decisionsOpen, pageShortcut } from '~/domain/hotkeys';
 import { renderMarkdown } from '~/domain/markdown';
+import { withoutModels } from '~/domain/model-columns';
 import { isWaitingForReview, standingFix } from '~/domain/outcome';
 import { parseReviewForm, type ReviewChoice } from '~/domain/review-form';
 import { activeHold, REVIEW_HOLD_MINUTES } from '~/domain/review-hold';
@@ -46,6 +47,7 @@ import { prisma } from '~/lib/db.server';
 import { formatDateTime } from '~/lib/format';
 import { forbidden, notFound } from '~/lib/http';
 import { projectCategories } from '~/models/error-categories.server';
+import { pageTaskData } from '~/models/files.server';
 import { olderInstructions } from '~/models/instructions.server';
 import { checksOf } from '~/models/llm-check.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
@@ -124,7 +126,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
   const schema = projectSchema(project);
   const errorCategories = projectCategories(project);
-  const taskData = assignment.task.data as Record<string, unknown>;
+  // whoever knows which model wrote an answer judges the model
+  const taskData = withoutModels(project, assignment.task.data);
   const search = new URL(request.url).searchParams;
   const filter = readReviewFilter(search);
   // null for a project without review stages, here and below
@@ -198,7 +201,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       externalId: assignment.task.externalId,
       position: assignment.task.position,
       batch: assignment.task.batch.name,
-      data: taskData,
+      data: withoutModels(project, await pageTaskData(current.user.id, project, assignment.task)),
     },
     history: assignment.reviews.map((r) => ({
       id: r.id,

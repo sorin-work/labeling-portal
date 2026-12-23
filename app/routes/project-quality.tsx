@@ -11,14 +11,16 @@ import { describeKappa } from '~/domain/agreement';
 import { categoryTable } from '~/domain/error-categories';
 import { SuggestionComparison } from '~/components/suggestion-comparison';
 import { LLM_SOURCE } from '~/domain/llm-suggest';
+import { comparedSides } from '~/domain/model-columns';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
+import { can } from '~/lib/permissions';
 import { checkCounts } from '~/models/checks.server';
 import { categoryCounts, projectCategories } from '~/models/error-categories.server';
 import { lowestGoldTasks } from '~/models/gold.server';
 import { qualityByVersion } from '~/models/instructions.server';
 import { suggestionGroups } from '~/models/llm-suggest.server';
-import { requireProject } from '~/models/projects.server';
+import { projectSchema, requireProject } from '~/models/projects.server';
 import { suggestionQuality } from '~/models/prelabel.server';
 import { dailyThroughput, projectQuality } from '~/models/quality.server';
 
@@ -51,6 +53,10 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     groups,
     wrong: { ...found, table: categoryTable(counts, projectCategories(project), new Date()) },
     projectId: project.id,
+    // reviewers judge without knowing which model wrote what
+    resultsLink:
+      comparedSides(projectSchema(project)) !== null &&
+      can(current.membership.role, 'exportLabels'),
     ...(byVersion.length > 0 ? { byVersion } : {}),
   };
 }
@@ -114,6 +120,18 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
 
   return (
     <div className="space-y-6">
+      {loaderData.resultsLink && (
+        <p className="text-sm text-slate-600">
+          This page is about the people.{' '}
+          <Link
+            to={`/projects/${projectId}/results`}
+            className="font-medium text-indigo-700 hover:underline"
+          >
+            Results by model
+          </Link>{' '}
+          says which model won the comparisons.
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-3">
         {agreement.categorical ? (
           <Stat
@@ -342,8 +360,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           </p>
           {suggestions.goldStandsOut && (
             <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200">
-              Gold tasks can be told apart here: tasks have suggestions from the import file, and
-              gold tasks never take one. A suggestion rule (in Settings) gives gold tasks
+              Gold tasks can be told apart here: tasks have suggestions from an import file or the
+              API, and gold tasks have none. A suggestion rule (in Settings) gives gold tasks
               suggestions like any other task.
             </p>
           )}
@@ -352,7 +370,7 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
               {suggestions.againstGold.map((g) => (
                 <li key={g.source}>
                   {g.source === 'file'
-                    ? 'Suggestions from the import file'
+                    ? 'Suggestions from an import file or the API'
                     : g.source === LLM_SOURCE
                       ? 'What the language model suggested'
                       : `The ${g.source} rule`}{' '}

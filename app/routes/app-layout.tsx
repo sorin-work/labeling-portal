@@ -14,14 +14,14 @@ import { unreadCount } from '~/models/notifications.server';
 import type { Route } from './+types/app-layout';
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { user, membership } = await requireUser(request);
+  const { user, membership } = await requireUser(request, { clients: true });
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: membership.orgId },
     select: { name: true },
   });
   const flash = await consumeFlash(request);
   // one indexed count per page, for the signed-in organisation
-  const unread = await unreadCount(user.id, membership.orgId);
+  const unread = await unreadCount(user.id, membership.orgId, membership.role);
   return data(
     { user, role: membership.role, orgName: org.name, flash: flash.message, unread },
     { headers: flash.headers },
@@ -31,10 +31,11 @@ export async function loader({ request }: Route.LoaderArgs) {
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
   const { user, role, orgName, flash, unread } = loaderData;
   const links = [
-    { to: '/', label: 'Dashboard', show: true },
-    { to: '/projects', label: 'Projects', show: true },
+    { to: '/client', label: 'Projects', show: can(role, 'followProjects') },
+    { to: '/', label: 'Dashboard', show: role !== 'CLIENT' },
+    { to: '/projects', label: 'Projects', show: role !== 'CLIENT' },
     { to: '/my-work', label: 'My work', show: can(role, 'annotate') },
-    { to: '/earnings', label: 'Earnings', show: can(role, 'annotate') },
+    { to: '/earnings', label: 'Earnings', show: can(role, 'viewEarnings') },
     { to: '/payouts', label: 'Payouts', show: can(role, 'viewPayouts') },
     { to: '/people', label: 'People', show: can(role, 'manageUsers') },
     { to: '/teams', label: 'Teams', show: can(role, 'manageTeams') },
@@ -65,7 +66,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
         Skip to content
       </a>
       <header className="border-b border-slate-200 bg-white">
-        <div className="page-width mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:gap-6">
+        <div className="page-width mx-auto flex max-w-6xl items-center gap-2 px-4 py-3 sm:gap-6">
           <details className="relative sm:hidden">
             <summary className="cursor-pointer list-none rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
               <span className="sr-only">Menu</span>

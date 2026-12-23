@@ -5,8 +5,8 @@ instructions and a task schema, import tasks, and watch quality and pay;
 annotators claim tasks from a queue and label them; reviewers approve, send back
 or fix the work.
 
-- **Organisations and roles**: admin, project manager, reviewer and annotator,
-  with every project scoped to its organisation
+- **Organisations and roles**: admin, project manager, reviewer, annotator and
+  client, with every project scoped to its organisation
 - **Projects**: Markdown instructions with live preview, a task schema,
   annotators per task (overlap), time limit, review of everything, of a
   sampled share or of nothing, pay rate. The schema can still be edited once
@@ -64,7 +64,13 @@ or fix the work.
   axe runs over the main pages in the tests
 - **Import** CSV, TSV, JSON Lines or a JSON array into batches. A file goes
   in completely or not at all, with the lines that failed listed; example
-  files and gold answers in a `_gold` column
+  files and gold answers in a `_gold` column. Rows that are in the project
+  already, or in the file twice, are noticed, and you choose: leave them out,
+  take them in or stop
+- **Private pictures**: with a folder or an S3-compatible bucket set up, an
+  import can bring its pictures in a zip. Only people who may see a task get
+  its picture, at an address that runs out after minutes, and the pictures go
+  with their batch ([docs/files.md](docs/files.md))
 - **Task queue**: claim the next task, time limits with automatic release of
   abandoned claims, up to three extensions per claim, skip with a reason,
   release.
@@ -146,6 +152,11 @@ or fix the work.
 - **Quality**: per-annotator reviewed share, approval rate, QA score, gold
   accuracy, speed and throughput; Cohen's and Fleiss' kappa; consensus answers
   per task
+- **Results by model**: a project that compares two answers can name the
+  columns of its import file that say which model wrote each side. Those are
+  hidden from everyone who judges, and a page for managers shows wins, losses
+  and ties for each pair, mean scores and an order with a range for each
+  place, for all tasks or a part of them, with a CSV
 - **Progress, forecast and cost**: answers per day, what is left by stage, how
   long work waits for review, the median time per task, and a range of dates
   for the end from the pace of the last two weeks, or the reason why there is
@@ -172,30 +183,58 @@ or fix the work.
   what is right and what is wrong, with a category and a severity. The result
   is an error rate with its likely range, by annotator, reviewer and
   category, and a CSV. An audit changes nothing about the work or its pay
+- **Access for clients**: the customer a project is done for gets pages of
+  their own, for the projects a manager adds them to. They follow the
+  progress, look at finished tasks, accept a batch or send it back with a
+  comment, read the audits and answer the questions a manager opens to them,
+  and download the results where the project allows it. Everyone else is
+  "Annotator 1" or "Reviewer 1" to them, and nothing says which tasks are
+  gold, how long work took or what it is paid. Tasks a client sends back go to
+  the reviewers and change nobody's pay
 - **Time tracking** of active time per task and a **payouts** report (per task
   or hourly) with CSV download. Each submission keeps the rate its project
   had when it was made, and work counts in the period it became payable
 - **Pay runs**: an admin closes a period that is over as paid. The report is
   copied into a run whose CSV never changes, the work in it is marked so it
   is never paid twice, and the earnings page shows what was paid
+- **Bonuses and corrections**: an admin adds to somebody's pay or takes off,
+  with a reason the person reads. A line is never changed, only put right by
+  another one; nobody makes one for themselves; over an amount you set it
+  needs a second admin. A total below zero carries over into the next period
+- **Pay for reviews**: a project can pay reviewers for each decision, at the
+  rate of that moment. Off unless you set it
 - **Earnings** page where everyone sees their own money: what is payable for
   a period and what is still waiting for review or was sent back
 - **Export** of finished labels as JSON Lines or CSV (both can be imported
   again), COCO, YOLO or Pascal VOC for boxes and CoNLL tags for entities,
   with pseudonyms in place of annotator addresses
-- **Notifications** inside the app (no mail): send-backs and corrections,
+- **Versions of the dataset**: keep the results of the finished tasks as they
+  are at one moment, under a number, and download them in any format later.
+  Nothing done afterwards changes a version. Each task has a fixed part,
+  train, validation or test, in every version of its project, and two versions
+  can be compared task by task with the answers side by side
+- **Notifications** inside the app: send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
   on, a claim a manager released, changed instructions, a forecast past the
   due date or the budget, and comments that answer or name someone, with an
   unread count in the header
+- **Mail** through your own SMTP server, if you set one: an invitation whose
+  link sets the first password, a link for a forgotten password, and
+  notifications at once or once a day, chosen per kind on the account page. A
+  mail says that something happened and links to it, never what a task, an
+  answer or a comment says. Without a server nothing changes and nothing
+  mentions mail. See [Mail](#mail)
 - **Audit trail**: every change managers, reviewers and admins make to
   projects, pay, schema, members, people, gold tasks, reviews and disputes,
   plus sign-ins, lockouts and downloads, on a project's activity tab and on
   `/audit` for admins with filters, pages and a CSV download. Entries are
   never changed or removed, and hold no passwords or answers
-- **JSON API** under `/api/v1/` with tokens made on the account page:
-  projects, batch upload with an `Idempotency-Key`, label export and task
-  lookup. See [docs/api.md](docs/api.md)
+- **JSON API** under `/api/v1/` with tokens made on the account page, each
+  with the scopes it was given (read, import, manage): make and change
+  projects, upload, pause and prioritise batches, set gold answers, hand in
+  suggestions, people with their numbers, label export, versions of the
+  dataset and task lookup. Writes take an `Idempotency-Key`, and an OpenAPI
+  description is served at `/api/v1/openapi.json`. See [docs/api.md](docs/api.md)
 - **Webhooks** per project: a signed request to an address of yours when a
   task is complete, is opened again or a batch is done, tried again for a day
   when it does not arrive, with every attempt on a page. Public addresses only
@@ -206,6 +245,12 @@ or fix the work.
   a batch or change its priority. What is about a person (review all of their
   work, give them no new tasks) is only proposed: a manager sees the numbers
   and decides
+- **Signs of careless work**: a daily job compares what each person hands in
+  with what others say to the same or neighbouring tasks, and tells managers
+  what is far off: one answer nearly all the time or in a long row, long texts
+  handed in faster than they can be read, two people with the same wrong
+  answers. A sign is no proof and does nothing by itself; a manager looks at
+  the tasks, has further work reviewed, or puts it aside with a reason
 - **Two-step sign-in** with an authenticator app (six-digit codes) and ten
   one-time recovery codes, set up on the account page. An admin can require
   it for admins and project managers (their API tokens too), and reset
@@ -236,11 +281,17 @@ docker compose up --build
 ```
 
 Open http://localhost:4421. On first start the database is migrated and a demo
-organisation, _Harbor Data Labs_, is created with six projects (one per
-labeling kind), a few weeks of reviewed work, gold tasks and a qualification
-test, a seventh, _Support ticket topics_, in the middle of its run for the
-Progress tab, and an eighth, _Incident report severity_, with two review
-stages. Every demo account uses the password `labeling-demo`:
+organisation, _Harbor Data Labs_, is created with twelve projects. Seven are
+there for the labeling kinds, one each, with a few weeks of reviewed work,
+gold tasks and a qualification test. The others show one thing each:
+
+- _Support ticket topics_: the middle of a run, for the Progress tab
+- _Incident report severity_: two review stages
+- _Four assistants compared_: results by model
+- _Reasons for returns_: a sign of careless work to look at
+- _Travel support messages_: a client who accepts batches
+
+Every demo account uses the password `labeling-demo`:
 
 | Email                    | Role            | Try                                                                                              |
 | ------------------------ | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -249,7 +300,8 @@ stages. Every demo account uses the password `labeling-demo`:
 | `reviewer@example.com`   | Reviewer        | Review queue of _Product review sentiment_ (a 50% sample); revised work in every project         |
 | `annotator@example.com`  | Annotator       | Label tasks; take the qualification test for the pairwise project                                |
 | `annotator2@example.com` | Annotator       | Qualified for the pairwise project, has returned work, and Earnings shows a project at two rates |
-| `annotator3@example.com` | Annotator       | Lower gold accuracy, shows up in "needs attention"                                               |
+| `annotator3@example.com` | Annotator       | Lower gold accuracy and a sign in _Reasons for returns_, both in "needs attention"               |
+| `client@example.com`     | Client          | Accept or send back a batch of _Travel support messages_, answer a question, download            |
 
 Change the port with `WEB_PORT=8080 docker compose up`. The app is published
 on 127.0.0.1 only; to serve it to others, put a proxy in front and set
@@ -282,13 +334,19 @@ npm run dev              # http://localhost:4421
 | `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page                              |
 | `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
 | `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
+| `E2E_DATABASE_URL`       | local `labeling_e2e`  | Database for the browser tests (it is emptied at every run)             |
 | `WEB_PORT`               | `4421`                | Host port for the compose setup                                         |
 | `TOTP_KEY`               | dev-only value        | Encrypts two-step and webhook secrets; both need it (16+) in production |
 | `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
 | `JOBS_IN_WEB`            | `true`                | `false` leaves the background jobs to the `worker` service              |
 | `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model features; empty: nothing is sent  |
-| `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks                   |
+| `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks and mails         |
+| `SMTP_URL`               | (empty)               | Your mail server; empty: no mail (see [Mail](#mail))                    |
+| `MAIL_FROM`              | (empty)               | The address mails come from, or `Name <address>`                        |
+| `SMTP_ALLOW_PLAIN`       | `false`               | `true` lets mail go to a server that offers no encryption               |
 | `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
+| `FILES_DIR`              | (empty)               | Folder for pictures the app keeps itself; empty: off                    |
+| `S3_ENDPOINT`, `S3_...`  | (empty)               | Or a bucket for them, see [docs/files.md](docs/files.md)                |
 
 ## Product site
 
@@ -300,8 +358,8 @@ to change and publish it is in [docs/site.md](docs/site.md).
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule or the language
-model over a batch, the language model check of a submission, the webhooks and
-the automations, is a row in
+model over a batch, the language model check of a submission, the webhooks, the
+automations, the mails and making a version of a dataset, is a row in
 the `Job` table, so a restart does not lose it and several processes can share
 it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
@@ -379,6 +437,45 @@ For whoever runs the server:
 - The `worker` service sends them when it runs the jobs, so it needs the same
   `TOTP_KEY`, `PUBLIC_URL` and `WEBHOOK_INTERNAL_HOSTS` as the app. The compose
   file passes them to both.
+
+## Mail
+
+The app sends mail through a server you run or rent. It needs three settings:
+
+```bash
+SMTP_URL=smtp://user:password@mail.example.com:587
+MAIL_FROM="Labels <labels@example.com>"
+PUBLIC_URL=https://labels.example.com
+```
+
+- `smtp://` upgrades the connection with STARTTLS (port 587 unless you name
+  one), `smtps://` is encrypted from the start (port 465). Characters like `@`
+  or `:` in the user name or password are written as `%40` and `%3A`. A server
+  that offers no encryption gets nothing, since the links set passwords; for a
+  relay on the same machine or a trusted network set `SMTP_ALLOW_PLAIN=true`.
+- With a server but without a usable `MAIL_FROM` or `PUBLIC_URL`, mail stays
+  off and People tells the admins what is missing.
+- **Invitations**: "Add a person" mails a link that works once, for seven days.
+  People shows who has not used theirs and can send it again. You can still
+  type a password instead.
+- **Forgotten passwords**: the sign-in page gets a link to a form that answers
+  the same for every email. Its mail has a link that works once, for an hour.
+  A new password ends every session, and two-step sign-in is asked for as
+  always. After that check the API tokens on the account page: they keep
+  working.
+- **Notifications**: each person chooses per kind on the account page. "At
+  once" is a mail within a few minutes, the daily one goes out at an hour (UTC)
+  that an admin sets on People. Someone who chose nothing gets some kinds at
+  once, most once a day and corrections not at all, so people start to get mail
+  the day you set a server.
+- A mail that is not taken is tried again for about three hours. People shows
+  admins the last one of their organisation that did not go out.
+- The demo people have addresses at `example.com`. Do not set a mail server on
+  an install with demo data (`SEED_DEMO`), or their mails bounce.
+- The `worker` service sends the mails when it runs the jobs, so it needs the
+  same settings as the app. The compose file passes them to both.
+- The access log of the app hides the token in a link. If a proxy in front
+  logs addresses, leave the query of `/set-password` out there too.
 
 ## Backup and restore
 
@@ -500,7 +597,10 @@ Good to know:
 - `docker compose down -v` removes the database volume, not the dumps.
 - The images of image classification and box projects are not in the
   database. A task only holds their URL, so the files stay wherever that
-  points.
+  points. Pictures the portal keeps itself in a folder (`FILES_DIR`) are copied
+  after each dump to `files/` next to the dumps, once each, with a list per
+  dump, and a restore puts back what is missing. Those in a bucket are not
+  copied. More in [docs/files.md](docs/files.md#backups).
 - With `SEED_DEMO` left on, the app adds the demo organisation on start when
   the restored data does not have it.
 - `docker-compose.dev.yml` is only a database for local development and has
@@ -512,7 +612,8 @@ Good to know:
 npm test                 # unit + integration (needs TEST_DATABASE_URL)
 npm run test:unit        # domain logic only, no database
 npm run test:dom         # components and pages in jsdom, with axe
-npm run check            # lint, format, typecheck and tests, like CI
+npm run test:browser     # builds, then the main path and every page in Chromium
+npm run check            # lint, format, typecheck and tests without a browser, like CI
 npm run build
 ```
 
@@ -524,10 +625,19 @@ through `createRoutesStub`, inside the real app layout) and fail on any axe
 violation. Colour contrast is checked from the stylesheet in a unit test,
 since jsdom has no colours.
 
-CI also proves that a backup restores: it puts the demo data into the test
-database, dumps it with `docker/backup.sh`, restores the dump into a scratch
-database and compares the row count of every table
-(`docker/check-backup.sh`). The same script runs the daily loop and the
+Browser tests run Playwright against the production build. They take one task of
+each labeling kind from the import through review to the export, drag boxes and
+form parts with the pointer, and open every kind of page each role can reach on
+a phone and on a desktop: an error in the console, a failed request or sideways
+scrolling fails them. `npx playwright install --only-shell chromium` gets the
+browser once. They empty their database at every run, so they have one of their
+own, `labeling_e2e` or what `E2E_DATABASE_URL` names, and refuse any other. See
+[docs/browser-tests.md](docs/browser-tests.md).
+
+CI runs them in a job of their own. It also proves that a backup restores: it
+puts the demo data into the test database, dumps it with `docker/backup.sh`,
+restores the dump into a scratch database and compares the row count of every
+table (`docker/check-backup.sh`). The same script runs the daily loop and the
 pruning against made-up clocks first (`docker/check-backup-loop.sh`).
 
 ## Project layout
@@ -545,12 +655,15 @@ docker/          container entrypoint, backup script and its checks
 tests/unit/      domain tests
 tests/integration/  loader/action tests against PostgreSQL
 tests/dom/       components and pages in jsdom, with axe
-docs/            architecture, routes, import/export formats, quality metrics
+tests/browser/   the main path and every page in a real browser
+docs/            architecture, routes, import/export formats, quality metrics,
+                 browser tests
 ```
 
 More detail: [architecture](docs/architecture.md),
 [routes and permissions](docs/routes.md),
 [import and export formats](docs/import-export.md),
+[pictures the portal keeps](docs/files.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).
 
@@ -584,6 +697,11 @@ More detail: [architecture](docs/architecture.md),
     "DELETE FROM \"RateLimitHit\" WHERE name IN ('login', 'login-email') AND subject = encode(sha256(convert_to(lower(btrim(' Ann@Example.com ')), 'UTF8')), 'hex')"
   ```
 
+- **No mail comes**: look at the Mail card on People. Mails for a forgotten
+  password belong to no organisation, so their errors are only in the log of the
+  app (`job ... (mail-reset) gave up`). At most three go to one address per
+  hour, and the page does not say so when they are used up. To clear that, run the
+  command above with `'forgot', 'forgot-email'` as the names.
 - **A task is stuck as claimed**: claims expire after the project's time limit
   and are released the next time anyone asks for work in that project. An
   admin or project manager can release a claim at once from "Claims" on the

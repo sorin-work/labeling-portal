@@ -118,6 +118,13 @@ Every row of a file becomes one task.
 - `id` or `_id` is kept as the task's external id and must be unique per file.
 - `_gold` marks a gold task and holds its answer (see below).
 - Any other columns are stored with the task and shown to annotators as context.
+- In a project that compares two answers, two of those columns can say which
+  model wrote each side (Settings, "Results by model"). They are stored and
+  exported like the others and hidden from annotators and reviewers. The
+  import page names them, and the message after an import says how many rows
+  name no model. The names in the file have to match the settings to the
+  letter for the results; hiding ignores capitals and spaces around them. A
+  model's name in any other column, or in a response, is not hidden.
 - Fields starting with `_` are importer instructions and are not stored.
 - Tick "qualification test" to import the rows as test questions instead of
   work. Every row then needs a `_gold` answer.
@@ -132,6 +139,47 @@ A file is imported completely or not at all. One row with a problem refuses
 the file, and nothing of it is stored. The refusal lists the first 20
 problems with their line (or, for a JSON array, their item) and says how many
 more there are.
+
+### Rows that are there already
+
+The same text in two files would be labeled and paid twice. When rows of a
+file are in the project already, or in the file more than once, the import
+stops before anything is written and asks. It says how many there are of each
+sort, shows the first five of each with their line and the task or line they
+repeat, and offers to:
+
+- **leave them out**: the rest is imported. The first row of a text that is in
+  the file more than once stays. Not offered when nothing would be left;
+- **take them in**: every row becomes a task;
+- **stop**: nothing is imported.
+
+A file without any is imported straight away, without a question.
+
+Two rows are the same when the fields the schema shows are the same (the
+table under "Task schemas"). Another `id`, source or date does not make
+another task, and neither do case, white space, or the two ways Unicode has to
+write an accented letter. Punctuation counts. What else holds:
+
+- A pairwise row with its answers swapped is another row.
+- Of a picture only the address is compared, not the image. The case of the
+  path counts.
+- A form is compared by all of its fields together. A field it shows as code
+  keeps its case and indents.
+- A conversation is compared turn by turn: who speaks, what they say, and what
+  else the file says about the turn.
+- A form that shows no field of the row is not compared.
+
+Rows with a `_gold` answer, gold tasks and qualification questions are not
+compared, on either side: they repeat a task on purpose.
+
+Only tasks of the same project are looked at. Tasks from before this was there
+are prepared in the background, and so are all tasks after an edit of the
+schema that shows other fields. Until that is done the import page says how
+many of the tasks can be compared, and a row that repeats one of the others is
+not noticed.
+
+The batch page and the audit trail say what became of the rows. The API has a
+parameter for the choice, see [api](api.md).
 
 ### Limits
 
@@ -196,13 +244,20 @@ covered by that check:
   already imported with it. They keep their addresses and are still handed
   out; take such a batch out of the queue by pausing it, or remove it.
 
+Where the installation has a storage for files, such a field also takes the
+**name of a file** (`cat-01.jpg`, `night/cat-02.jpg`): one that is sent along
+with the import, in a zip or by itself, or one the project has already. The task
+keeps the name, and so does every export. [Pictures the portal keeps](files.md)
+has the rules and the limits. Without a storage a name is refused.
+
 ### Suggested answers (`_prediction`)
 
 A `_prediction` column holds a suggested answer for the task, for example the
 output of a model that ran somewhere else. It takes the same short forms and
 full answers as `_gold` (below) and is checked against the schema the same
 way; a prediction the schema refuses fails the line. A gold row (one with
-`_gold`) takes no `_prediction`: gold tasks only show the rule's suggestions. It is stored on the task
+`_gold`) takes no `_prediction`: gold tasks only show the rule's suggestions. Suggestions for tasks that are
+imported already can be handed in through the [API](api.md). It is stored on the task
 apart from every answer and shown to annotators as a suggestion (see
 "Suggested answers" in `docs/architecture.md`). A qualification test takes no
 `_prediction`. The JSON Lines export writes each task's `suggestion` (its
@@ -309,6 +364,74 @@ tasks are left out as always. When the selection holds another number of tasks
 than `expect` by the time the file is asked for, nothing is sent and the table
 says so. The audit entry has the number of tasks.
 
+### Files for clients
+
+`GET /client/projects/:id/download?format=&batch=` gives a client of the
+project its finished tasks, when a manager allowed downloads on the members
+page. Every other parameter is ignored. The formats are the same, and `coco`,
+`yolo`, `voc` and `conll` hold exactly what they hold for managers. JSON Lines
+and CSV are written separately, so that a field added to the managers' files
+does not turn up in these by itself:
+
+- `jsonl`: `task_id`, `external_id`, `batch`, `data`, `result`, and `answers`
+  with `annotator` ("Annotator 1", as on the client's pages) and `answer`.
+- `csv`: one row per task with `task_id`, `external_id`, `batch`, a column per
+  part of the result, `result` as JSON and `data`.
+
+`result` is the consensus, or the only accepted answer, and empty when the
+answers have nothing in common. There are no times, scores, review decisions,
+suggestions or versions in either. Rows of the client's file that were turned
+into gold tasks are missing, here and on the pages.
+
+### Versions of the dataset
+
+The export page also keeps versions: the results of the finished tasks as they
+are at one moment, under a number and a name. Nothing done later changes one:
+no review, dispute or adjudication, no change of a gold task, a batch or the
+schema. `/projects/:id/export/versions/new` makes one, from every finished task
+or from what a filter of the task table finds. Gold and qualification tasks are
+left out as always.
+
+`GET /projects/:id/export/versions/:number/download?format=&part=&annotators=&versions=&split=`
+
+| Parameter    | Values                              | Default     |
+| ------------ | ----------------------------------- | ----------- |
+| `format`     | as for the export                   | `jsonl`     |
+| `part`       | `train`, `validation`, `test`       | all of it   |
+| `annotators` | `pseudonym`, `email`                | `pseudonym` |
+| `versions`   | `yes`: versions of the instructions | left out    |
+| `split`      | `yes`, in `jsonl` and `csv`         | left out    |
+
+The file is the one the project's export would have given at that moment, with
+the schema of that day. Asking again gives the same bytes, dates inside
+`coco` and the zip files included.
+
+- `split=yes` adds the part of each task: the field `split` at the end of a
+  JSON line, the column `split` at the end of a CSV row.
+- The data of the tasks is not copied into a version. A task that is deleted
+  leaves the version with its answers, so nothing about it stays behind. It is
+  missing from the files, the header `X-Missing-Tasks` says how many are, and
+  the version's page lists their task numbers.
+- `annotators=email` gives the address a person has now. Someone whose account
+  is gone has the pseudonym.
+
+**The split.** Every task has a point from 0 to 99. The points under the share
+of train are train, the next ones validation, the rest test. The point is the
+first eight hex digits of the SHA-256 of the external id (UTF-8), read as a
+number, modulo 100. A task without an external id takes its `task_id`:
+
+```python
+int(hashlib.sha256((external_id or task_id).encode()).hexdigest()[:8], 16) % 100
+```
+
+`row-1` has the point 19. A task that is imported again with its external id is
+therefore in the same part as before, and so are two tasks with the same one.
+The shares are chosen with the first version of a project, 80, 10 and 10 unless
+said otherwise, and are the same for all later ones: with other shares a task
+could move from train to test. They can be chosen again only when every version
+of the project has been deleted. The shares are met approximately, better the
+more tasks there are.
+
 ### JSON Lines
 
 One object per task:
@@ -380,7 +503,7 @@ the same way.
 ### COCO
 
 `info`, `categories` (in schema order, ids from 1), `images` (`id`,
-`file_name` with the image address, `width`, `height`, `task_id`) and
+`file_name` with the image address or the name of the file, `width`, `height`, `task_id`) and
 `annotations` (`bbox` as `[x, y, width, height]` in pixels, `area`,
 `category_id`, `image_id`).
 
@@ -396,7 +519,8 @@ A zip with:
   `height`, `boxes` for every exported task. `file` is empty for a task
   without a label.
 
-The images are not in the zip. The portal only knows their addresses.
+The images are not in the zip. The manifest has their addresses, or for
+[pictures the portal keeps](files.md) their names.
 
 ### Pascal VOC
 

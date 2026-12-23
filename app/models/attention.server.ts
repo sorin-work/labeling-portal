@@ -5,6 +5,7 @@ import { prisma } from '~/lib/db.server';
 
 import { batchCoverage } from './audience.server';
 import { WAITING } from './review-state.server';
+import { openSigns } from './work-signs.server';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -28,6 +29,16 @@ export type AttentionItem =
       problem: string;
     }
   | { kind: 'proposals'; projectId: string; projectName: string; count: number }
+  | {
+      /** signs of careless work nobody has looked at (`openSigns`) */
+      kind: 'work-signs';
+      projectId: string;
+      projectName: string;
+      userId: string;
+      /** one person, or the two a sign is about */
+      names: string[];
+      count: number;
+    }
   | BackupAttention;
 
 /** The newest dump that worked, for the line under the admin's list. */
@@ -65,11 +76,15 @@ export async function backupStatus(
  * Things a manager should look at across the organisation's active projects:
  * proposals of automations that wait for a decision, submissions waiting for
  * review for more than a day, annotators whose gold accuracy is below the pass
- * score, and batches that hand work out and that the people they are for
- * cannot finish. Backups are in `backupStatus`, for
- * admins only.
+ * score, batches that hand work out and that the people they are for cannot
+ * finish, and signs of careless work, but none about `viewerId`.
+ * Backups are in `backupStatus`, for admins only.
  */
-export async function needsAttention(orgId: string, now = new Date()): Promise<AttentionItem[]> {
+export async function needsAttention(
+  orgId: string,
+  now = new Date(),
+  viewerId?: string,
+): Promise<AttentionItem[]> {
   const projects = await prisma.project.findMany({
     where: { orgId, status: 'ACTIVE' },
     select: { id: true, name: true },
@@ -78,7 +93,7 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const ids = projects.map((p) => p.id);
 
-  const [proposals, stale, gold, coverage] = await Promise.all([
+  const [proposals, stale, gold, coverage, signs] = await Promise.all([
     prisma.automationProposal.groupBy({
       by: ['projectId'],
       where: { projectId: { in: ids }, state: 'OPEN' },
@@ -105,6 +120,7 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
       _count: { _all: true },
     }),
     batchCoverage({ activeInOrg: orgId }),
+    openSigns(orgId, ids, viewerId),
   ]);
   const problems = new Map(
     [...coverage].flatMap(([id, c]) => {
@@ -155,6 +171,11 @@ export async function needsAttention(orgId: string, now = new Date()): Promise<A
       batchId: batch.id,
       batchName: batch.name,
       problem: problems.get(batch.id) ?? '',
+    })),
+    ...signs.map((sign) => ({
+      kind: 'work-signs' as const,
+      projectName: names.get(sign.projectId) ?? '',
+      ...sign,
     })),
   ];
 }

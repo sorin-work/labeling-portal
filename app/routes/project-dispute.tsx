@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card } from '~/components/ui';
 import type { Answer } from '~/domain/answers';
 import { MAX_DISPUTE_TEXT, parseResolution, RESOLVER_REFUSALS } from '~/domain/disputes';
 import { pickedLabels } from '~/domain/error-categories';
+import { withoutModels } from '~/domain/model-columns';
 import { requireUser } from '~/lib/auth.server';
 import { redirectWithFlash } from '~/lib/flash.server';
 import { DECISION_WORDS, DISPUTE_BADGES, formatDateTime } from '~/lib/format';
@@ -13,6 +14,7 @@ import { forbidden, notFound } from '~/lib/http';
 import { projectTitle } from '~/lib/meta';
 import { findDispute, resolveDispute, whyNotSettle } from '~/models/disputes.server';
 import { projectCategories } from '~/models/error-categories.server';
+import { pageTaskData } from '~/models/files.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
 import type { Route } from './+types/project-dispute';
@@ -57,7 +59,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     task: {
       id: assignment.task.id,
       externalId: assignment.task.externalId,
-      data: assignment.task.data as Record<string, unknown>,
+      data: withoutModels(project, await pageTaskData(current.user.id, project, assignment.task)),
     },
   };
 }

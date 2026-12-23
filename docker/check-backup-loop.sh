@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks the parts of backup.sh that can lose data when they go wrong: the
-# daily loop, the pruning, and the restore. No database is needed. pg_dump,
+# daily loop, the pruning, the copies of pictures and the restore. No database is needed. pg_dump,
 # psql, pg_restore, createdb, dropdb and sleep are replaced by stand-ins, so
 # every case takes a moment, and dump files with made-up dates stand for
 # clocks that were wrong or were changed.
@@ -188,14 +188,15 @@ begin() {
   case_name=$1
   STATE="$work/state"
   BACKUP_DIR="$work/dumps"
-  rm -rf "$STATE" "$BACKUP_DIR"
+  FILES_SOURCE="$work/pictures"
+  rm -rf "$STATE" "$BACKUP_DIR" "$FILES_SOURCE"
   mkdir "$STATE" "$STATE/dbs" "$BACKUP_DIR"
   : >"$STATE/attempts"
   : >"$STATE/naps"
   : >"$STATE/calls"
   : >"$STATE/log"
   : >"$STATE/runs"
-  export STATE BACKUP_DIR ROUNDS AHEAD
+  export STATE BACKUP_DIR FILES_SOURCE ROUNDS AHEAD
   export BACKUP_KEEP=3 BACKUP_INTERVAL_SECONDS=$DAY PGDATABASE=labeling
   unset BACKUP_STATUS
 }
@@ -514,4 +515,84 @@ BACKUP_DIR="$work/dumps"
 [ "$(database labeling)" = "restored from elsewhere.dump" ] || fail "the database holds: $(database labeling)"
 echo "ok: $case_name"
 
-echo "OK: the loop, the pruning and the restore held in every case"
+# A picture of the app, named $1.
+picture() {
+  mkdir -p "$FILES_SOURCE/files/p1"
+  echo "picture $1" >"$FILES_SOURCE/files/p1/$1"
+}
+
+# Makes one dump, as the loop would, dated by the real clock.
+run_once() {
+  PATH="$work/bin:$PATH" sh "$here/backup.sh" once >"$STATE/log" 2>&1 || fail "once failed"
+}
+
+begin "pictures: copied after the dump, listed, and only once"
+picture one
+picture two
+echo half >"$FILES_SOURCE/files/p1/three.abc.partial"
+run_once
+written=$(ls "$BACKUP_DIR" | grep '\.dump$')
+[ "$(sort "$BACKUP_DIR/${written%.dump}.files" | tr '\n' ' ')" = "files/p1/one files/p1/two " ] || fail "the list is wrong"
+[ "$(cat "$BACKUP_DIR/files/p1/one")" = "picture one" ] || fail "the picture was not copied"
+[ ! -e "$BACKUP_DIR/files/p1/three.abc.partial" ] || fail "a half-written picture was copied"
+grep -q "ok=true" "$STATE/runs" || fail "the dump is not recorded as good"
+rm "$BACKUP_DIR"/labeling-*
+picture four
+run_once
+grep -q "copied 1 new pictures, 3 belong to" "$STATE/log" || fail "it copied more than what is new"
+echo "ok: $case_name"
+
+begin "pictures: a copy goes with the last dump that needs it"
+export BACKUP_KEEP=2
+gone=$(old_dump $((-3 * DAY)))
+kept=$(old_dump $((-2 * DAY)))
+mkdir -p "$BACKUP_DIR/files/p1"
+for name in first second third; do echo "$name" >"$BACKUP_DIR/files/p1/$name"; done
+echo files/p1/first >"$BACKUP_DIR/${gone%.dump}.files"
+echo files/p1/second >"$BACKUP_DIR/${kept%.dump}.files"
+echo files/p1/third >"$BACKUP_DIR/before-the-upgrade.files"
+picture now
+run_once
+[ ! -e "$BACKUP_DIR/$gone" ] && [ ! -e "$BACKUP_DIR/${gone%.dump}.files" ] || fail "the old dump or its list is still there"
+[ ! -e "$BACKUP_DIR/files/p1/first" ] || fail "a picture no dump needs was kept"
+for name in second third now; do
+  [ -e "$BACKUP_DIR/files/p1/$name" ] || fail "the picture $name was removed, and a dump needs it"
+done
+echo "ok: $case_name"
+
+begin "pictures: nothing is removed while a dump has no list"
+old_dump $((-2 * DAY)) >/dev/null
+mkdir -p "$BACKUP_DIR/files/p1"
+echo x >"$BACKUP_DIR/files/p1/unknown"
+picture now
+run_once
+[ -e "$BACKUP_DIR/files/p1/unknown" ] || fail "a picture was removed that a dump without a list may need"
+echo "ok: $case_name"
+
+begin "pictures: a copy that fails is reported, and does not lead to more dumps"
+picture one
+echo "in the way" >"$BACKUP_DIR/files"
+run_loop
+expect 1 1
+grep -q "ok=false" "$STATE/runs" || fail "the row says that all is well"
+grep -q "pictures could not be copied" "$STATE/runs" || fail "the row does not say what failed"
+[ -z "$(ls "$BACKUP_DIR" | grep '\.files$' || true)" ] || fail "there is a list although pictures are missing"
+echo "ok: the same, in the log"
+
+begin "pictures: a restore puts back what is missing and leaves the rest alone"
+echo "the data in use" >"$STATE/dbs/labeling"
+picture one
+picture two
+run_once
+written=$(ls "$BACKUP_DIR" | grep '\.dump$')
+rm "$FILES_SOURCE/files/p1/one"
+echo "still here" >"$FILES_SOURCE/files/p1/two"
+picture later
+run_restore "$written"
+[ "$status" -eq 0 ] || fail "the restore failed (exit $status)"
+[ "$(cat "$FILES_SOURCE/files/p1/one")" = "picture one" ] || fail "the missing picture was not put back"
+[ "$(cat "$FILES_SOURCE/files/p1/two")" = "still here" ] || fail "a picture that was there was replaced"
+[ -e "$FILES_SOURCE/files/p1/later" ] || fail "a picture was removed"
+echo "ok: $case_name"
+
+echo "OK: the loop, the pruning, the pictures and the restore held in every case"
