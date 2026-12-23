@@ -1,4 +1,4 @@
-import type { MailWhen, Prisma } from '@prisma/client';
+import { Prisma, type MailWhen } from '@prisma/client';
 
 import {
   hourLabel,
@@ -9,7 +9,7 @@ import {
   type MailChoice,
 } from '~/domain/mail';
 import { isForClients, type NotificationKind } from '~/domain/notifications';
-import { prisma } from '~/lib/db.server';
+import { prisma, utc } from '~/lib/db.server';
 import { enqueueJob, type JobHandler, type JobRun } from '~/lib/jobs.server';
 import { mailOn, sendMail } from '~/lib/mail.server';
 import { safeRedirect } from '~/lib/redirect';
@@ -259,4 +259,28 @@ export async function lastMailTrouble(orgId: string, now = new Date()) {
     select: { createdAt: true, failedAt: true, lastError: true },
   });
   return job ? { at: job.createdAt, again: job.failedAt === null, error: job.lastError! } : null;
+}
+
+/**
+ * Since when no mail of the organisation has gone out: the oldest of those that
+ * did not, after the last one that did. Null when mails go out, also when a
+ * single address was refused.
+ */
+export async function mailStuckSince(orgId: string, now = new Date()): Promise<Date | null> {
+  const from = new Date(now.getTime() - MAIL_KEPT_DAYS * DAY_MS);
+  const [row] = await prisma.$queryRaw<Array<{ since: Date | null }>>`
+    WITH mine AS (
+      SELECT "createdAt", "doneAt", "lastError",
+        -- failed before its last try: this mail cannot go out, others can
+        "failedAt" IS NOT NULL AND attempts < "maxAttempts" AS refused
+      FROM "Job"
+      -- a job never waits for a time before it was made, and this has an index
+      WHERE "runAt" >= ${utc(from)} AND "createdAt" >= ${utc(from)}
+        AND kind IN (${Prisma.join([MAIL_INVITE_JOB, MAIL_NOTICES_JOB])})
+        AND payload->>'orgId' = ${orgId}
+    )
+    SELECT min("createdAt") AS since FROM mine
+    WHERE "doneAt" IS NULL AND "lastError" IS NOT NULL AND NOT refused
+      AND "createdAt" > coalesce((SELECT max("doneAt") FROM mine), '-infinity')`;
+  return row.since;
 }

@@ -59,6 +59,7 @@ export default [
     route('people', 'routes/people.tsx'),
     route('teams', 'routes/teams.tsx'),
     route('audit', 'routes/audit.tsx'),
+    route('server', 'routes/server-status.tsx'),
     route('account', 'routes/account.tsx'),
     route('notifications', 'routes/notifications.tsx'),
     route('my-work/:assignmentId', 'routes/my-work-revise.tsx'),

@@ -74,6 +74,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
   const {
     user,
+    role,
     canAnnotate,
     submittedToday,
     active,
@@ -239,6 +240,13 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
               {formatDateTime(lastBackup.finishedAt)}. A dump is recorded after it is made, so it is
               in the next dump and not its own. After a restore this list ends at the dump before
               the one that was restored.
+            </p>
+          )}
+          {role === 'ADMIN' && (
+            <p className="mt-3 text-sm">
+              <Link to="/server" className="text-indigo-700 hover:underline">
+                How the server is doing
+              </Link>
             </p>
           )}
         </Card>
