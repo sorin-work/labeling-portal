@@ -65,6 +65,7 @@ import {
 } from './seed-data';
 import { seedModelResults } from './seed-model-results';
 import { seedPay } from './seed-pay';
+import { seedRanking } from './seed-ranking';
 import { seedScheduledExports } from './seed-scheduled-exports';
 import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
@@ -363,6 +364,10 @@ export async function seedOrganisation(
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
   await seedModelResults(prisma, org.id, {
+    reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedRanking(prisma, org.id, {
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
