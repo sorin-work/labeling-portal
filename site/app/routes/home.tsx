@@ -34,7 +34,7 @@ const STEPS = [
   ['Pay', 'By the task or by the hour, with bonuses. A closed period is never paid twice.'],
   [
     'Export',
-    'JSON Lines, CSV, COCO, YOLO, Pascal VOC or CoNLL, also as a version that never changes.',
+    'JSON Lines, CSV, COCO, YOLO, Pascal VOC or CoNLL, on a schedule or as a version that never changes.',
   ],
 ];
 
@@ -47,7 +47,8 @@ const FEATURES = [
     text: 'Put texts, pictures and questions on a page and try it on a real task before anyone else sees it.',
     points: [
       'Seven kinds of task, from labels and entities to boxes, chats and your own forms',
-      'Nine templates to start from, and your own to reuse',
+      'Up to 2,000 labels in a tree, and questions about each box or entity',
+      'Ten templates to start from, and your own to reuse',
       'Rules that stop or warn before a bad answer is handed in',
     ],
   },
@@ -73,6 +74,7 @@ const FEATURES = [
       'Gold tasks are scored by themselves, and a test can come before the first task',
       'Agreement as Cohen’s and Fleiss’ kappa',
       'Audits give an error rate with its likely range',
+      'How often a model is right, label by label, with the tasks behind each number',
       'Signs of careless work, for a manager to look into',
     ],
   },
@@ -120,8 +122,8 @@ const QUESTIONS: Array<[string, ReactNode]> = [
   [
     'What can it not do yet?',
     <>
-      Video, audio, PDFs and polygons, and single sign-on. Starting without the demo team still
-      takes a step by hand. All of it is on the <A href={doc('ROADMAP.md')}>roadmap</A>.
+      Video, audio, PDFs and polygons, and single sign-on. All of it is on the{' '}
+      <A href={doc('ROADMAP.md')}>roadmap</A>.
     </>,
   ],
   [

@@ -30,7 +30,7 @@
 - Project templates: save the setup of a project and start the next one from
   it. A gallery on the new project page fills the form, and nothing is
   created before it is saved
-- Nine templates come with the app, each with instructions, review settings
+- Ten templates come with the app, each with instructions, review settings
   and example tasks
 - Templates can be downloaded and imported as a JSON file, which never holds
   rates, people, dates or budgets. A file with an unknown or wrong setting
@@ -93,6 +93,20 @@
   told
 - Managers choose what clients may download, and open audits and comment
   threads to them
+- Search and a command menu on every page: Ctrl+K (Cmd+K on a Mac) or the
+  button in the header finds pages, projects, batches, templates, people, a
+  task by number, id or external id and a submission by its reference
+- "Next task", "Start reviewing" and launching, pausing or reactivating a
+  project can be done from the menu
+- The header fits every width: notifications are a bell on narrower screens,
+  and the links fold into the menu below 1024 px
+- The task builder edits questions about the boxes or entities of a label.
+  What stored answers use cannot be removed or given another type
+- The built-in template for street scenes asks about its boxes
+- Tasks can be moved to a new batch from the task table
+- The task builder takes a tree of labels as indented lines or from a CSV
+- A built-in template and a demo project "Product categories", with labels
+  in a tree
 
 ### Importing and labeling
 
@@ -290,6 +304,24 @@
 - The batch page and the audit trail say how many rows were left out
 - Two imports into one project at the same moment no longer give their tasks
   the same positions
+- Boxes and entities can have attributes: yes/no, one of several or a short
+  text. They are asked beside the object, by pointer or keyboard, right
+  after drawing when one is required
+- Changing the label of an object keeps the values the new label also has,
+  and undo brings back the others
+- `_gold` and `_prediction` take `attributes`
+- COCO, Pascal VOC, JSON Lines and CSV exports carry attributes; the export
+  page says that YOLO and CoNLL leave them out
+- Labels in a tree for text and image classification, up to 2,000 on 8
+  levels, with a search and number keys on the labeling page
+- Move finished work over from Label Studio, COCO, YOLO, CoNLL or a data set
+  from Hugging Face. The page makes the project's schema from the file and
+  shows what comes over, and what does not, before anything is created
+- Labels from another tool count as results and are in every export, and
+  count for nobody's pay, speed or scores. They can also come in as
+  suggestions or as gold, or go past a reviewer first
+- A taxonomy of Label Studio becomes a project with a tree of labels, or
+  goes into one
 
 ### Review and quality
 
@@ -409,6 +441,22 @@
   person reviewed, or put the sign aside with a reason
 - The demo data has another project, _Reasons for returns_, with a sign to
   look at
+- The consensus holds the most given value of each attribute, open on a tie
+- The quality page counts agreement and gold accuracy for each attribute,
+  apart from the scores for the places, which do not change
+- The comparison of two answers says which attributes differ
+- Model runs, linked from the Quality tab: upload what a model answered to
+  labeled tasks and see the share right with its range, precision, recall
+  and F1 per label, and what it took for what, for every labeling kind
+- Each number of a run leads to its tasks, with both answers next to each
+  other. Tasks where several people agreed and the model did not are a list
+  of their own
+- Up to four runs side by side on the tasks all of them answered, with the
+  tasks one got right and another did not
+- Only managers see model runs. The answers are never suggestions and never
+  shown to people who label, review or receive the work
+- Half-right answers in a tree count in part in agreement and gold scores,
+  with the exact match next to them
 
 ### Pay and export
 
@@ -501,6 +549,28 @@ the period of its approval.
 - Changing a project's settings by API needs `If-Match`. The settings page
   also says when somebody changed them while it was open, instead of
   overwriting them
+- Exports say `imported` as the source of an answer from another tool
+- Exports on a schedule: a project writes its labels to the folder or bucket
+  of the server by itself, on days and at an hour in UTC, with a list of the
+  files, their size and what went wrong
+- An export can hold only what is new since its last file: finished tasks
+  and changed results, and in a second file the tasks that were opened again
+  or deleted
+- Admins and project managers get a notice when a scheduled export failed
+  twice in a row
+- Automations can write a scheduled export, for example when a batch is done
+- A Python client and a command `labeling` in `python/`: import rows, data
+  frames or files, wait for a batch, read results as rows or data frames,
+  and download exports and versions of the dataset. A broken upload is tried
+  again and never imported twice. It is installed from the repository, see
+  `docs/python.md`
+- `GET /api/v1/projects/:id/batches/:batchId` says how far a batch is, with
+  the scope `read`
+- `npm run test:python` checks the client against the running app, and CI
+  has a job for it
+- `label_paths` and `label_names` in the CSV export, `paths` and `names` in
+  the JSON Lines export, `gold_exact` in the quality CSV, for projects with
+  labels in a tree
 
 ### Operations
 
@@ -616,6 +686,36 @@ the period of its approval.
   restore puts back missing ones
 - `npm run test:browser` takes a task of each kind through the whole app in a
   real browser, and opens every page on a phone and on a desktop
+- The storage for files also takes scheduled exports, under `exports/`. They
+  are not part of the backups. A bucket should have a rule that aborts
+  incomplete multipart uploads (docs/files.md)
+- A portal without the demo data is set up in the browser: `/setup` makes
+  the first organisation and its admin, with a code from the server's log.
+  With Docker set `SEED_DEMO=false`
+- The dashboard of a new organisation lists the first steps for its admins
+  until one of them puts the list away
+- `docker-compose.server.yml` and `docs/server.md`: a server with a proxy
+  and a certificate
+- A workflow that publishes an image for x86 and ARM for each version tag
+- The demo data is only added to a database without an organisation, and
+  `SHOW_DEMO_LOGINS` follows `SEED_DEMO` in the compose file
+- `/metrics` has numbers for Prometheus: requests by route, background jobs,
+  webhooks, mails, calls to the language model, backups and database
+  connections. It is off until `METRICS_TOKEN` is set
+- The log is one JSON line per request, job and error, without addresses,
+  names or texts; `LOG_FORMAT=text` writes it for people
+- Every answer has an `X-Request-Id`, and the error page shows it, so an
+  error somebody reports can be found in the log
+- Admins have a page that says how the server is doing and what to do about
+  it: jobs that stand still, mail that does not go out, webhooks, backups,
+  slow pages
+- `docs/monitoring.md` says what each number means, with alert rules
+- A public demo: with `PUBLIC_DEMO=true`, on a database of its own, every
+  visitor gets an organisation with the demo data for a day, without an
+  account, and changes between the roles with one click. What reaches out of
+  the app is off there. See `docs/public-demo.md`
+- New variable `PUBLIC_DEMO`, passed to the app and the worker by the
+  compose file, and `VITE_DEMO_URL` for the build of the product site
 
 ### Fixes
 
@@ -655,6 +755,11 @@ the period of its approval.
 - The audit page fits on a phone
 - An approved answer is not exported with the score of an earlier send-back
   when the server's clock was set back in between
+- The gold panel on the task page no longer shows twice
+- The Docker image starts with the demo data again; a file the demo needs
+  was not in it
+- Behind an HTTPS proxy, with `TRUST_PROXY=true`, drafts, comments, uploads
+  and the other background calls of a page are no longer refused with 403
 
 ## 1.0.0 - 2026-11-08
 
