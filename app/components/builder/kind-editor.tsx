@@ -1,4 +1,5 @@
 import { MAX_TAGS } from '~/domain/conversation-schema';
+import { isTree, labelIds, type LabelSet } from '~/domain/label-tree';
 import type { SchemaUsage } from '~/domain/schema-diff';
 import { ENTITY_COLORS } from '~/domain/palette';
 import {
@@ -17,6 +18,7 @@ import { Input } from '../ui';
 
 import { ChangeNotes, UsedNote, usedBy } from './changes';
 import { CommittedBox, NumberBox, TextBox, TickBox } from './fields';
+import { LabelForm, LabelTreeEditor } from './label-tree-editor';
 import { RatingList } from './rating-list';
 import { RowList } from './row-list';
 import type { EditOptions, TaskBuilderState } from './use-task-builder';
@@ -79,14 +81,16 @@ export function KindEditor({
     const names = items.map(nameOf);
     // names that stored answers use and the draft no longer has
     const before = saved?.draft as {
-      labels?: string[];
+      labels?: LabelSet;
       entities?: Named[];
       tags?: string[];
       kind?: string;
     };
     const lost =
       before?.kind === draft.kind
-        ? ((before[field] ?? []) as T[]).filter(
+        ? (
+            (field === 'labels' ? labelIds(before.labels ?? []) : (before[field] ?? [])) as T[]
+          ).filter(
             (item) => !names.includes(nameOf(item)) && usedBy(usage?.names.get(nameOf(item))) > 0,
           )
         : [];
@@ -187,7 +191,21 @@ export function KindEditor({
           {draft.kind === 'text_classification'
             ? column('textField', 'Column with the text', COLUMN_HINT)
             : column('imageField', 'Column with the picture', PICTURE_HINT)}
-          {labels('Labels', LIST_HINT, draft.labels)}
+          <LabelForm draft={draft} set={set} />
+          {isTree(draft.labels) ? (
+            <div>
+              <LabelTreeEditor
+                draft={{ ...draft, labels: draft.labels }}
+                usage={usage}
+                problem={problemAt(problems, ['labels'], true)}
+                set={set}
+              />
+              {about('labels')}
+              {about('stopAtBranch')}
+            </div>
+          ) : (
+            labels('Labels', LIST_HINT, draft.labels)
+          )}
           <div>
             <TickBox
               label="Annotators can pick more than one label"
