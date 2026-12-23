@@ -2,8 +2,9 @@ import { formatCents, parseMoney, type PayoutLine, type ProjectPayout } from './
 
 /**
  * What somebody is paid besides their work: the pay for reviews, the pay for
- * practice where a project has it, and amounts an admin added or took off (`PayLine`). A pay line is made once and never
- * changed; another line puts it right. See docs/architecture.md, "Pay lines".
+ * practice where a project has it, and amounts an admin added or took off
+ * (`PayLine`). A pay line is made once and never changed; another line puts it
+ * right. See docs/architecture.md, "Pay lines".
  */
 
 /** What one line can be, either way. A typing mistake should not become a year's pay. */
@@ -232,8 +233,8 @@ export function carriedOf(balanceCents: number): number {
 
 /**
  * Puts together what a period holds for each person. `work`, `reviews` and
- * `practice` come from `computePayouts`, which prices them and does all the rounding; here
- * whole cents are only added up.
+ * `practice` come from `computePayouts`, which prices them and does all the
+ * rounding; here whole cents are only added up.
  */
 export function payStatements(
   work: readonly PayoutLine[],

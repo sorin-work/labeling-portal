@@ -39,8 +39,9 @@ export type GoldSet = Array<{
  *     otherwise done is all that is left of it.
  *
  * Locks: the line between gold and practice, the task rows in id order, then
- * the project row shared, as a review takes them. The schema is read under that lock, so an answer is not checked
- * against one that a settings save is just replacing.
+ * the project row shared, as a review takes them. The schema is read under
+ * that lock, so an answer is not checked against one that a settings save is
+ * just replacing.
  */
 export async function setGoldAnswers(
   projectId: string,

@@ -534,7 +534,13 @@ export async function promoteToGold(
           where: { batchId: batch.id, suggestionHeldOut: { not: null } },
         })) > 0;
 
-      const isPractice = await practiceContent(tx, project.id, schema);
+      // with the schema as it is saved: a save of another one waits for this copy
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${project.id} FOR SHARE`;
+      const saved = await tx.project.findUniqueOrThrow({
+        where: { id: project.id },
+        select: { schema: true },
+      });
+      const isPractice = await practiceContent(tx, project.id, projectSchema(saved));
       const outcome: PromoteOutcome = { created: [], skipped: [] };
       for (const id of ids) {
         const source = sources.find((s) => s.id === id);

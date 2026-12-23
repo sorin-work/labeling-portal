@@ -2383,9 +2383,9 @@ tenth of a second.
   rows of the pay report for all time, added up per block by the database and
   priced by the same `computePayouts`. An hourly project closed month by month
   can differ from it by a cent per block and month, as each is rounded alone.
-  The pay for its reviews and for practice and the pay lines that name the project are added
-  (`projectExtras` in `app/models/pay-report.server.ts`) and shown apart. The
-  budget is compared with all of it.
+  The pay for its reviews and for practice and the pay lines that name the
+  project are added (`projectExtras` in `app/models/pay-report.server.ts`) and
+  shown apart. The budget is compared with all of it.
 - **The cost to finish** (`app/domain/cost-forecast.ts`) is an estimate and
   the page says so. The low end pays for the answers still needed at the
   project's rate of today, plus what is handed in at its frozen rates. The
