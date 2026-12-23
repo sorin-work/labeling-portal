@@ -260,7 +260,9 @@ way; a prediction the schema refuses fails the line. A gold row (one with
 imported already can be handed in through the [API](api.md). It is stored on the task
 apart from every answer and shown to annotators as a suggestion (see
 "Suggested answers" in `docs/architecture.md`). A qualification test takes no
-`_prediction`. The JSON Lines export writes each task's `suggestion` (its
+`_prediction`. To see how good a model is on tasks that are labeled already,
+upload its answers as a [model run](quality.md#model-runs) instead: nobody who
+labels sees those. The JSON Lines export writes each task's `suggestion` (its
 answer and where it came from: `file`, the name of the rule, or `llm` for a
 language model) and, for each annotation, `from_suggestion`
 and `suggestion_unchanged`.

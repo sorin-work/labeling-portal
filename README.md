@@ -213,6 +213,11 @@ or fix the work.
   Nothing done afterwards changes a version. Each task has a fixed part,
   train, validation or test, in every version of its project, and two versions
   can be compared task by task with the answers side by side
+- **Model runs**: upload what a model answered to labeled tasks and see how
+  often it is right, with a range, precision, recall and F1 per label and what
+  it takes for what. Each number leads to its tasks, and from there to a batch.
+  Up to four runs stand side by side on the tasks all of them answered. Only
+  managers see them; they never reach the people who label or review
 - **Notifications** inside the app: send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
   on, a claim a manager released, changed instructions, a forecast past the
@@ -359,7 +364,8 @@ to change and publish it is in [docs/site.md](docs/site.md).
 
 Work that runs after a request, today the suggestion rule or the language
 model over a batch, the language model check of a submission, the webhooks, the
-automations, the mails and making a version of a dataset, is a row in
+automations, the mails, making a version of a dataset and comparing a model
+run, is a row in
 the `Job` table, so a restart does not lose it and several processes can share
 it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:

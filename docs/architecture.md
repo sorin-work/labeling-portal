@@ -70,6 +70,9 @@ tests/browser/      the main path and every page in Chromium (browser-tests.md)
 | `DatasetItem`          | A task in a version, pointing at its result; a gap once it is gone   |
 | `DatasetResult`        | What a version holds of a task, once per distinct result             |
 | `DatasetAnswer`        | An answer versions point at, once per project however often it is so |
+| `ModelRun`             | Answers of a model, uploaded to be compared with the labels          |
+| `ModelRunFile`         | The uploaded file of a run, until it was read                        |
+| `ModelAnswer`          | A model's answer to one task, and what came of comparing it          |
 
 ## Task lifecycle
 
@@ -1366,7 +1369,7 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
 `llm-suggest`, `task-hashes`, `webhook`, `automation`, `automation-time`,
-`work-signs`, `dataset-version`, `files-unused`, `mail-invite`, `mail-reset`,
+`work-signs`, `dataset-version`, `model-run`, `files-unused`, `mail-invite`, `mail-reset`,
 `mail-notices`, `mail-org-day`, and `forecast`, `webhook-cleanup`,
 `automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup` and
 `mail-day`, which run once a day.
@@ -1390,7 +1393,7 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
 - **Beside.** Jobs of one take run one after the other. A kind marked
-  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`) spends its time waiting for another service, so its
+  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`, `model-run`) spends its time waiting for another service, so its
   jobs of one take run at the same time and next to the others. Otherwise ten
   slow calls would hold up an import, and the leases of the last ones would
   run out before their turn. The loop still waits for the whole take: at most
@@ -1751,7 +1754,10 @@ is another one, nothing is done and the new plan is shown to confirm.
   questions, tasks of a batch whose suggestions are still being made, and
   gold tasks when the target would have no open task to put them among. The
   plan also says when the target is paused, when tasks leave a paused batch
-  and when gold is left behind alone.
+  and when gold is left behind alone. The target can be a new batch, which the
+  move makes in its own transaction, for everyone and with the format `TASKS`.
+  Its digest also names the batches the tasks come from, so the same form
+  posted twice finds them moved already and makes no second batch.
 - **Use as gold**, 200 at most, is `promoteToGold` with its own rules and
   locks. The plan only says beforehand what those rules will take.
 - **Export** leads to the usual download with the selection and the confirmed
@@ -1862,6 +1868,53 @@ in `domain/model-columns.ts`, the statistics are in `domain/model-results.ts`
   it fails there.
 - **Speed.** The fit works on counts per pair, and the draws on tasks grouped
   by outcome. The page is worked out on every request and nothing is stored.
+
+## Comparing a model with the labels
+
+A `ModelRun` is the answers of one model to tasks of a project, compared with
+their results. [Quality](quality.md#model-runs) explains the numbers.
+
+- **Where.** What is compared per kind, the counting and the words are in
+  `domain/model-runs.ts`, reading a file in `domain/model-run-file.ts`, the
+  tasks behind a number in `domain/model-run-slices.ts`. The database side is
+  `models/model-runs.server.ts` and, for the conditions,
+  `models/model-run-query.server.ts`.
+- **Reading.** The request refuses a file that is wrong as a whole, keeps it in
+  `ModelRunFile` and adds the job `model-run`. The job goes through the lines
+  500 at a time: each finds its task, passes `parsePrediction` and is stored as
+  a `ModelAnswer`, or is counted with its reason. An attempt that starts again
+  removes what the one before it stored. The file is deleted when it was read; a run
+  that failed keeps it, to be tried again.
+- **One result.** It is the one the label formats of an export take: the
+  consensus, or else the only accepted answer. For a version it is the row the
+  version points at.
+- **Comparing.** The score and the cells ("the result says bug, the model says
+  praise") are stored with each answer, so a number, the list behind it and an
+  action on that list are one query. `ModelAnswer.seen` stands for the result,
+  the schema and the accepted answers it was made with. `catchUp` compares
+  again what has another one by now. Every page about a run calls it first, for
+  3,000 answers at most; the job does the rest and the page says so. Finding
+  out that nothing changed took 2.4 s for a run of 50,000 answers on a busy
+  machine (a load of about 80 on 20 cores), adding its numbers up 0.2 s. The
+  list of runs therefore looks up the newest runs only, up to 100,000 answers.
+- **Slices.** The task table has a filter `run` with a run and a slice, such as
+  `["cm…",["cell","label","bug","praise"]]`. That is how the tasks behind a
+  number are moved, exported or made gold with the actions that exist.
+- **Nobody who labels or judges learns of it.** The pages need `exportLabels`,
+  uploading and deleting `manageProjects`. Reviewers are left out on purpose:
+  whoever knows what the model said does not judge the answer alone.
+  `viewWithoutModels` takes the filter `run` out of addresses and shared views
+  for them, since the tasks it finds tell the answer. A test reads the source
+  and fails when any other file reads `ModelAnswer`, and the walk of "who learns
+  which model wrote what" looks for a run on every page. Nothing writes a
+  model's answer into `Task.suggestion`, and nothing sends it to a language
+  model.
+- **Deleting.** A deleted task takes the model's answers to it along, and the
+  page says how many went. A run whose batch is deleted stays with the name of
+  the batch. A run about a deleted version keeps its numbers, and no longer
+  shows the results behind them. A deleted run is gone with its answers.
+- **Limits.** 20 MB and 50,000 answers per file, 50 runs per project, 200
+  lines listed with their reason (all are counted), four runs side by side.
 
 ## Quality audits
 
@@ -2485,7 +2538,8 @@ turns an entry into the sentence both pages show, and covers every action.
   table, the pay report, the results by model and the results of a quality audit;
   the columns that name the models; project templates
   saved, imported, renamed, removed and downloaded; versions of the dataset
-  made, renamed, deleted and downloaded. Tasks settled in adjudication or sent there by hand are
+  made, renamed, deleted and downloaded; model runs uploaded, renamed and
+  deleted. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and
   what managers decided about their proposals; and what a manager did with a
