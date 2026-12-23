@@ -47,7 +47,6 @@ const row = (about: string, more: object = {}) => ({
   five: `${about} five`,
   ...more,
 });
-const inOrder: Ranking = FIELDS.map((field) => [field]);
 const ranked = (ranking: Ranking, score = 3): RankingAnswer => ({
   ranking,
   scores: Object.fromEntries(ranking.flat().map((field) => [field, { help: score }])),
