@@ -247,6 +247,25 @@ model Organization {
   templates       ProjectTemplate[]
   teams           Team[]
   mailNotices     MailNotice[]
+  demo            DemoOrganization?
+}
+
+/// An organisation of the public demo (`PUBLIC_DEMO`): made ahead with the demo
+/// data, handed to one visitor and removed a day later with everything in it.
+/// Only an empty organisation can get this row, and it is what lets the
+/// database give up the lines of a closed pay run (see the migration).
+model DemoOrganization {
+  orgId     String       @id
+  createdAt DateTime     @default(now())
+  /// the demo data is in; empty while it is being made
+  readyAt   DateTime?
+  /// a visitor has it
+  startedAt DateTime?
+  /// from then on nobody gets in, and a job removes it
+  endsAt    DateTime?
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([startedAt, readyAt])
 }
 
 model User {
