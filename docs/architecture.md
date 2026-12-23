@@ -2369,9 +2369,10 @@ by month. `app/models/all-projects.server.ts` puts it together.
   answer it compares is `categoricalField`; a new kind needs its case there
   next to the one in `categoricalValue`. The test holds the SQL against
   `finalAnswer`.
-- **Nothing is kept.** With 50 projects, one of 20,000 tasks and 34,000
-  answers and 49 of 400 tasks, the numbers take about 0.4 seconds and the
-  months 0.1; with 40,000 tasks in the large one 0.6 and 0.15. So there is no
+- **Nothing is kept.** With 50 projects, one of 20,000 tasks and 49 of 400
+  (74,000 assignments in all), the numbers took 0.3 to 0.5 seconds on a busy
+  machine and the months 0.1; with 40,000 tasks in the large one 0.55 to 1.0
+  and 0.15. So there is no
   nightly table of finished days, and work that is sent back or corrected
   later is right on the page at once. A project the filter leaves out is not
   worked out.
