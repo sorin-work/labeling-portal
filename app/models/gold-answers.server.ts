@@ -9,6 +9,7 @@ import { logActivity } from './activity.server';
 import type { ApiCall } from './api-answers.server';
 import { queueMoved } from './automation-events.server';
 import { editGoldIn } from './gold.server';
+import { lockPracticeLine, practiceContent } from './practice-content.server';
 import { projectSchema } from './projects.server';
 import { lockNamedTasks, Refused, type ItemError, type TaskRef } from './task-refs.server';
 
@@ -33,11 +34,12 @@ export type GoldSet = Array<{
  *     from work of theirs that counts nowhere, that it is gold, and answers
  *     that were paid as work would turn into a test;
  *   - it does not lack a suggestion its neighbours have (`standsOut`);
+ *   - it is not a practice task as well, whose answer people were shown;
  *   - its batch keeps open regular tasks. A gold task in a batch that is
  *     otherwise done is all that is left of it.
  *
- * Locks: the task rows in id order, then the project row shared, as a review
- * takes them. The schema is read under that lock, so an answer is not checked
+ * Locks: the line between gold and practice, the task rows in id order, then
+ * the project row shared, as a review takes them. The schema is read under that lock, so an answer is not checked
  * against one that a settings save is just replacing.
  */
 export async function setGoldAnswers(
@@ -75,6 +77,7 @@ async function setIn(
   api: ApiCall<GoldSet>,
   now: Date,
 ): Promise<GoldSet> {
+  await lockPracticeLine(tx, projectId);
   const { tasks, errors } = await lockNamedTasks(tx, { projectId }, 'answers', items);
   if (errors.length > 0) throw new Refused(400, errors);
   await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR SHARE`;
@@ -85,6 +88,7 @@ async function setIn(
     where: { taskId: { in: tasks.flatMap((t) => t?.id ?? []) }, status: 'SUBMITTED' },
     _count: { _all: true },
   });
+  const isPractice = await practiceContent(tx, projectId, schema);
   const handedIn = new Map(answers.map((a) => [a.taskId, a._count._all]));
 
   const invalid: ItemError[] = [];
@@ -109,7 +113,10 @@ async function setIn(
       }
       outcome = edited.ok ? 'edited' : 'unchanged';
     } else {
-      const why = await cannotBeGold(tx, project, task);
+      const why =
+        isPractice(task.data) === undefined
+          ? await cannotBeGold(tx, project, task)
+          : 'Its content is a practice task, so people have seen the right answer';
       if (why) {
         refused.push({ path, message: why });
         continue;

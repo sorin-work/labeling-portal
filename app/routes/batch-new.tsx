@@ -246,6 +246,16 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
           row a gold task.
         </p>
         <p className="mt-2">
+          Examples to learn from are not imported here but under{' '}
+          <Link
+            to={`/projects/${projectId}/practice-tasks`}
+            className="text-indigo-700 hover:underline"
+          >
+            practice tasks
+          </Link>
+          .
+        </p>
+        <p className="mt-2">
           A file is imported completely or not at all. One row with a problem stops the import, and
           the problems are listed with their lines.
         </p>

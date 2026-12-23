@@ -545,6 +545,11 @@ function refused(result: CreateBatchResult & { ok: false }): MoveFailure {
       return fail(SCHEMA_CHANGED, { status: 409 });
     case 'audience':
       return fail(result.message);
+    case 'practice':
+      return fail(
+        `Nothing was moved over: ${plural(result.rows.length, 'gold task')} of the file ${result.rows.length === 1 ? 'is a practice task' : 'are practice tasks'} here, so people have seen the right answer.`,
+        { status: 409 },
+      );
     case 'key_reused':
       // no key is sent from here
       return fail('This file was sent before.', { status: 409 });
