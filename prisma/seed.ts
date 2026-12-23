@@ -65,6 +65,7 @@ import {
 } from './seed-data';
 import { seedModelResults } from './seed-model-results';
 import { seedPay } from './seed-pay';
+import { seedPractice } from './seed-practice';
 import { seedScheduledExports } from './seed-scheduled-exports';
 import { seedSorting } from './seed-sorting';
 import { seedStages } from './seed-stages';
@@ -386,6 +387,10 @@ export async function seedOrganisation(
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
   await seedLabelTree(prisma, org.id, {
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  // after the instruction versions: a first try names the one it was made under
+  await seedPractice(prisma, org.id, {
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
   await seedClients(prisma, org.id, {

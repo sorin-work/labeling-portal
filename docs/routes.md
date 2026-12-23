@@ -28,6 +28,8 @@ that name clients.
 | `/projects/:id/instructions`        | What changed, the text; confirm it       | the same (confirm: annotators, admins)       |
 | `/projects/:id/progress`            | Pace, backlog, forecast; cost and budget | reviewers, managers; the money: managers     |
 | `/projects/:id/qualification`       | Qualification test                       | annotators on the project                    |
+| `/projects/:id/practice`            | The practice round, your own answers     | project members, managers                    |
+| `.../practice/:practiceId`          | Answer one, read why, try again          | the same                                     |
 | `/projects/:id/work` (POST)         | Claim the next task                      | annotators, admins                           |
 | `/work/:assignmentId`               | Label, skip, release; take the last back | the annotator who claimed it                 |
 | `/projects/:id/review`              | Review queue, filters, who holds what    | reviewers, managers                          |
@@ -50,6 +52,9 @@ that name clients.
 | `/projects/:id/tasks`               | Every task: table, board, gallery        | reviewers, managers (actions: managers)      |
 | `/projects/:id/tasks/:taskId`       | Submissions, consensus, adjudication     | reviewers, managers                          |
 | `/projects/:id/members`             | People, tags, qualification; the clients | admin, project manager                       |
+| `/projects/:id/practice-tasks`      | Practice tasks: import, who did, pay     | admin, project manager                       |
+| `.../practice-tasks/new`            | Write one by hand                        | admin, project manager                       |
+| `.../practice-tasks/:practiceId`    | Its right answer and explanation         | admin, project manager                       |
 | `/projects/:id/export`              | Download labels                          | admin, project manager                       |
 | `.../export/versions/new`           | Make a version of the dataset            | admin, project manager                       |
 | `.../export/versions/:number`       | A version: download, rename, delete      | the same (delete: admins, whoever made it)   |

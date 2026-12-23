@@ -11,7 +11,7 @@ import {
   type DuplicateChoice,
   type DuplicateReport,
 } from '~/domain/duplicates';
-import type { ImportRow } from '~/domain/import';
+import type { ImportError, ImportRow } from '~/domain/import';
 import type { MoveReport, Tool } from '~/domain/moving/common';
 import { taskPreview } from '~/domain/preview';
 import { diffSchema } from '~/domain/schema-diff';
@@ -31,6 +31,7 @@ import {
 import { queueMoved } from './automation-events.server';
 import { hashesMissing, lockImports, tasksWithHashes } from './duplicates.server';
 import { claimFiles, dropUnusedFiles, FilesChanged, type BatchFile } from './files.server';
+import { lockPracticeLine, practiceContent } from './practice-content.server';
 import { startPrelabel } from './prelabel.server';
 
 export type CreateBatchResult =
@@ -52,6 +53,8 @@ export type CreateBatchResult =
    * was all of them (`nothing_left`).
    */
   | { ok: false; error: 'duplicates' | 'nothing_left'; duplicates: DuplicateReport }
+  /** gold tasks or test questions whose content is a practice task: people know their answer */
+  | { ok: false; error: 'practice'; rows: ImportError[] }
   /** who the batch is for could not be used, and why */
   | { ok: false; error: 'audience'; message: string };
 
@@ -195,6 +198,8 @@ async function writeBatch(
   );
   const write = async (tx: Prisma.TransactionClient): Promise<CreateBatchResult> => {
     await lockImports(tx, projectId);
+    const tests = input.rows.filter((row) => input.qualification || row.gold !== undefined);
+    if (tests.length > 0) await lockPracticeLine(tx, projectId);
     if (key) {
       const earlier = await earlierBatch(tx, projectId, key, input.idempotencyHash ?? null);
       if (earlier) return earlier;
@@ -206,6 +211,21 @@ async function writeBatch(
     const saved = parseTaskSchema(project?.schema);
     if (!saved.ok || diffSchema(saved.schema, input.schema).length > 0) {
       return { ok: false, error: 'schema_changed' };
+    }
+    if (tests.length > 0) {
+      const isPractice = await practiceContent(tx, projectId, input.schema);
+      const rows = tests.flatMap(({ line, data }) => {
+        const number = isPractice(data);
+        return number === undefined
+          ? []
+          : [
+              {
+                line,
+                message: `This is practice task ${number}, so people have seen the right answer. It cannot be gold or a question of the test`,
+              },
+            ];
+      });
+      if (rows.length > 0) return { ok: false, error: 'practice', rows };
     }
     const choice = input.audience ?? null;
     if (choice && input.qualification) {

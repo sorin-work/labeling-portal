@@ -60,6 +60,11 @@ export const ACTIVITY_ACTIONS = {
   'member.removed': 'Removed from a project',
   'member.tags': 'Tags on a project changed',
   'qualification.reset': 'Qualification reset',
+  'practice.added': 'Practice tasks added',
+  'practice.edited': 'Practice task changed',
+  'practice.removed': 'Practice task taken out',
+  'practice.restored': 'Practice task brought back',
+  'practice.pay': 'Pay for practice',
   'gold.marked': 'Tasks made into gold',
   'gold.created': 'Gold tasks made',
   'gold.edited': 'Gold answer changed',
@@ -623,6 +628,20 @@ function sentenceOf(action: string, d: Detail): string {
       }`;
     case 'batch.suggestions':
       return `handed in suggested answers for ${plural(d.tasks, 'task')} of “${String(d.name)}”`;
+    case 'practice.added':
+      return `added ${plural(d.tasks, 'practice task')}${project}`;
+    case 'practice.edited':
+      return d.answer
+        ? `changed the right answer of practice task ${String(d.position)}${project}`
+        : `changed the explanation of practice task ${String(d.position)}${project}`;
+    case 'practice.removed':
+      return `took practice task ${String(d.position)} out${project}`;
+    case 'practice.restored':
+      return `brought practice task ${String(d.position)} back${project}`;
+    case 'practice.pay':
+      return d.paid
+        ? `turned pay for the first pass through practice on${project}`
+        : `turned pay for practice off${project}`;
     case 'gold.marked':
       return `made ${plural(d.tasks, 'task')} into gold: ${String(d.reason)}`;
     case 'export.template':

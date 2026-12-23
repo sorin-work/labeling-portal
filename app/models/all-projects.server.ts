@@ -23,6 +23,7 @@ import { logActivity } from './activity.server';
 import { projectAgreements, projectGold } from './agreement.server';
 import { needsAttention, type AttentionItem } from './attention.server';
 import { projectForecasts, projectsMoney } from './forecast.server';
+import { practiceByMonth } from './pay-report.server';
 import { payableByMonth } from './payouts.server';
 import { visibleProjectsWhere } from './projects.server';
 
@@ -179,7 +180,7 @@ export async function monthNumbers(
   now = new Date(),
 ): Promise<MonthNumbers[]> {
   const start = new Date(`${from}-01T00:00:00Z`);
-  const [tasks, answers, people, work, reviews, lines] = await Promise.all([
+  const [tasks, answers, people, work, practice, reviews, lines] = await Promise.all([
     prisma.$queryRaw<Array<{ month: string; tasks: number }>>`
       SELECT to_char(t."completedAt", 'YYYY-MM') AS month, count(*)::int AS tasks
       FROM "Task" t JOIN "Project" p ON p.id = t."projectId"
@@ -209,6 +210,7 @@ export async function monthNumbers(
       ) active
       GROUP BY month`,
     money ? payableByMonth(orgId, start) : new Map<string, number>(),
+    money ? practiceByMonth(orgId, start) : new Map<string, number>(),
     money
       ? prisma.$queryRaw<Array<{ month: string; cents: number }>>`
           SELECT to_char(r."payableAt", 'YYYY-MM') AS month, sum(r."rateCents")::float8 AS cents
@@ -228,6 +230,7 @@ export async function monthNumbers(
   const known = [
     ...[tasks, answers, people, reviews, lines].flatMap((rows) => rows.map((row) => row.month)),
     ...work.keys(),
+    ...practice.keys(),
   ].sort();
   if (known.length === 0) return [];
   const of = <T extends { month: string }>(rows: readonly T[], month: string) =>
@@ -243,7 +246,10 @@ export async function monthNumbers(
       answers: of(answers, month)?.answers ?? 0,
       seconds: of(answers, month)?.seconds ?? 0,
       costCents: money
-        ? (work.get(month) ?? 0) + (of(reviews, month)?.cents ?? 0) + (of(lines, month)?.cents ?? 0)
+        ? (work.get(month) ?? 0) +
+          (practice.get(month) ?? 0) +
+          (of(reviews, month)?.cents ?? 0) +
+          (of(lines, month)?.cents ?? 0)
         : null,
       people: of(people, month)?.people ?? 0,
     });

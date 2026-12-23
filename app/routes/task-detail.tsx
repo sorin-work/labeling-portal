@@ -55,6 +55,7 @@ import {
   type GoldRefusal,
 } from '~/models/gold.server';
 import { checksOf } from '~/models/llm-check.server';
+import { copyToPractice } from '~/models/practice-make.server';
 import { projectSchema, requireProject, requireTaskViewer } from '~/models/projects.server';
 import { releaseClaim } from '~/models/queue.server';
 
@@ -406,6 +407,21 @@ export async function action({ request, params }: Route.ActionArgs) {
     );
   }
 
+  if (intent === 'practice-copy') {
+    const copied = await copyToPractice(project, [params.taskId], current.user.id);
+    if (!copied.ok) return data({ error: copied.error }, { status: 409 });
+    const [made] = copied.created;
+    if (!made) {
+      const why = copied.leftOut[0]?.why ?? 'not there any more';
+      return data({ error: `This task was not copied: ${why}.` }, { status: 409 });
+    }
+    return redirectWithFlash(
+      request,
+      `/projects/${project.id}/practice-tasks/${made}`,
+      'Made a practice task with the result as the right answer. Say why it is right, and people get it.',
+    );
+  }
+
   const reason = parseGoldReason(form.get('reason'));
   if (!reason.ok) return data({ error: reason.error }, { status: 400 });
 
@@ -606,6 +622,19 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                 </Button>
               </Form>
             ))}
+        </Card>
+      )}
+      {canUseAsGold && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="min-w-0 flex-1 basis-64 text-slate-600">
+            Use this task for practice: people get a copy to learn from, with the right answer and
+            your explanation. This task stays as it is, but it can never be gold after that.
+          </p>
+          <Form method="post">
+            <Button name="intent" value="practice-copy" variant="secondary" disabled={busy}>
+              Use for practice
+            </Button>
+          </Form>
         </Card>
       )}
       {(task.consensus ?? task.majority) && (

@@ -15,6 +15,8 @@ import { hashToken, newToken } from '~/lib/tokens.server';
 import { createBatch, deleteBatch } from '~/models/batches.server';
 import { startUpload } from '~/models/files.server';
 import { promoteToGold } from '~/models/gold.server';
+import { copyToPractice } from '~/models/practice-make.server';
+import { setPracticeRemoved } from '~/models/practice.server';
 import { JOB_HANDLERS, runDueJobs } from '~/models/jobs.server';
 import { claimNextTask, submitAssignment } from '~/models/queue.server';
 import { action as importAction, loader as importLoader } from '~/routes/batch-new';
@@ -22,6 +24,7 @@ import { action as apiImport } from '~/routes/api-v1-batches';
 import { loader as fileLoader } from '~/routes/file';
 import { loader as againLoader } from '~/routes/file-again';
 import { loader as downloadLoader } from '~/routes/project-download';
+import { loader as practiceLoader } from '~/routes/practice-try';
 import { loader as qualificationLoader } from '~/routes/project-qualification';
 import { loader as settingsLoader } from '~/routes/project-settings';
 import { loader as tasksLoader } from '~/routes/project-tasks';
@@ -944,6 +947,38 @@ describe('the end of a file', () => {
     await runDueJobs(later());
     expect(await names()).toEqual(['gold.png', 'moved.png', 'shared.png']);
     await deleteBatch(project.id, third, manager.id);
+    await runDueJobs(later());
+    expect(await names()).toEqual([]);
+    expect(await objects()).toEqual([]);
+  });
+
+  it('stays while a practice task shows it, for the people who practise', async () => {
+    const batch = await importOk(['a.png'], [await upload('a.png', picture('a'))]);
+    const source = await prisma.task.findFirstOrThrow({ where: { batchId: batch } });
+    await prisma.task.update({
+      where: { id: source.id },
+      data: { status: 'COMPLETE', consensus: { labels: ['usable'] } },
+    });
+    const copies = await copyToPractice(project, [source.id], manager.id);
+    if (!copies.ok) throw new Error(copies.error);
+    const [practiceId] = copies.created;
+    expect(await deleteBatch(project.id, batch, manager.id)).toMatchObject({ ok: true });
+    await runDueJobs(later());
+    expect(await names()).toEqual(['a.png']);
+
+    const id = { projectId: project.id, practiceId };
+    const page = async () =>
+      run(practiceLoader, makeRequest('/x', { cookie: ann.cookie }), id) as Promise<unknown>;
+    // not before it is ready: nobody is given it, so nobody sees its picture
+    expect(statusOf(await page())).toBe(404);
+    await prisma.practiceTask.updateMany({ data: { explanation: 'It is sharp' } });
+    const { data } = payload<{ data: { image_url: string } }>(await page());
+    const stranger = await person(orgId, 'ANNOTATOR');
+    expect((await get(data.image_url, ann)).status).toBe(200);
+    expect((await get(data.image_url, stranger)).status).toBe(404);
+
+    await setPracticeRemoved(project, practiceId, manager.id, true);
+    expect((await get(data.image_url, ann)).status).toBe(404);
     await runDueJobs(later());
     expect(await names()).toEqual([]);
     expect(await objects()).toEqual([]);

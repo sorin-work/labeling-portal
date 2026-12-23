@@ -37,6 +37,7 @@ import { firstInstructions, nextInstructions } from './instructions.server';
 import { addCheckSettings, copyCheckSettings } from './llm-check.server';
 import { addSuggestSettings, copySuggestSettings } from './llm-suggest.server';
 import { notify } from './notifications.server';
+import { practiceMeetsTest } from './practice-content.server';
 import { settingsVersion } from './project-settings.server';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -566,6 +567,17 @@ export async function updateProject(
         ok: false,
         breaking: [],
         reason: `Not saved. ${columns.a} and ${columns.b} are the columns that say which model wrote each side, and ${clash}. Change them under “Results by model” first.`,
+      };
+    }
+
+    // practice shows its answers, so it may not look like a gold task afterwards.
+    // Both sides are written with this row held, so there is nothing to wait for.
+    if (changes.length > 0 && (await practiceMeetsTest(tx, projectId, input.schema))) {
+      return {
+        ok: false,
+        breaking: [],
+        reason:
+          'Not saved. With the fields the tasks would show now, a gold task or a question of the test looks the same as a practice task, and practice shows the right answer. Keep the field that tells them apart.',
       };
     }
 

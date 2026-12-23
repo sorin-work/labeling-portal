@@ -134,6 +134,11 @@ export const PROJECT_PARTS = {
   clientVerdicts: 'own',
   clientReturns: 'own',
   reviewPay: 'own',
+  // the examples stay with the project, and so does whether they are paid: a copy
+  // has none, and should not start to pay with the first one it gets
+  practiceTasks: 'own',
+  practicePaid: 'own',
+  practicePay: 'own',
   // the labels of this project
   datasetVersions: 'own',
   datasetAnswers: 'own',

@@ -210,6 +210,12 @@ or fix the work.
   history of who changed it and why), rescore the stored answers against it
   after seeing what that changes, retire a gold task, and turn completed
   tasks into gold. After submitting, annotators see how they did
+- **Practice tasks**: examples with a right answer and an explanation, from a
+  file, from a finished task or written by hand. After each answer people see
+  what was right, what was not and why, and can try again. Managers see who
+  practised and what most people get wrong at first, under which version of the
+  instructions. Practice is in no quality number, never gold, and unpaid unless
+  the project pays the first try
 - **Quality audits**: a manager draws a random sample of accepted work, by
   batch, annotator, reviewer or date, and people who had no hand in it say
   what is right and what is wrong, with a category and a severity. The result
@@ -350,7 +356,8 @@ gold tasks and a qualification test. The others show one thing each:
 - _Support ticket topics_: the middle of a run, for the Progress tab
 - _Incident report severity_: two review stages
 - _Four assistants compared_: results by model
-- _Product categories_: labels in a tree, with half-right answers
+- _Product categories_: labels in a tree, with half-right answers, and
+  practice tasks (so has _Product review sentiment_)
 - _Reasons for returns_: a sign of careless work to look at
 - _Travel support messages_: a client who accepts batches
 

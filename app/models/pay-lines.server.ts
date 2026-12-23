@@ -70,6 +70,7 @@ export async function payablePeople(
           OR: [
             { assignments: { some: { project: { orgId }, payableAt: { not: null } } } },
             { reviewPay: { some: { project: { orgId } } } },
+            { practicePay: { some: { project: { orgId } } } },
             { id: { in: withLines.map((l) => l.userId) } },
           ],
         },

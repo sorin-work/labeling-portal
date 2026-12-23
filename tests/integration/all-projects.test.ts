@@ -403,6 +403,26 @@ describe('the months', () => {
     await prisma.payLine.create({
       data: line(org.id, -25, new Date('2026-11-30T23:59:59Z')),
     });
+    // practice that is paid by the hour: half an hour at 10
+    const practice = await prisma.practiceTask.create({
+      data: {
+        projectId: project.id,
+        position: 1,
+        data: { text: 'p' },
+        answer: { labels: ['positive'] },
+      },
+    });
+    await prisma.practicePay.create({
+      data: {
+        practiceTaskId: practice.id,
+        projectId: project.id,
+        userId: ann.id,
+        payMode: 'HOURLY',
+        rateCents: 10,
+        seconds: 1800,
+        payableAt: new Date('2026-10-02T08:00:00Z'),
+      },
+    });
     const payRun = await prisma.payRun.create({
       data: {
         orgId: org.id,
@@ -425,7 +445,7 @@ describe('the months', () => {
     expect(months).toEqual([
       { month: '2026-12', tasks: 0, answers: 0, seconds: 0, costCents: 0, people: 0 },
       { month: '2026-11', tasks: 1, answers: 1, seconds: 3600, costCents: -15, people: 1 },
-      { month: '2026-10', tasks: 0, answers: 0, seconds: 0, costCents: 0, people: 0 },
+      { month: '2026-10', tasks: 0, answers: 0, seconds: 0, costCents: 5, people: 0 },
       { month: '2026-09', tasks: 1, answers: 1, seconds: 3600, costCents: 10, people: 1 },
       { month: '2026-08', tasks: 0, answers: 1, seconds: 3600, costCents: 10, people: 1 },
     ]);

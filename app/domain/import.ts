@@ -3,6 +3,7 @@ import { parseCsv, sniffDelimiter, unguardFormula, type Delimiter } from './csv'
 import { turnsOf } from './conversation';
 import { isAddress } from './files';
 import { goldFromConsensus, parseGold } from './gold';
+import { parseExplanation } from './practice';
 import { parsePrediction } from './prelabel';
 import { imageFields, requiredFields, type TaskSchema } from './task-schema';
 
@@ -23,6 +24,8 @@ export type ImportRow = {
   gold?: Answer;
   /** a suggested answer from the file's `_prediction`; never an annotation */
   suggestion?: Answer;
+  /** a practice task: why `gold` is the right answer, in Markdown */
+  explanation?: string;
   /** the finished answer of a task that was labeled in another tool (`moving/`) */
   result?: Answer;
 };
@@ -52,6 +55,8 @@ export const MAX_REPORTED_ERRORS = 20;
 const ID_KEYS = ['_id', 'id'];
 const GOLD_KEY = '_gold';
 const PREDICTION_KEY = '_prediction';
+const ANSWER_KEY = '_answer';
+const EXPLANATION_KEY = '_explanation';
 
 /**
  * A task's data as an annotator's browser gets it: without the id its row
@@ -505,6 +510,8 @@ export function isImageRef(value: unknown, allowedHosts: readonly string[] = [])
 export type ImportOptions = {
   /** the rows are qualification test questions: every one needs a gold answer */
   qualification?: boolean;
+  /** the rows are practice tasks: every one needs an `_answer` and an `_explanation` */
+  practice?: boolean;
   /** internal image hosts this installation allows, lower case (`INTERNAL_IMAGE_HOSTS`) */
   internalImageHosts?: readonly string[];
   /**
@@ -563,6 +570,27 @@ function readRowData(
     case 'form':
       return { ok: true, data };
   }
+}
+
+/** The right answer and the explanation of a practice row. A task is gold or practice, never both. */
+function readPracticeRow(
+  schema: TaskSchema,
+  data: Record<string, unknown>,
+  record: RawRecord,
+): { ok: true; value: { gold: Answer; explanation: string } } | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (!isBlank(record.data[GOLD_KEY]) && !record.exported) {
+    return fail('A practice task takes no _gold: write the right answer into _answer');
+  }
+  if (!isBlank(record.data[PREDICTION_KEY])) return fail('Practice tasks take no _prediction');
+  const raw = record.data[ANSWER_KEY];
+  if (isBlank(raw)) return fail('Practice tasks need the right answer in _answer');
+  const answer = parseGold(schema, data, raw);
+  if (!answer.ok) return fail(`Right answer: ${answer.error}`);
+  const why = parseExplanation(record.data[EXPLANATION_KEY]);
+  if (!why.ok) return fail(why.error);
+  if (why.text === '') return fail('Practice tasks need an _explanation');
+  return { ok: true, value: { gold: answer.answer, explanation: why.text } };
 }
 
 /** Parses an uploaded file into task rows, collecting every problem with its line number. */
@@ -627,6 +655,12 @@ export function parseImport(
         continue;
       }
       seenIds.set(externalId, record.line);
+    }
+    if (options.practice) {
+      const read = readPracticeRow(schema, data, record);
+      if (read.ok) rows.push({ line: record.line, externalId, data, ...read.value });
+      else errors.push({ line: record.line, message: read.error });
+      continue;
     }
     // a suggestion from a model that ran elsewhere, checked like an answer
     const rawPrediction = record.data[PREDICTION_KEY];

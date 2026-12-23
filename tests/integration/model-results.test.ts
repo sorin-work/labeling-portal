@@ -617,6 +617,15 @@ async function busy() {
   });
 
   const assignments = [claim.assignment, own.assignment, back, second, pending, done];
+  const practice = await prisma.practiceTask.create({
+    data: {
+      projectId: s.project.id,
+      position: 1,
+      data: row(FALCON, HERON),
+      answer: answer('A'),
+      explanation: 'The first one is right.',
+    },
+  });
   const values: Record<string, string[]> = {
     projectId: [s.project.id, test.id],
     assignmentId: assignments.map((a) => a.id),
@@ -638,6 +647,7 @@ async function busy() {
     number: ['1'],
     sealed: ['none'],
     uploadId: ['none'],
+    practiceId: [practice.id],
   };
   const places = [
     `?threadId=${thread.thread.id}`,
@@ -681,7 +691,12 @@ describe('who learns which model wrote what', () => {
     // and those pages did show the task
     const shown = answers.filter(({ text }) => text.includes('The second answer.'));
     expect(new Set(shown.map(({ file }) => file))).toEqual(
-      new Set(['routes/work.tsx', 'routes/my-work-revise.tsx', 'routes/project-qualification.tsx']),
+      new Set([
+        'routes/work.tsx',
+        'routes/my-work-revise.tsx',
+        'routes/project-qualification.tsx',
+        'routes/practice-try.tsx',
+      ]),
     );
   });
 
@@ -738,6 +753,7 @@ describe('who learns which model wrote what', () => {
         'project-dispute.tsx',
         'quality-audit-item.tsx',
         'project-qualification.tsx',
+        'practice-try.tsx',
         'comment-threads.ts',
         'comment-thread.tsx',
         'client-return.tsx',

@@ -37,8 +37,11 @@ const CHANGES: Wording = {
   dashed: 'as it was',
 };
 
-/** What an answer is compared with; `model` is the answer of a model run next to the result. */
-type DiffKind = CompareKind | 'model';
+/**
+ * What an answer is compared with; `model` is the answer of a model run next to
+ * the result, `practice` the own answer next to the right one.
+ */
+type DiffKind = CompareKind | 'model' | 'practice';
 
 const WORDING: Record<DiffKind, Wording> = {
   round: CHANGES,
@@ -63,6 +66,16 @@ const WORDING: Record<DiffKind, Wording> = {
     then: 'result',
     solid: 'the model',
     dashed: 'the result',
+  },
+  practice: {
+    added: 'Should not be there',
+    removed: 'You missed',
+    changed: 'Different',
+    values: (before, after) => `you said ${after}, right is ${before}`,
+    now: 'you',
+    then: 'right',
+    solid: 'your answer',
+    dashed: 'the right answer',
   },
 };
 

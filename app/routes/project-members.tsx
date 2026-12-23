@@ -3,9 +3,11 @@ import { data, Form, Link } from 'react-router';
 
 import { ClientsCard } from '~/components/client/clients-card';
 import { MemberTags } from '~/components/member-tags';
+import { PracticeSummary } from '~/components/practice/links';
 import { Alert, Badge, Button, Card, EmptyState } from '~/components/ui';
 import { parseTags } from '~/domain/audience';
 import { describeConfirmation, mustReadFirst } from '~/domain/instructions';
+import { describePractice, mostGetItWrong } from '~/domain/practice';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { prisma } from '~/lib/db.server';
@@ -22,6 +24,7 @@ import {
 import { listHolds } from '~/models/annotator-holds.server';
 import { setMemberTags } from '~/models/audience.server';
 import { confirmations } from '~/models/instructions.server';
+import { practiceReport } from '~/models/practice.server';
 import { requireProject } from '~/models/projects.server';
 
 import type { Route } from './+types/project-members';
@@ -78,10 +81,21 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     };
   };
   const holds = await listHolds(project.id);
+  const practice = await practiceReport(project);
+  const practised = (userId: string) => {
+    const person = practice.people.find((p) => p.userId === userId);
+    return person ? describePractice({ ...person, of: practice.of }) : null;
+  };
   return {
     projectId: project.id,
     qualificationRequired: project.qualificationRequired,
     clients: await clientSettings(project),
+    practice: practice.tasks.length > 0 && {
+      practised: practice.people.length,
+      hard: practice.tasks
+        .filter((t) => t.notReady !== 'removed' && mostGetItWrong(t))
+        .map(({ id, position, tried, wrong }) => ({ id, position, tried, wrong })),
+    },
     members: members.map((m) => ({
       id: m.id,
       userId: m.userId,
@@ -94,6 +108,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       lastSubmittedAt: lastWork.find((w) => w.userId === m.userId)?._max.submittedAt ?? null,
       attempts: attempts.find((a) => a.userId === m.userId)?._count._all ?? 0,
       reading: readingOf(m.userId, m.user.memberships[0]?.role ?? 'ANNOTATOR'),
+      practice: practised(m.userId),
       held: holds.some((h) => h.userId === m.userId),
       bestScore: attempts.find((a) => a.userId === m.userId)?._max.scorePercent ?? null,
     })),
@@ -237,6 +252,9 @@ export default function ProjectMembers({ loaderData, actionData }: Route.Compone
                       )}
                     </div>
                   )}
+                  {member.practice && (
+                    <div className="text-xs text-slate-600">{member.practice}</div>
+                  )}
                   {can(member.role, 'annotate') && (
                     <MemberTags userId={member.userId} name={member.name} tags={member.tags} />
                   )}
@@ -311,6 +329,7 @@ export default function ProjectMembers({ loaderData, actionData }: Route.Compone
             </Form>
           )}
         </Card>
+        {loaderData.practice && <PracticeSummary projectId={projectId} {...loaderData.practice} />}
         <ClientsCard settings={loaderData.clients} />
       </div>
     </div>
