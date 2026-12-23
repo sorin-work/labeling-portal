@@ -304,6 +304,7 @@ describe('keys that commit', () => {
   it('always name the one mode they belong to', () => {
     expect(committing.map((b) => b.action).sort()).toEqual([
       'approve',
+      'check',
       'confirmSkip',
       'saveAudit',
       'submit',
