@@ -4,7 +4,7 @@ All pages are server-rendered React Router routes. Pages that change data post
 a form back to the same URL (the route's `action`). Scripts use the JSON API
 under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
-pages and their comment panel, described at the end, `/layout-choice` and `/search` are the other routes that
+pages and their comment panel, described at the end, `/layout-choice`, `/theme` and `/search` are the other routes that
 answer JSON. The table
 lists who can open each page. "Signed in" means the people who do the work:
 a client is refused (403, or 404 for a project) everywhere but on the pages
@@ -79,7 +79,7 @@ that name clients.
 | `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
 | `/server`                           | How the server is doing, what to do      | admin                                        |
-| `/account`                          | Password, sessions, tokens, teams, mail  | signed in, clients too (without tokens)      |
+| `/account`                          | Password, theme, sessions, teams, mail   | signed in, clients too (without tokens)      |
 | `/notifications`                    | Your notifications; POST marks them read | signed in, clients too                       |
 | `/files/:sealed`                    | A picture the portal keeps               | the person it was made for, with the task    |
 | `/search?q=&at=`                    | What the search in the header shows      | signed in, clients too; each finds their own |
@@ -397,6 +397,10 @@ the words after an `@` that named nobody who can see it.
 | 429    | `limited`, with `Retry-After`                  | more than 30 comments and edits in ten minutes                                   |
 
 ## The view of the labeling page
+
+`POST /theme` keeps whether the signed-in person, a client too, wants the pages
+light or dark: `theme` is `SYSTEM`, `LIGHT` or `DARK`, anything else is a 400.
+Opening the address leads to `/account`.
 
 `POST /layout-choice` keeps how the signed-in person wants the labeling page
 to look for one labeling kind. It takes no person and no project: it is

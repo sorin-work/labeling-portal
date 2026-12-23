@@ -20,7 +20,7 @@ import {
   type History,
 } from '~/domain/history';
 import { interfaceShortcut, isTextEntry, labelKeys } from '~/domain/hotkeys';
-import { ENTITY_COLORS, ENTITY_TINT } from '~/domain/palette';
+import { ENTITY_COLORS, ENTITY_TINT, paint } from '~/domain/palette';
 import {
   addSpan,
   cursorRange,
@@ -314,8 +314,8 @@ export function NerSpans({
               )}
             >
               <span
-                className="h-3 w-3 rounded-sm"
-                style={{ backgroundColor: colorFor(schema, entity.name) }}
+                className="paint-bg h-3 w-3 rounded-sm"
+                style={paint(colorFor(schema, entity.name))}
               />
               {keys[index] && <kbd className="font-mono text-xs text-slate-500">{keys[index]}</kbd>}
               {entity.name}
@@ -358,14 +358,12 @@ export function NerSpans({
                       readOnly ? segment.span.label : `${segment.span.label} (click to select)`
                     }
                     className={cx(
-                      'rounded px-0.5 text-slate-900',
+                      'paint-bg rounded px-0.5 text-slate-900',
                       !readOnly && 'cursor-pointer',
                       (same(segment, picked) || same(segment, asking)) && 'ring-2 ring-slate-800',
                       segment.inRange && 'outline-2 outline-offset-1 outline-indigo-600',
                     )}
-                    style={{
-                      backgroundColor: `${colorFor(schema, segment.span.label)}${ENTITY_TINT}`,
-                    }}
+                    style={paint(colorFor(schema, segment.span.label), ENTITY_TINT)}
                   >
                     {segment.text}
                     <sup className="ml-0.5 select-none text-[0.625em] font-semibold uppercase text-slate-600">

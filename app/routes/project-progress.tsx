@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { COST_COLORS, CostBar } from '~/components/cost-bar';
+import { CostBar } from '~/components/cost-bar';
 import { DayColumns } from '~/components/day-columns';
 import { BudgetBadge, DueBadge } from '~/components/limit-badges';
 import { Card, EmptyState } from '~/components/ui';
@@ -15,6 +15,7 @@ import {
   weekPace,
   type Forecast,
 } from '~/domain/forecast';
+import { COST_COLORS, paint, type Paint } from '~/domain/palette';
 import { formatCents } from '~/domain/payouts';
 import { requireUser } from '~/lib/auth.server';
 import { toDay } from '~/lib/dates';
@@ -434,7 +435,7 @@ function CostCard({
         }
       : null;
   // the parts of the cost so far, and of what is still to come, have one color each
-  const rows: Array<{ label: string; color: string; value: ReactNode }> = [
+  const rows: Array<{ label: string; color: Paint; value: ReactNode }> = [
     {
       label: 'Cost so far: accepted work',
       color: COST_COLORS[0],
@@ -536,8 +537,8 @@ function CostCard({
               <th scope="row" className="py-2 pr-3 text-left font-normal text-slate-700">
                 <span
                   aria-hidden
-                  className="mr-2 inline-block h-3 w-3 rounded-sm align-[-1px]"
-                  style={{ backgroundColor: row.color }}
+                  className="paint-bg mr-2 inline-block h-3 w-3 rounded-sm align-[-1px]"
+                  style={paint(row.color)}
                 />
                 {row.label}
               </th>

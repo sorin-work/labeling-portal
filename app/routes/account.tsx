@@ -3,6 +3,7 @@ import { data, Form } from 'react-router';
 
 import { OffInDemo, useInDemo } from '~/components/demo';
 import { MailChoices } from '~/components/mail-choices';
+import { ThemeChoice } from '~/components/theme';
 import { TokenScopes } from '~/components/token-scopes';
 import { Alert, Button, Card, Field, Input, PageHeader } from '~/components/ui';
 import { beforeSignOut } from '~/components/use-draft-save';
@@ -299,6 +300,7 @@ export default function Account({ loaderData, actionData }: Route.ComponentProps
     return (
       <div className="max-w-xl space-y-6">
         <PageHeader title="Your account" subtitle={ROLE_LABELS[role]} />
+        <ThemeChoice />
         <OffInDemo what={['passwords', 'two_step', 'tokens']} />
       </div>
     );
@@ -317,6 +319,7 @@ export default function Account({ loaderData, actionData }: Route.ComponentProps
           </p>
         </Card>
       )}
+      <ThemeChoice />
       <Card>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
           Change password
@@ -433,7 +436,7 @@ export default function Account({ loaderData, actionData }: Route.ComponentProps
             </p>
             {/* drawn on the server by the qrcode package from the otpauth address */}
             <div
-              className="h-44 w-44"
+              className="h-44 w-44 dark:ring-10 dark:ring-white"
               role="img"
               aria-label="QR code with the two-step key"
               dangerouslySetInnerHTML={{ __html: twoStep.setup.qr }}

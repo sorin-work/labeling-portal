@@ -45,6 +45,7 @@ export default [
   route('work/:assignmentId/draft', 'routes/work-draft.ts'),
   route('my-work/:assignmentId/draft', 'routes/my-work-draft.ts'),
   route('layout-choice', 'routes/layout-choice.ts'),
+  route('theme', 'routes/theme.ts'),
   route('client/projects/:projectId/download', 'routes/client-download.ts'),
   route('files/:sealed', 'routes/file.ts'),
   route('files/:sealed/again', 'routes/file-again.ts'),

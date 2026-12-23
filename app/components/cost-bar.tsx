@@ -1,5 +1,4 @@
-/** The parts of a project's cost, darkest first: the further along, the darker. */
-export const COST_COLORS = ['#312e81', '#4f46e5', '#818cf8'] as const;
+import { COST_COLORS, paint } from '~/domain/palette';
 
 /**
  * Money as one bar on a scale that also holds the budget. The table under it
@@ -17,8 +16,9 @@ export function CostBar({ parts, budgetCents }: { parts: number[]; budgetCents: 
           {parts.map((part, i) =>
             part === 0 ? null : (
               <div
-                key={COST_COLORS[i]}
-                style={{ width: `${(part / scale) * 100}%`, backgroundColor: COST_COLORS[i] }}
+                key={i}
+                className="paint-bg"
+                style={{ width: `${(part / scale) * 100}%`, ...paint(COST_COLORS[i]) }}
               />
             ),
           )}

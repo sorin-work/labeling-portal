@@ -220,6 +220,13 @@ enum Density {
   SPACIOUS
 }
 
+/// The colours of the pages (see domain/theme.ts).
+enum Theme {
+  SYSTEM
+  LIGHT
+  DARK
+}
+
 enum Role {
   ADMIN
   PROJECT_MANAGER
@@ -289,6 +296,8 @@ model User {
   /// the time step of the last code accepted; a code is never taken twice
   totpLastStep          Int?
   recoveryCodes         RecoveryCode[]
+  /// light, dark, or as their system has it
+  theme                 Theme                  @default(SYSTEM)
   createdAt             DateTime               @default(now())
   memberships           Membership[]
   projects              ProjectMember[]

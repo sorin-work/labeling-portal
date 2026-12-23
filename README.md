@@ -80,6 +80,9 @@ or fix the work.
   included; radio groups are real radio groups; focus moves to the next task
   and changes are said aloud for screen readers; text meets 4.5:1 contrast.
   axe runs over the main pages in the tests
+- **Light and dark**, or as the system has it: everybody chooses for
+  themselves, on the account page or in the search. Pictures in tasks look the
+  same in both
 - **Import** CSV, TSV, JSON Lines or a JSON array into batches. A file goes
   in completely or not at all, with the lines that failed listed; example
   files and gold answers in a `_gold` column. Rows that are in the project
@@ -728,8 +731,8 @@ objects and a signed session cookie, against a real PostgreSQL database.
 
 DOM tests render the labeling interfaces and the main pages in jsdom (pages
 through `createRoutesStub`, inside the real app layout) and fail on any axe
-violation. Colour contrast is checked from the stylesheet in a unit test,
-since jsdom has no colours.
+violation. Colour contrast is checked from the stylesheet in a unit test, in
+light and in dark, since jsdom has no colours.
 
 Browser tests run Playwright against the production build. They take one task of
 each labeling kind from the import through review to the export, drag boxes and

@@ -71,7 +71,7 @@ export const APP_PAGES: readonly AppPage[] = [
     to: '/account',
     label: 'Account',
     needs: 'everyone',
-    also: 'password two-step sign-in tokens sessions mail settings',
+    also: 'password two-step sign-in tokens sessions mail settings theme dark light',
   },
 ];
 
