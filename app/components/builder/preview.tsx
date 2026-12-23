@@ -3,6 +3,7 @@ import { useDeferredValue, useMemo, useState } from 'react';
 import { validateAnswer, type Answer } from '~/domain/answers';
 import { fitDraft } from '~/domain/drafts';
 import { exampleRow, previewSchema, type TaskDraft } from '~/domain/task-builder';
+import { labelIds } from '~/domain/label-tree';
 import { requiredFields, type TaskSchema } from '~/domain/task-schema';
 
 import { LabelingInterface } from '../labeling';
@@ -30,6 +31,7 @@ function namesOf(schema: TaskSchema): string {
       return '';
     case 'text_classification':
     case 'image_classification':
+      return labelIds(schema.labels).join('\n');
     case 'bbox':
       return schema.labels.join('\n');
   }

@@ -5,6 +5,7 @@ import { formInputs } from '~/domain/form-answer';
 import type { FormSchema } from '~/domain/form-schema';
 import type { Answer } from '~/domain/answers';
 import { describeGoldAnswer } from '~/domain/gold';
+import { isTree, labelIds, labelText, withUnder } from '~/domain/label-tree';
 import { standingReviews } from '~/domain/outcome';
 import { taskPreview } from '~/domain/preview';
 import { refSuffix } from '~/domain/reference';
@@ -21,6 +22,7 @@ import { mainField, requiredFields, type TaskSchema } from '~/domain/task-schema
 import { restOf, taskStage } from '~/domain/task-stage';
 import { prisma, utc } from '~/lib/db.server';
 
+import { runWhere } from './model-run-query.server';
 import { projectSchema } from './projects.server';
 import { atStage } from './task-stage.server';
 
@@ -93,6 +95,11 @@ function hasLabel(schema: TaskSchema, label: string): Prisma.Sql {
       }
     }
   })();
+  // a branch stands for everything in it, and the result has only the deepest label
+  if ('labels' in schema && isTree(schema.labels)) {
+    const ids = withUnder(schema.labels, label);
+    return Prisma.sql`COALESCE(jsonb_exists_any(t.consensus -> 'labels', ${ids}::text[]), FALSE)`;
+  }
   // any turn at all: the one result that is not a part of the answer to look for
   if (schema.kind === 'conversation' && schema.markWrongTurn && label === WENT_WRONG) {
     if (!schema.tags.includes(label)) {
@@ -228,6 +235,7 @@ export function taskWhere(
   if (filter.agreementMin !== null) all.push(Prisma.sql`${shown} >= ${filter.agreementMin}::int`);
   if (filter.agreementMax !== null) all.push(Prisma.sql`${shown} <= ${filter.agreementMax}::int`);
   for (const field of filter.fields) all.push(fieldCondition(field));
+  if (filter.run) all.push(runWhere(filter.run));
 
   const dated = filter.from !== null || filter.to !== null;
   if (dated && filter.dateField === 'imported') {
@@ -623,6 +631,7 @@ export function resultLabels(schema: TaskSchema): string[] {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
+      return labelIds(schema.labels);
     case 'bbox':
       return schema.labels;
     case 'ner':
@@ -634,6 +643,13 @@ export function resultLabels(schema: TaskSchema): string[] {
     case 'conversation':
       return unique([...schema.tags, ...(schema.markWrongTurn ? [WENT_WRONG, WENT_WELL] : [])]);
   }
+}
+
+/** The paths of the labels above, by id, where they are a tree; null for names that need no other. */
+export function resultLabelPaths(schema: TaskSchema): Record<string, string> | null {
+  if (!('labels' in schema) || !isTree(schema.labels)) return null;
+  const tree = schema.labels;
+  return Object.fromEntries(labelIds(tree).map((id) => [id, labelText(tree, id)]));
 }
 
 /** The batches of the project, the newest first, for the list of filters. */

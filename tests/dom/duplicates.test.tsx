@@ -88,9 +88,10 @@ describe('the question about rows that are there already', () => {
     expect(posted).toEqual([null]);
     await user.click(box.getByRole('button', { name: 'Leave them out, import 7 rows' }));
     await waitFor(() => expect(posted).toEqual([null, 'skip']));
-    await user.click(
-      await screen.findByRole('button', { name: 'Take them in, import all 10 rows' }),
-    );
+    // while the first answer is on its way the buttons take no second one
+    const takeIn = await screen.findByRole('button', { name: 'Take them in, import all 10 rows' });
+    await waitFor(() => expect(takeIn).toHaveProperty('disabled', false));
+    await user.click(takeIn);
     await waitFor(() => expect(posted).toEqual([null, 'skip', 'import']));
   });
 

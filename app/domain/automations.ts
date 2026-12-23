@@ -247,6 +247,7 @@ export const ACTIONS = {
   batch_priority: { title: 'set the priority of', person: false, proposal: false, outside: false },
   batch_pause: { title: 'pause', person: false, proposal: false, outside: false },
   webhook: { title: 'call the webhook', person: false, proposal: false, outside: true },
+  export: { title: 'write the scheduled export', person: false, proposal: false, outside: true },
   review_all: {
     title: 'propose to review all of their work',
     person: true,
@@ -286,6 +287,7 @@ export type Action =
   | { kind: 'batch_priority'; batch: string; priority: number }
   | { kind: 'batch_pause'; batch: string }
   | { kind: 'webhook'; webhook: string }
+  | { kind: 'export'; schedule: string }
   | { kind: 'review_all' }
   | { kind: 'take_off_queue' };
 
@@ -370,6 +372,10 @@ const actionShapes: { [K in ActionKind]: z.ZodType<Extract<Action, { kind: K }>>
     kind: z.literal('webhook'),
     webhook: z.string({ error: 'Pick a webhook' }).min(1, 'Pick a webhook').max(100),
   }),
+  export: z.object({
+    kind: z.literal('export'),
+    schedule: z.string({ error: 'Pick an export' }).min(1, 'Pick an export').max(100),
+  }),
   review_all: z.object({ kind: z.literal('review_all') }),
   take_off_queue: z.object({ kind: z.literal('take_off_queue') }),
 };
@@ -427,6 +433,7 @@ export type Known = {
   annotators: ReadonlySet<string>;
   recipients: ReadonlySet<string>;
   webhooks: ReadonlySet<string>;
+  exports: ReadonlySet<string>;
 };
 
 /** Errors by place: `trigger`, `name`, `list`, and the number of a condition or an action. */
@@ -501,6 +508,9 @@ export function parseRule(
     if (known && action.value.kind === 'webhook' && !known.webhooks.has(action.value.webhook)) {
       errors.actions[i] = 'That webhook is not in the project any more';
     }
+    if (known && action.value.kind === 'export' && !known.exports.has(action.value.schedule)) {
+      errors.actions[i] = 'That export is not in the project any more';
+    }
     if (actions.some((other) => JSON.stringify(other) === JSON.stringify(action.value))) {
       errors.actions[i] = 'This is in the list twice';
     }
@@ -562,6 +572,7 @@ export type ActionDraft = {
   batch: string;
   priority: string;
   webhook: string;
+  schedule: string;
 };
 export type RuleDraft = {
   trigger: { kind: TriggerKind; under: string; scored: string; at: string; days: Days };
@@ -593,6 +604,7 @@ export function newAction(kind: ActionKind, trigger: TriggerKind, id: string): A
     batch: TRIGGERS[trigger].batch ? THAT_BATCH : '',
     priority: '',
     webhook: '',
+    schedule: '',
   };
 }
 
@@ -682,6 +694,8 @@ export function fromRuleDraft(draft: RuleDraft): unknown {
         return { kind: a.kind, batch: a.batch };
       case 'webhook':
         return { kind: a.kind, webhook: a.webhook };
+      case 'export':
+        return { kind: a.kind, schedule: a.schedule };
       case 'review_all':
       case 'take_off_queue':
         return { kind: a.kind };
@@ -713,11 +727,12 @@ export function toRuleDraft(rule: Rule): RuleDraft {
 
 // Sentences -----------------------------------------------------------------------
 
-/** The names of the batches, people and webhooks (their hosts) a rule mentions, by id. */
+/** The names of the batches, people, webhooks (their hosts) and exports a rule mentions, by id. */
 export type Names = {
   batches: Record<string, string>;
   people: Record<string, string>;
   webhooks: Record<string, string>;
+  exports: Record<string, string>;
 };
 
 const plural = (n: number, one: string, many = `${one}s`) =>
@@ -790,6 +805,10 @@ export function describeAction(action: Action, names: Names): string {
       return Object.hasOwn(names.webhooks, action.webhook)
         ? `call the webhook to ${names.webhooks[action.webhook]}`
         : 'call a webhook that is gone';
+    case 'export':
+      return Object.hasOwn(names.exports, action.schedule)
+        ? `write the scheduled export ${quoted(names.exports[action.schedule])}`
+        : 'write a scheduled export that is gone';
     case 'review_all':
     case 'take_off_queue':
       return ACTIONS[action.kind].title;

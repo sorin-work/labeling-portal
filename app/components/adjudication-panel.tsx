@@ -3,6 +3,7 @@ import { Form } from 'react-router';
 
 import { MAX_ADJUDICATION_NOTE } from '~/domain/adjudication';
 import type { Answer } from '~/domain/answers';
+import { toolName } from '~/domain/moving/common';
 import type { TaskSchema } from '~/domain/task-schema';
 
 import { LabelingInterface } from './labeling';
@@ -14,6 +15,8 @@ export type AdjudicationView = {
   /** accepted submissions the adjudicator can pick from */
   choices: Array<{ assignmentId: string; annotator: string }>;
   hasConsensus: boolean;
+  /** the tool the answer came from, when it was not given here */
+  importedFrom?: string | null;
   /** null when this user may settle it; otherwise why not */
   refusal: string | null;
 };
@@ -42,12 +45,21 @@ export function AdjudicationPanel({
           Adjudication
         </h2>
         <p className="mt-1 text-sm text-slate-600">
-          The accepted answers agree less than the project asks for
-          {view.threshold !== null && ` (${Math.round(view.threshold * 100)}%)`}
-          {view.extraSlots > 0 &&
-            `, also with ${view.extraSlots} extra annotator${view.extraSlots === 1 ? '' : 's'}`}
-          . The answer chosen here becomes the result of the task in the consensus and the export.
-          The submissions, their reviews and their pay stay as they are.
+          {view.importedFrom ? (
+            <>
+              This answer was given in {toolName(view.importedFrom)}, and the import asked for a
+              look at it. What is chosen here becomes the result of the task.
+            </>
+          ) : (
+            <>
+              The accepted answers agree less than the project asks for
+              {view.threshold !== null && ` (${Math.round(view.threshold * 100)}%)`}
+              {view.extraSlots > 0 &&
+                `, also with ${view.extraSlots} extra annotator${view.extraSlots === 1 ? '' : 's'}`}
+              . The answer chosen here becomes the result of the task in the consensus and the
+              export. The submissions, their reviews and their pay stay as they are.
+            </>
+          )}
         </p>
       </div>
       {view.refusal ? (
@@ -65,7 +77,9 @@ export function AdjudicationPanel({
                   checked={choice === 'consensus'}
                   onChange={() => setChoice('consensus')}
                 />
-                Keep the consensus (what the majority agreed on)
+                {view.importedFrom
+                  ? `Keep the answer from ${toolName(view.importedFrom)}`
+                  : 'Keep the consensus (what the majority agreed on)'}
               </label>
             )}
             {view.choices.map((c) => (

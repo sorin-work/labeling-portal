@@ -47,7 +47,9 @@ const COLUMNS = { a: 'written_by_a', b: 'written_by_b' };
 
 /** Names that nothing else in the app contains. */
 const [FALCON, HERON, OSPREY] = ['falcon-7q', 'heron-9z', 'osprey-3x'];
-const SECRETS = [FALCON, HERON, OSPREY, COLUMNS.a, COLUMNS.b];
+/** The name of a model run (docs/architecture.md), and in its answers. */
+const MODEL_RUN = 'gyrfalcon-run';
+const SECRETS = [FALCON, HERON, OSPREY, COLUMNS.a, COLUMNS.b, MODEL_RUN];
 
 const row = (a: string | null, b: string | null, more: object = {}) => ({
   [schema.promptField]: 'What is a tide?',
@@ -428,7 +430,7 @@ function addresses(path: string, values: Record<string, string[]>): Array<Record
 async function walk(
   cookie: string,
   values: Record<string, string[]>,
-  queries: { views: string[]; places: string[] },
+  queries: { views: string[]; places: string[]; tasks: string[] },
 ) {
   const answers: Array<{ file: string; url: string; status: number; text: string }> = [];
   const all = [{ file: 'root.tsx', path: '' }, ...everyRoute(routes as RouteNode[])];
@@ -438,7 +440,9 @@ async function walk(
     };
     if (!module.loader) continue;
     // a page with ids in its path does not take them from the query as well
-    const asked = path.includes(':') ? queries.views : [...queries.views, ...queries.places];
+    const asked = path.includes(':') ? [...queries.views] : [...queries.views, ...queries.places];
+    // the filters of the task table are read there alone
+    if (path.endsWith('/tasks')) asked.push(...queries.tasks);
     for (const params of addresses(path, values)) {
       const filled = path.replace(/:(\w+)/g, (_, param) => params[param]).replace('*', 'x');
       for (const query of asked) {
@@ -592,6 +596,26 @@ async function busy() {
     include: { returns: true },
   });
 
+  // answers of a model to these tasks, which are for managers alone
+  const modelRun = await prisma.modelRun.create({
+    data: {
+      projectId: s.project.id,
+      name: MODEL_RUN,
+      scope: 'PROJECT',
+      state: 'READY',
+      fileName: 'answers.jsonl',
+      requestKey: 'model-run-1',
+      createdById: pm.id,
+      createdByName: 'Pat',
+      answers: {
+        create: [claimed, returned, accepted, waiting, stuck, finished].map((task) => ({
+          taskId: task.id,
+          answer: { ...answer('B'), rationale: MODEL_RUN },
+        })),
+      },
+    },
+  });
+
   const assignments = [claim.assignment, own.assignment, back, second, pending, done];
   const values: Record<string, string[]> = {
     projectId: [s.project.id, test.id],
@@ -605,8 +629,11 @@ async function busy() {
     returnId: verdict.returns.map((r) => r.id),
     userId: [ann.id],
     runId: ['none'],
+    modelRunId: [modelRun.id],
     templateId: ['none'],
     automationId: ['none'],
+    scheduleId: ['none'],
+    exportRunId: ['none'],
     webhookId: ['none'],
     number: ['1'],
     sealed: ['none'],
@@ -617,7 +644,8 @@ async function busy() {
     ...assignments.map((a) => `?assignmentId=${a.id}`),
     `?taskId=${returned.id}`,
   ];
-  const queries = { views: ['', `?${query}&view=${view.id}`], places };
+  const slice = new URLSearchParams({ run: JSON.stringify([modelRun.id, ['wrong']]) });
+  const queries = { views: ['', `?${query}&view=${view.id}`], places, tasks: [`?${slice}`] };
   return {
     ...s,
     client,
@@ -695,10 +723,14 @@ describe('who learns which model wrote what', () => {
       const s = await busy();
       const answers = await walk(await s.cookie(s.people.ADMIN), s.values, s.queries);
       const models = [FALCON, HERON, OSPREY];
-      const told = new Set(leaks(answers, models).map((where) => where.split(' at ')[0]));
+      const toldBy = (names: string[]) =>
+        new Set(leaks(answers, names).map((where) => where.split(' at ')[0]));
+      const told = toldBy(models);
+      const toldOfRun = toldBy([MODEL_RUN]);
       // this also shows that the walk finds a name where there is one
       expect(told).toContain('routes/task-detail.tsx');
       expect(told).toContain('routes/project-tasks.tsx');
+      expect(toldOfRun).toContain('routes/model-run-tasks.tsx');
       for (const file of [
         'work.tsx',
         'my-work-revise.tsx',
@@ -711,6 +743,7 @@ describe('who learns which model wrote what', () => {
         'client-return.tsx',
       ]) {
         expect(told, file).not.toContain(`routes/${file}`);
+        expect(toldOfRun, file).not.toContain(`routes/${file}`);
       }
       expect(answers.some((a) => a.url.includes(s.own.id) && a.file === 'routes/work.tsx')).toBe(
         true,

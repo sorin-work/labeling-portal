@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 
+import { AttributeQuality } from '~/components/attribute-quality';
 import { BarChart } from '~/components/bar-chart';
 import { CategoryCounts } from '~/components/category-counts';
 import { CheckCounts } from '~/components/check-counts';
+import { ModelRunsLink } from '~/components/model-runs/common';
 import { QualityByVersion } from '~/components/instructions/quality-by-version';
 import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
@@ -15,6 +17,7 @@ import { comparedSides } from '~/domain/model-columns';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { can } from '~/lib/permissions';
+import { attributeQuality } from '~/models/attribute-quality.server';
 import { checkCounts } from '~/models/checks.server';
 import { categoryCounts, projectCategories } from '~/models/error-categories.server';
 import { lowestGoldTasks } from '~/models/gold.server';
@@ -33,17 +36,27 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }, byVersion, groups] =
-    await Promise.all([
-      projectQuality(project),
-      dailyThroughput(project.id),
-      lowestGoldTasks(project),
-      suggestionQuality(project),
-      checkCounts(project),
-      categoryCounts(project.id),
-      qualityByVersion(project.id),
-      suggestionGroups(project.id),
-    ]);
+  const [
+    quality,
+    daily,
+    lowestGold,
+    suggestions,
+    checks,
+    { counts, ...found },
+    byVersion,
+    groups,
+    attributes,
+  ] = await Promise.all([
+    projectQuality(project),
+    dailyThroughput(project.id),
+    lowestGoldTasks(project),
+    suggestionQuality(project),
+    checkCounts(project),
+    categoryCounts(project.id),
+    qualityByVersion(project.id),
+    suggestionGroups(project.id),
+    attributeQuality(project),
+  ]);
   return {
     ...quality,
     daily,
@@ -57,7 +70,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     resultsLink:
       comparedSides(projectSchema(project)) !== null &&
       can(current.membership.role, 'exportLabels'),
+    runsLink: can(current.membership.role, 'exportLabels'),
     ...(byVersion.length > 0 ? { byVersion } : {}),
+    ...(attributes ? { attributes } : {}),
   };
 }
 
@@ -112,9 +127,12 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
   });
   if (annotators.length === 0) {
     return (
-      <EmptyState title="No submissions yet">
-        Quality numbers appear once people start labeling.
-      </EmptyState>
+      <div className="space-y-6">
+        {loaderData.runsLink && <ModelRunsLink projectId={projectId} />}
+        <EmptyState title="No submissions yet">
+          Quality numbers appear once people start labeling.
+        </EmptyState>
+      </div>
     );
   }
 
@@ -132,6 +150,7 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           says which model won the comparisons.
         </p>
       )}
+      {loaderData.runsLink && <ModelRunsLink projectId={projectId} />}
       <div className="grid gap-4 sm:grid-cols-3">
         {agreement.categorical ? (
           <Stat
@@ -140,7 +159,9 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
             hint={
               agreement.words.about
                 ? `${describeKappa(agreement.fleiss)}, on ${agreement.words.about}`
-                : describeKappa(agreement.fleiss)
+                : agreement.exactFleiss != null
+                  ? `${describeKappa(agreement.fleiss)}. A label in the right branch counts in part; when only the same label counts it is ${agreement.exactFleiss.toFixed(2)}`
+                  : describeKappa(agreement.fleiss)
             }
           />
         ) : (
@@ -154,8 +175,10 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           label="Completed tasks"
           value={String(agreement.completedTasks)}
           hint={
-            agreement.adjudicatedTasks > 0 || agreement.waitingAdjudication > 0
-              ? `${agreement.majorityTasks} from the answers, ${agreement.adjudicatedTasks} adjudicated, ${agreement.waitingAdjudication} waiting`
+            agreement.adjudicatedTasks > 0 ||
+            agreement.waitingAdjudication > 0 ||
+            agreement.importedTasks > 0
+              ? `${agreement.majorityTasks} from the answers, ${agreement.adjudicatedTasks} adjudicated, ${agreement.waitingAdjudication} waiting${agreement.importedTasks > 0 ? `, ${agreement.importedTasks} done in another tool` : ''}`
               : undefined
           }
         />
@@ -242,6 +265,12 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
                     title={`${a.goldAttempts} gold task${a.goldAttempts === 1 ? '' : 's'}`}
                   >
                     {pct(a.goldAccuracy)}
+                    {a.goldExact != null && (
+                      <span className="whitespace-nowrap font-normal text-slate-500">
+                        {' '}
+                        ({pct(a.goldExact)} exact)
+                      </span>
+                    )}
                     {a.flagged && (
                       <>
                         <span aria-hidden> ⚑</span>
@@ -267,6 +296,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           </table>
         </div>
       </section>
+
+      {loaderData.attributes && <AttributeQuality quality={loaderData.attributes} />}
 
       <CategoryCounts {...loaderData.wrong} projectId={projectId} />
 
@@ -334,7 +365,10 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
                   </span>
                   <span>
                     {p.kappa === null ? '–' : p.kappa.toFixed(2)}{' '}
-                    <span className="text-slate-500">{describeKappa(p.kappa)}</span>
+                    <span className="text-slate-500">
+                      {describeKappa(p.kappa)}
+                      {p.exact != null && `, ${p.exact.toFixed(2)} for the same label only`}
+                    </span>
                   </span>
                 </li>
               ))}

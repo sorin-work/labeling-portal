@@ -1,6 +1,8 @@
 /**
  * Empties the database of the browser tests, brings its schema up to date and
- * puts in the demo data. Runs before the server starts, once for every run.
+ * puts in the demo data. Runs before the server starts, once for every run, and
+ * with E2E_WITHOUT_DATA=true, without the demo data, for the first start and the
+ * public demo.
  */
 import { execFileSync } from 'node:child_process';
 
@@ -56,6 +58,8 @@ async function main() {
   await empty(database);
   const env = { ...process.env, DATABASE_URL: database.url };
   execFileSync('npx', ['prisma', 'migrate', 'deploy'], { env, stdio: 'pipe' });
+  // the first start and the public demo begin without any data
+  if (process.env.E2E_WITHOUT_DATA === 'true') return;
   execFileSync('npx', ['tsx', 'prisma/seed.ts'], { env, stdio: 'pipe' });
 }
 

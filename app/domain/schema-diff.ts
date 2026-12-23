@@ -1,6 +1,17 @@
+import { attributesOf, type Attribute } from './attributes';
 import { formFields, isFreeText } from './form-answer';
 import { isInput, type FormComponent, type FormInput } from './form-schema';
 import { sameAnswer } from './gold';
+import {
+  isTree,
+  labelIdPath,
+  labelIds,
+  labelNames,
+  labelText,
+  labelTree,
+  mayAnswer,
+  withUnder,
+} from './label-tree';
 import {
   KIND_LABELS,
   parseTaskSchema,
@@ -66,7 +77,20 @@ export type SchemaUsage = {
    * and `rewrite`, in `options` every rating that was given (`rating:<n>`).
    */
   options: ReadonlyMap<string, AnswerCounts>;
+  /**
+   * Attribute of a label, or one value of it (`attributeUse`) -> stored
+   * answers with a box or an entity that has it. Values of a text attribute
+   * are not listed.
+   */
+  attributes: ReadonlyMap<string, AnswerCounts>;
+  /** Attribute of a label -> stored answers with such an object that leaves it open. */
+  attributeGaps: ReadonlyMap<string, AnswerCounts>;
 };
+
+/** How `SchemaUsage` names an attribute of a label. A label can hold any character. */
+export function attributeUse(label: string, key: string, value?: string | boolean): string {
+  return JSON.stringify(value === undefined ? [label, key] : [label, key, String(value)]);
+}
 
 /** How `SchemaUsage.options` names a value of an input. An id has no colon in it. */
 export function optionKey(input: string, value: string | number | boolean): string {
@@ -86,6 +110,8 @@ export const NO_USAGE: SchemaUsage = {
   dimensions: new Map(),
   inputs: new Map(),
   options: new Map(),
+  attributes: new Map(),
+  attributeGaps: new Map(),
 };
 
 export type SchemaChange = {
@@ -248,6 +274,180 @@ function nameChanges(
   return changes;
 }
 
+/** More changes of one sort than this are counted and not listed. */
+const MAX_LISTED = 10;
+
+/** One line for each label, or, for a long list, a few of them and how many more there are. */
+function listed(
+  paths: readonly string[],
+  did: string,
+  line: (path: string) => SchemaChange,
+): SchemaChange[] {
+  if (paths.length <= MAX_LISTED) return paths.map(line);
+  const some = paths.slice(0, 3).map((path) => `“${path}”`);
+  return [
+    safe(
+      'labels',
+      `${did} ${paths.length} labels: ${some.join(', ')} and ${paths.length - 3} more`,
+    ),
+  ];
+}
+
+/**
+ * Labels where one side or both are a tree. A label is the same one as long
+ * as its id is, since that is what answers hold, and a name in a list is its
+ * own id. So a label can be renamed and moved whatever is stored; it cannot be
+ * taken out, or become a branch that is no answer, while answers use it.
+ *
+ * To move a label changes how much two answers have in common. What is
+ * worked out from then on follows the new tree; scores and agreement that are
+ * stored already stay, which is worth a warning.
+ */
+function treeChanges(
+  before: ClassificationSchema,
+  after: ClassificationSchema,
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const field = 'labels';
+  const changes: SchemaChange[] = [];
+  const [old, now] = [before, after].map(({ labels }) => ({
+    ids: labelIds(labels),
+    has: new Set(labelIds(labels)),
+    path: (id: string) => labelText(labels, id),
+    name: (id: string) => labelNames(labels, id).at(-1)!,
+    parent: (id: string) => labelIdPath(labels, id).at(-2) ?? null,
+  }));
+  const usedBy = (ids: readonly string[]) => {
+    const where: AnswerCounts = {};
+    for (const id of ids) {
+      const counts = usage.names.get(id) ?? {};
+      for (const source of ANSWER_SOURCES) {
+        if (counts[source]) where[source] = (where[source] ?? 0) + counts[source];
+      }
+    }
+    return where;
+  };
+  const using = (n: number) => `${answers(n)} ${n === 1 ? 'uses' : 'use'} it`;
+
+  const converted = isTree(before.labels) !== isTree(after.labels);
+  if (converted) {
+    const summary = isTree(after.labels)
+      ? 'made the list of labels a tree'
+      : 'made the tree of labels a list';
+    const stored = total(usage.answers);
+    changes.push(
+      stored === 0
+        ? safe(field, summary)
+        : {
+            field,
+            impact: 'warning',
+            summary,
+            reason: `${answers(stored)} ${stored === 1 ? 'stays' : 'stay'} as before, and so do the gold scores and the agreement worked out for them; new ones ${isTree(after.labels) ? 'count the right branch with the wrong label as half right' : 'no longer count half-right answers'}`,
+            affected: stored,
+          },
+    );
+  }
+
+  const removed = old.ids.filter((id) => !now.has.has(id));
+  const removedUnused = removed.filter((id) => total(usedBy([id])) === 0).map(old.path);
+  for (const id of removed) {
+    const where = usedBy([id]);
+    const used = total(where);
+    if (used === 0) continue;
+    changes.push(
+      breaking(
+        field,
+        `removed the label “${old.path(id)}”`,
+        `the label “${old.path(id)}” (id ${id}) cannot be removed while ${using(used)} (${places(where)})${keptHistory(where)}; it can be renamed or moved, as long as it keeps its id`,
+        used,
+      ),
+    );
+  }
+  changes.push(
+    ...listed(removedUnused, 'removed', (path) => safe(field, `removed the label “${path}”`)),
+    ...listed(now.ids.filter((id) => !old.has.has(id)).map(now.path), 'added', (path) =>
+      safe(field, `added the label “${path}”`),
+    ),
+  );
+
+  const kept = now.ids.filter((id) => old.has.has(id));
+  const renamed = kept.filter((id) => old.name(id) !== now.name(id));
+  if (renamed.length <= MAX_LISTED) {
+    for (const id of renamed) {
+      changes.push(safe(field, `renamed the label “${old.path(id)}” to “${now.name(id)}”`));
+    }
+  } else changes.push(safe(field, `renamed ${renamed.length} labels`));
+
+  // a list has no branches, so nothing can be said to have moved out of one
+  const moved = converted ? [] : kept.filter((id) => old.parent(id) !== now.parent(id));
+  for (const id of moved) {
+    const summary = `moved the label “${old.path(id)}” to “${now.path(id)}”`;
+    const under = new Set([...withUnder(before.labels, id), ...withUnder(after.labels, id)]);
+    const used = total(usedBy([...under]));
+    changes.push(
+      used === 0
+        ? safe(field, summary)
+        : {
+            field,
+            impact: 'warning',
+            summary,
+            // an answer with two labels under it is counted for both
+            reason: `${before.multiple ? 'up to ' : ''}${answers(used)} ${used === 1 ? 'has' : 'have'} it or a label under it; gold scores and agreement worked out before the move stay as they are`,
+            affected: used,
+          },
+    );
+  }
+
+  const blocked = kept.filter((id) => !mayAnswer(after, id) && total(usedBy([id])) > 0);
+  const nowBranch = blocked.filter(
+    (id) => before.stopAtBranch !== true || withUnder(before.labels, id).length === 1,
+  );
+  for (const id of nowBranch) {
+    const where = usedBy([id]);
+    const used = total(where);
+    changes.push(
+      breaking(
+        field,
+        `put labels under “${now.path(id)}”`,
+        `“${now.path(id)}” cannot get labels under it while ${using(used)} (${places(where)})${keptHistory(where)}, unless an answer may stop at a branch`,
+        used,
+      ),
+    );
+  }
+  const stops = (schema: ClassificationSchema) => schema.stopAtBranch === true;
+  if (stops(before) && !stops(after)) {
+    const where = usedBy(blocked.filter((id) => !nowBranch.includes(id)));
+    const used = total(where);
+    const summary = 'turned off “stopAtBranch”';
+    changes.push(
+      used === 0
+        ? safe('stopAtBranch', summary)
+        : breaking(
+            'stopAtBranch',
+            summary,
+            `“stopAtBranch” cannot be turned off while ${answers(used)} ${used === 1 ? 'stops' : 'stop'} at a branch (${places(where)})${keptHistory(where)}`,
+            used,
+          ),
+    );
+  }
+  if (!stops(before) && stops(after)) {
+    changes.push(safe('stopAtBranch', 'turned on “stopAtBranch”'));
+  }
+
+  const under = (schema: ClassificationSchema) =>
+    isTree(schema.labels)
+      ? new Map([
+          ['', labelTree(schema.labels).roots],
+          ...labelTree(schema.labels).all.map((l): [string, string[]] => [l.id, l.children]),
+        ])
+      : new Map([['', schema.labels]]);
+  const [orderBefore, orderAfter] = [under(before), under(after)];
+  if ([...orderAfter].some(([id, ids]) => reordered(orderBefore.get(id) ?? [], ids))) {
+    changes.push(safe(field, 'reordered the labels'));
+  }
+  return changes;
+}
+
 function classificationChanges(
   before: ClassificationSchema,
   after: ClassificationSchema,
@@ -259,12 +459,14 @@ function classificationChanges(
       : before.kind === 'text_classification' && after.kind === 'text_classification'
         ? fieldChange('textField', before.textField, after.textField, usage)
         : []),
-    ...nameChanges(
-      { field: 'labels', one: 'label', many: 'labels' },
-      before.labels,
-      after.labels,
-      usage,
-    ),
+    ...(isTree(before.labels) || isTree(after.labels)
+      ? treeChanges(before, after, usage)
+      : nameChanges(
+          { field: 'labels', one: 'label', many: 'labels' },
+          before.labels,
+          after.labels,
+          usage,
+        )),
   ];
   if (before.multiple && !after.multiple) {
     const summary = 'turned off “multiple”';
@@ -301,6 +503,8 @@ function nerChanges(before: NerSchema, after: NerSchema, usage: SchemaUsage): Sc
       changes.push(safe('entities', `changed the colour of “${entity.name}”`));
     }
   }
+  const names = after.entities.map((e) => e.name);
+  changes.push(...attributeChanges('entities', before, after, names, usage));
   return changes;
 }
 
@@ -419,6 +623,129 @@ function bboxChanges(before: BboxSchema, after: BboxSchema, usage: SchemaUsage):
     changes.push(
       safe('minBoxSize', `changed minBoxSize from ${before.minBoxSize} to ${after.minBoxSize}`),
     );
+  }
+  changes.push(...attributeChanges('attributes', before, after, after.labels, usage));
+  return changes;
+}
+
+const attributeType: Record<Attribute['type'], string> = {
+  yes_no: 'yes or no',
+  single_choice: 'one of several',
+  short_text: 'a short text',
+};
+
+/**
+ * What is asked about the boxes or entities of the labels both schemas have.
+ * A value that is stored has to keep its attribute, its type and its choice.
+ * An attribute that has to be answered has to be answered already on every
+ * finished answer with such an object. A label that is new brings its own
+ * list, and one that went is refused as a label while it is used.
+ */
+function attributeChanges(
+  field: string,
+  before: NerSchema | BboxSchema,
+  after: NerSchema | BboxSchema,
+  labels: string[],
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const kept = before.kind === 'ner' ? before.entities.map((e) => e.name) : before.labels;
+  return labels
+    .filter((label) => kept.includes(label))
+    .flatMap((label) =>
+      attributeListChanges(
+        field,
+        label,
+        attributesOf(before, label),
+        attributesOf(after, label),
+        usage,
+      ),
+    );
+}
+
+function attributeListChanges(
+  field: string,
+  label: string,
+  before: Attribute[],
+  after: Attribute[],
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const changes: SchemaChange[] = [];
+  const nameOf = (a: Attribute) => `the attribute ${quoted(a.label)} of ${quoted(label)}`;
+  const usesOf = (key: string, value?: string) =>
+    usage.attributes.get(attributeUse(label, key, value)) ?? {};
+  const unlessUsed = (summary: string, where: AnswerCounts, refused: string) => {
+    const used = total(where);
+    if (used === 0) return safe(field, summary);
+    const why = `${refused} while ${answers(used)} ${used === 1 ? 'uses' : 'use'} it (${places(where)})${keptHistory(where)}`;
+    return breaking(field, summary, why, used);
+  };
+  /** Nobody can be asked again what they said about a box that is handed in. */
+  const nowRequired = (a: Attribute, summary: string, open: AnswerCounts) => {
+    const without = Object.fromEntries(
+      FULL_SOURCES.flatMap((source) => (open[source] ? [[source, open[source]]] : [])),
+    ) as AnswerCounts;
+    const missing = total(without);
+    if (missing === 0) return safe(field, summary);
+    const why = `${nameOf(a)} cannot be required while ${answers(missing)} ${missing === 1 ? 'has' : 'have'} a ${quoted(label)} without it (${places(without)}); it can be optional`;
+    return breaking(field, summary, why, missing);
+  };
+
+  for (const old of before) {
+    if (after.some((a) => a.key === old.key)) continue;
+    changes.push(
+      unlessUsed(`removed ${nameOf(old)}`, usesOf(old.key), `${nameOf(old)} cannot be removed`),
+    );
+  }
+  for (const now of after) {
+    const old = before.find((a) => a.key === now.key);
+    if (!old) {
+      const summary = `added ${nameOf(now)}`;
+      changes.push(
+        now.required
+          ? nowRequired(now, `${summary}, required`, usage.names.get(label) ?? {})
+          : safe(field, summary),
+      );
+      continue;
+    }
+    if (old.label !== now.label) {
+      changes.push(safe(field, `renamed ${nameOf(old)} to ${quoted(now.label)}`));
+    }
+    if (old.type !== now.type) {
+      changes.push(
+        unlessUsed(
+          `changed ${nameOf(now)} from ${attributeType[old.type]} to ${attributeType[now.type]}`,
+          usesOf(old.key),
+          `the type of ${nameOf(now)} cannot change`,
+        ),
+      );
+    } else if (old.type === 'single_choice' && now.type === 'single_choice') {
+      for (const choice of old.choices) {
+        if (now.choices.includes(choice)) continue;
+        changes.push(
+          unlessUsed(
+            `removed the choice ${quoted(choice)} of ${nameOf(now)}`,
+            usesOf(old.key, choice),
+            `the choice ${quoted(choice)} of ${nameOf(now)} cannot be removed or renamed`,
+          ),
+        );
+      }
+      for (const choice of now.choices) {
+        if (old.choices.includes(choice)) continue;
+        changes.push(safe(field, `added the choice ${quoted(choice)} to ${nameOf(now)}`));
+      }
+      if (reordered(old.choices, now.choices)) {
+        changes.push(safe(field, `reordered the choices of ${nameOf(now)}`));
+      }
+    }
+    if (!old.required && now.required) {
+      const open = usage.attributeGaps.get(attributeUse(label, old.key)) ?? {};
+      changes.push(nowRequired(now, `made ${nameOf(now)} required`, open));
+    }
+    if (old.required && !now.required) changes.push(safe(field, `made ${nameOf(now)} optional`));
+  }
+  const keys = (list: Attribute[]) => list.map((a) => a.key);
+  if (reordered(keys(before), keys(after))) {
+    changes.push(safe(field, `reordered the attributes of ${quoted(label)}`));
   }
   return changes;
 }

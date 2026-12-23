@@ -192,7 +192,7 @@ describe('the gallery on the new project page', () => {
     await user.type(box, 'entites 3');
     expect(screen.getByRole('link', { name: 'Entités 3' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Image quality' })).toBeNull();
-    expect(screen.getByText('1 of 15 templates')).toBeTruthy();
+    expect(screen.getByText('1 of 16 templates')).toBeTruthy();
     await user.clear(box);
     await user.type(box, 'zebra');
     expect(screen.getByText('No template has these words.')).toBeTruthy();

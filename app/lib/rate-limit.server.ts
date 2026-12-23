@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { prisma, utc } from './db.server';
+import { logError } from './log.server';
 
 /** What is stored for a key: hex SHA-256, so the row's key has a fixed length. */
 export function rateLimitHash(text: string): string {
@@ -109,7 +110,7 @@ function maybePrune(now: Date) {
   if (sincePrune < PRUNE_EVERY) return;
   sincePrune = 0;
   pruneRateLimits(now).catch((error: unknown) =>
-    console.error('could not remove old rate limit rows', error),
+    logError('could not remove old rate limit rows', error),
   );
 }
 
@@ -168,5 +169,18 @@ export const forgotAddressLimiter = new RateLimiter('forgot-address', 30, 15 * 6
  */
 export const forgotEmailLimiter = new RateLimiter('forgot-email', 3, 60 * 60_000);
 
+/**
+ * Ten wrong codes for the first organisation per client address per fifteen
+ * minutes. There is no count over all addresses: the code is too long to be
+ * guessed, and such a count would let a stranger keep the owner out.
+ */
+export const setupLimiter = new RateLimiter('setup', 10, 15 * 60_000);
+
 /** Five invitations per email per hour, from every organisation together. */
 export const inviteLimiter = new RateLimiter('invite', 5, 60 * 60_000);
+
+/**
+ * Searches per person per minute. Somebody who types asks a few times in a
+ * second, and only when they pause; this is for a script or a stuck key.
+ */
+export const searchLimiter = new RateLimiter('search', 150, 60_000);

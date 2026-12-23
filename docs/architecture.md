@@ -70,6 +70,12 @@ tests/browser/      the main path and every page in Chromium (browser-tests.md)
 | `DatasetItem`          | A task in a version, pointing at its result; a gap once it is gone   |
 | `DatasetResult`        | What a version holds of a task, once per distinct result             |
 | `DatasetAnswer`        | An answer versions point at, once per project however often it is so |
+| `ModelRun`             | Answers of a model, uploaded to be compared with the labels          |
+| `ModelRunFile`         | The uploaded file of a run, until it was read                        |
+| `ModelAnswer`          | A model's answer to one task, and what came of comparing it          |
+| `ExportSchedule`       | An export a project writes to the file storage by itself             |
+| `ExportRun`            | One file of it: its name, size and tasks, or why there is none       |
+| `ExportSent`           | What "only what is new" files have said of a task, as a hash         |
 
 ## Task lifecycle
 
@@ -893,9 +899,15 @@ meanings on one page.
   as a schema may have labels. `r` joined the list with box editing, so
   labels 24 to 30 moved one letter on: they were `r` to `y` and are now `t`
   to `z`.
+- **Labels in a tree** have keys of their own (`LABEL_TREE_KEYS`): `1` to `9`
+  for the rows on the screen, of a level or of a search, `0` to stop at the
+  open branch, `u` to go up and `f` for the search. A row past the ninth has
+  no key: a letter would change its label with every level.
 - **What is not a shortcut.** Anything with Ctrl, Cmd or Alt belongs to the
   browser and to screen readers; the exceptions are Ctrl or Cmd with Enter and
-  with Z, which the browser only uses inside text boxes. A key that is held
+  with Z, which the browser only uses inside text boxes, and the key of the
+  [search](#search): Ctrl with K, on a Mac Cmd with K. There Ctrl with K
+  deletes the rest of a line, and is left alone. A key that is held
   down does not repeat, except the rows marked `repeat` (moving a box with
   the arrows, zooming). What is typed into a text box is text, also `?` and
   Escape while the list of shortcuts is open; only handing in and closing the
@@ -948,6 +960,78 @@ dimension.
   only on a component of its canvas, and `builderAction` decides that.
   `useKeyNeighbour` keeps the label keys out of the preview until somebody
   uses it.
+
+## Search
+
+Ctrl+K, or the magnifier in the header, opens one field on every page and for
+every role. It finds pages, projects, batches, templates, people, a task by
+its number, id or external id and a submission by its reference, and offers
+what can be done to the project whose page is open.
+
+- **One table of pages.** `app/domain/pages.ts` has the pages of the app, the
+  pages and tabs of a project, those of a client's project, and the actions.
+  The header, `project-layout.tsx`, `client-project.tsx` and the search read
+  it, so a tab is never in one and missing in another. A row names the right
+  the page asks for, and with `when` what has to be true of the project. A
+  unit test compares the table with `app/routes.ts`: a new page without a
+  parameter goes into the table, or gets a reason in the test.
+- **One route.** `GET /search?q=&at=` returns the results as JSON, `at` being
+  the address of the page. Who finds what is in `models/search.server.ts`: a
+  result is only there for who may open the page it leads to, and
+  `tests/integration/search.test.ts` opens every result as each role. What is
+  new to find gets its query there, starting from the projects the person may
+  open.
+- **Nobody learns what they may not open.** Annotators and clients have no
+  page of a task, so no task is looked for: a number, an id or an external id
+  finds nothing, whether it exists or not, and takes the same time. An
+  annotator finds their own work by its reference. For that their own rows are
+  read first and compared after, and the link is the same for a gold task as
+  for any other. Clients find their projects with the names they know, not a
+  batch that only holds gold tasks. No result holds anything of a task's row,
+  neither its text nor the names of models. An external id is shown to people
+  who read it on the task's page.
+- **Actions are the forms of the pages.** "Pause this project" posts
+  `intent=pause` to the settings page and "Next task" posts to
+  `/projects/:id/work`; the page's own action checks and does it. What others
+  notice takes a second Enter, and not from a key that is held down. Archiving
+  is left to the settings page.
+- **Texts are not searched.** That reads every task of a project and takes too
+  long for each key. Inside a project the last result leads to the task table
+  with what was typed as its filter.
+- **Typing.** The menu asks 150 ms after the last key and drops the answer to
+  an earlier query. Enter before the answer waits for it and then opens the
+  first result, if that is a link. One person may ask 150 times a minute. Each
+  sort of result has at most six rows.
+- **What was opened last** is offered while nothing is typed: the projects
+  somebody was in and what they opened from the menu, six at most. It is a list
+  of addresses and names in `localStorage`, under the person's id, without
+  external ids, mail addresses or anything typed. Signing out removes it, and
+  so does the next person who signs in to the same browser.
+- **Focus.** The field is a combobox: the focus stays in it, the arrows move
+  `aria-activedescendant`, and a live region says how many results there are
+  and what an action asks. Escape gives the focus back. While the menu is open
+  no key means anything to the page, and an approval that was armed on the
+  review page is called off.
+
+Two lookups had no index they could use. Measured in the database on 160,000
+tasks with 1.5 KB of text and 297,000 assignments in four projects, six runs
+each (twelve for the last two), on a machine that was busy with other work,
+so the spread is wide:
+
+| What                                 | Before, median (range) | With an index, median (range) |
+| ------------------------------------ | ---------------------- | ----------------------------- |
+| External id, in all projects         | 350 ms (190 to 540)    | 0.2 ms (0.1 to 14)            |
+| Reference, in all projects           | 210 ms (100 to 430)    | 0.2 ms (0.1 to 7)             |
+| Number, in all projects              | 0.1 ms (0.1 to 4)      | no new index                  |
+| An annotator's reference, 3,667 rows | 23 ms (8 to 2,600)     | no new index                  |
+
+The slowest of each with an index, and the 2.6 seconds, were the first run,
+with nothing in memory yet. The indexes take 8.8 MB and 2.5 MB there.
+
+`Task_external_id_idx` is on the first 100 characters, since an external id can
+be longer than an index row may be, and `Assignment_ref_idx` on `right(id, 6)`.
+Both are on expressions, which `schema.prisma` cannot say, so they are only in
+the migration, and a query has to write the expression the same way.
 
 ## Layouts of the labeling page
 
@@ -1366,10 +1450,11 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
 `llm-suggest`, `task-hashes`, `webhook`, `automation`, `automation-time`,
-`work-signs`, `dataset-version`, `files-unused`, `mail-invite`, `mail-reset`,
-`mail-notices`, `mail-org-day`, and `forecast`, `webhook-cleanup`,
-`automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup` and
-`mail-day`, which run once a day.
+`work-signs`, `dataset-version`, `model-run`, `files-unused`, `export-time`, `export-run`,
+`mail-invite`, `mail-reset`,
+`mail-notices`, `mail-org-day`, `demo-tend`, and `forecast`, `webhook-cleanup`,
+`automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup`, `export-day`,
+`mail-day` and `demo-day`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -1390,7 +1475,8 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
 - **Beside.** Jobs of one take run one after the other. A kind marked
-  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`) spends its time waiting for another service, so its
+  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`,
+  `model-run`, `export-run`, `export-day`) spends its time waiting for another service, so its
   jobs of one take run at the same time and next to the others. Otherwise ten
   slow calls would hold up an import, and the leases of the last ones would
   run out before their turn. The loop still waits for the whole take: at most
@@ -1438,7 +1524,9 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Not here**: done and failed jobs other than daily ones and those of
   webhooks, automations and mail are never removed (one per import and one per
   checked submission; a run over a batch removes its own), and there is no page that
-  lists jobs.
+  lists all jobs. Admins see the failed ones of their organisation on `/server`.
+- **A new kind** needs a line in `domain/job-kinds.ts`: its words, and which
+  field of its payload leads to its organisation. A unit test asks for it.
 
 ## Language model checks
 
@@ -1531,7 +1619,11 @@ What a keyboard or screen reader user gets, and where it is checked.
   (`use-dialog-focus.ts`), unless the person moved it on themselves. Every
   focusable element shows the `:focus-visible` ring from `app.css`;
   visually hidden radio buttons draw it on their visible part, and a box on
-  the picture draws a dashed ring, since SVG shows no outline.
+  the picture draws a dashed ring, since SVG shows no outline. The questions
+  about a box or an entity give focus back to it, or to the button in the
+  list they were opened from.
+- **The search** (Ctrl+K) is a combobox in a modal dialog, see
+  [Search](#search).
 - **What is said aloud.** One live region per interface: the word or words
   under the entity cursor and what was marked or removed; a box added,
   moved, resized, relabelled or removed, undo and redo, the zoom. The
@@ -1633,6 +1725,40 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
   or is zoomed sets `touch-action: none`, so a finger draws and moves instead
   of scrolling the page. There is no pinch zoom.
 
+## Attributes of boxes and entities
+
+A label can ask for more about each of its objects. `app/domain/attributes.ts`
+holds the whole of it, for both kinds: the schema of the list, reading and
+checking values, what a new label keeps, merging, comparing and the words.
+The values are in the box or span itself (`attributes`, by key). An object
+about which nothing was said has no such property, and a schema without
+attributes parses to what it was, so projects without them store and export
+what they always did.
+
+- **One place asks.** `components/labeling/attribute-panel.tsx` floats beside
+  the object, right, left or under it, in the box around the picture or the
+  text. The interface decides when it opens: after drawing or marking, or
+  after a new label, when something required is open. When nothing is, the
+  focus stays where it was and drawing goes on as before; a note at the box
+  says that `a` opens the questions. The list of objects has a button with
+  what was said, and the panel goes back to where it was opened from.
+- **Keys.** The rows are in the key map with `within: 'attributes'` and count
+  only while the focus is in the panel, where the other keys of the interface
+  rest: a digit answers there, and relabels everywhere else. The panel handles
+  them itself, so Enter in its text box can never hand in a form around it.
+  Undo and redo work in it too.
+- **Another label** (`relabelled`) keeps the values the new one also has: the
+  same key and type, and a choice that is in its list. The others go. Values
+  are part of the object and the object part of the history, so undo brings
+  them back with the label.
+- **Missing answers.** `validateAnswer` refuses a required attribute that is
+  open and names the object, so the server decides as for everything else. The
+  page says how many are open before that. Gold answers and suggestions may
+  leave them open (`allowOpen`).
+- **A draft** keeps what still fits the schema and says what had to go.
+- **Scores** come from `matchedObjects` in `domain/consensus.ts`, the same
+  pairs the F1 counts. See [quality.md](quality.md).
+
 ## Duplicates on import
 
 `Task.contentHash` is a hash of what a task shows. `contentHasher` in
@@ -1676,6 +1802,67 @@ stops (`app/domain/duplicates.ts` has the counting).
   first time without a `duplicates` field, which is read as `stop`. The file
   stays in the browser. The decision is made against what is there when the
   answer arrives, not against what the question said.
+
+## Work from another tool
+
+`/projects/move` reads the export of another tool and makes finished tasks
+([moving over](moving-over.md) is the page for people). `domain/moving/` has a
+reader per tool; each gives the same thing (`Found`: a schema, rows with one or
+more answers, and what was lost on which line). `prepareRows` checks every
+answer with the validator of its kind and merges several, and
+`move.server.ts` finds the pictures and writes.
+
+**The decision: no assignment.** An answer that was given elsewhere sits on the
+task alone: `status` COMPLETE, `consensus`, `completedAt`, and
+`Task.importedFrom` with the tool. There is no `Assignment` for it, because
+nobody here was assigned, and every number about work is made from assignments
+and reviews. The other way was an assignment with a mark "from elsewhere" and
+a condition in every query. Those queries are many and new ones are written
+all the time, and one that forgets the condition pays money. Without the row
+there is nothing to forget.
+
+What was looked at, and why it needs nothing: pay, earnings, pay runs and
+budgets; speed and throughput; daily limits; gold scores and flags; kappa;
+signs of careless work; review waits, samples, reservations and pay for
+reviews; quality audits; disputes; the dashboard; "needs attention"; results by
+model. They all start from `Assignment` or `Review`.
+
+What starts from `Task` had to learn about it:
+
+- **The overlap rule** (`applyRule`) counts accepted answers and would open
+  the task again. It returns a task with `importedFrom` as it is.
+- **The forecast** learns from settled tasks how many need extra annotators.
+  These say nothing about that and are left out. They do count as complete.
+- **The quality page** says how many completed tasks are from another tool. A
+  mean agreement is of tasks that have one, and these have none.
+- **The project's rule** for suggestions skips them: nobody is going to label
+  them.
+- **The schema in use** (`schemaUsage`) counts the labels of a proposal that
+  waits for a reviewer, so that nobody can remove a label under it.
+- **Deleting a batch** is refused once a reviewer has settled one of its
+  tasks or a client has decided on it, as it is for tasks with submissions.
+
+`tests/integration/move.test.ts` opens every page that shows a number about
+people, work, time or money before and after a move, and compares them value
+by value. It also compares every table: a move writes tasks, a batch and the
+activity, and nothing else. A new page with such numbers belongs in its list.
+
+- **A reviewer first.** The task goes to ADJUDICATION with the answer as its
+  `majority`, so the adjudication page works as it is.
+- **What was shown is what happens.** The server keeps nothing between the
+  look and the confirmation. The browser sends the file again with a hash of
+  everything the preview said. When the outcome has another hash, nothing is
+  written and the page shows the new one.
+- **All or nothing.** A new project, its batch and its tasks are written in one
+  transaction. The page gives each form a key that becomes the batch's
+  `idempotencyKey` behind an advisory lock, so a double click makes one
+  project.
+- **What a file may cost.** 20 MB, 5,000 tasks, the depth limit of any import;
+  in a zip the text files together have 20 MB unpacked, whatever the directory
+  of the zip claims.
+- **Pictures** of another tool are only taken as an address when they are a
+  public one, by the same check as on import. A path on this server is only
+  believed in a file that this app wrote.
 
 ## The task table
 
@@ -1751,7 +1938,10 @@ is another one, nothing is done and the new plan is shown to confirm.
   questions, tasks of a batch whose suggestions are still being made, and
   gold tasks when the target would have no open task to put them among. The
   plan also says when the target is paused, when tasks leave a paused batch
-  and when gold is left behind alone.
+  and when gold is left behind alone. The target can be a new batch, which the
+  move makes in its own transaction, for everyone and with the format `TASKS`.
+  Its digest also names the batches the tasks come from, so the same form
+  posted twice finds them moved already and makes no second batch.
 - **Use as gold**, 200 at most, is `promoteToGold` with its own rules and
   locks. The plan only says beforehand what those rules will take.
 - **Export** leads to the usual download with the selection and the confirmed
@@ -1862,6 +2052,53 @@ in `domain/model-columns.ts`, the statistics are in `domain/model-results.ts`
   it fails there.
 - **Speed.** The fit works on counts per pair, and the draws on tasks grouped
   by outcome. The page is worked out on every request and nothing is stored.
+
+## Comparing a model with the labels
+
+A `ModelRun` is the answers of one model to tasks of a project, compared with
+their results. [Quality](quality.md#model-runs) explains the numbers.
+
+- **Where.** What is compared per kind, the counting and the words are in
+  `domain/model-runs.ts`, reading a file in `domain/model-run-file.ts`, the
+  tasks behind a number in `domain/model-run-slices.ts`. The database side is
+  `models/model-runs.server.ts` and, for the conditions,
+  `models/model-run-query.server.ts`.
+- **Reading.** The request refuses a file that is wrong as a whole, keeps it in
+  `ModelRunFile` and adds the job `model-run`. The job goes through the lines
+  500 at a time: each finds its task, passes `parsePrediction` and is stored as
+  a `ModelAnswer`, or is counted with its reason. An attempt that starts again
+  removes what the one before it stored. The file is deleted when it was read; a run
+  that failed keeps it, to be tried again.
+- **One result.** It is the one the label formats of an export take: the
+  consensus, or else the only accepted answer. For a version it is the row the
+  version points at.
+- **Comparing.** The score and the cells ("the result says bug, the model says
+  praise") are stored with each answer, so a number, the list behind it and an
+  action on that list are one query. `ModelAnswer.seen` stands for the result,
+  the schema and the accepted answers it was made with. `catchUp` compares
+  again what has another one by now. Every page about a run calls it first, for
+  3,000 answers at most; the job does the rest and the page says so. Finding
+  out that nothing changed took 2.4 s for a run of 50,000 answers on a busy
+  machine (a load of about 80 on 20 cores), adding its numbers up 0.2 s. The
+  list of runs therefore looks up the newest runs only, up to 100,000 answers.
+- **Slices.** The task table has a filter `run` with a run and a slice, such as
+  `["cm…",["cell","label","bug","praise"]]`. That is how the tasks behind a
+  number are moved, exported or made gold with the actions that exist.
+- **Nobody who labels or judges learns of it.** The pages need `exportLabels`,
+  uploading and deleting `manageProjects`. Reviewers are left out on purpose:
+  whoever knows what the model said does not judge the answer alone.
+  `viewWithoutModels` takes the filter `run` out of addresses and shared views
+  for them, since the tasks it finds tell the answer. A test reads the source
+  and fails when any other file reads `ModelAnswer`, and the walk of "who learns
+  which model wrote what" looks for a run on every page. Nothing writes a
+  model's answer into `Task.suggestion`, and nothing sends it to a language
+  model.
+- **Deleting.** A deleted task takes the model's answers to it along, and the
+  page says how many went. A run whose batch is deleted stays with the name of
+  the batch. A run about a deleted version keeps its numbers, and no longer
+  shows the results behind them. A deleted run is gone with its answers.
+- **Limits.** 20 MB and 50,000 answers per file, 50 runs per project, 200
+  lines listed with their reason (all are counted), four runs side by side.
 
 ## Quality audits
 
@@ -2012,6 +2249,48 @@ pure), `domain/work-signs.ts` (what each labeling kind brings, and the words),
 - Sign-in attempts are rate limited per email (ten failures per fifteen
   minutes). See "Rate limits".
 
+## Log, metrics and the page about the server
+
+How to use them is in [monitoring](monitoring.md). How they are made:
+
+- **One place prints.** `lib/log.server.ts` writes every line, and a lint rule
+  forbids `console` in the rest of `app/`. Callers pass fixed sentences and
+  values the code made up (an id of a job, a kind). `errorFields` in
+  `domain/log.ts` decides what is kept of an error: class, code, model and the
+  frames of the stack. The message is dropped, also from the head of the stack,
+  which repeats it. A class of ours whose messages are fixed sentences extends
+  `PlainError`, and then they are kept as `reason`.
+- **The id** is made in `lib/request-log.server.ts`, the first thing
+  `docker/server.mjs` runs after the static files. An `AsyncLocalStorage` holds
+  it while the request is answered, so whatever logs has it without being
+  passed it; a job has its own in the same way.
+- **On the error page** the id comes from a `meta` tag when the server sent the
+  page. After a link inside the app there is only the data, the router keeps
+  nothing of the answer but a plain "Unexpected Server Error", and
+  `components/request-id.tsx` reads the header as the answer comes in.
+- **The pattern of a route** comes from a tree made once from the routes of the
+  build (`domain/route-patterns.ts`). React Router's `matchRoutes` ranks all
+  routes at every call, about a millisecond with ours. A unit test compares the
+  two for every route. An address that cannot be decoded is refused before the
+  router gets it, because the router prints it.
+- **The text for Prometheus** is written by `domain/metrics.ts`, about a hundred
+  lines. `prom-client` would do it too, with a registry and numbers about Node
+  of its own; what is needed here is small, and every label being a value out
+  of a list in the code is easier to hold to without it.
+- **The pool** of connections is read from `pg_stat_activity`. Prisma had its own
+  numbers for it, which are deprecated and gone in its next version.
+- **Whose numbers.** `/metrics` is about the installation and asks for a token of
+  its own. `/server` is for an admin of one organisation: jobs, webhooks, mail
+  and calls to the language model are filtered by it in the queries
+  (`models/server-status.server.ts`), and what is about the whole server
+  (backups, whether jobs are done, how fast pages are) is said without a number
+  that tells how much others do.
+- **Indexes.** The migration `job_indexes` adds three with only the open and the
+  failed rows. Prisma's schema cannot say that, so they are only there.
+- `tests/integration/request-log.test.ts` runs the app behind its web server and
+  calls every route with marked values, good ones and ones that break, then
+  looks for the marks in everything that was printed and in `/metrics`.
+
 ## Progress and forecast
 
 `/projects/:id/progress` is for reviewers and managers. The numbers come from
@@ -2077,13 +2356,15 @@ tenth of a second.
 
 `RateLimiter` in `app/lib/rate-limit.server.ts` counts in PostgreSQL, so
 every app process shares one count and a restart does not clear a lockout.
-There are ten: `login` (ten wrong passwords per email and client address
+There are fifteen: `login` (ten wrong passwords per email and client address
 per fifteen minutes), `login-email` (wrong passwords per email from
 anywhere), `two-step` (five wrong codes per account and client address per
 fifteen minutes), `two-step-account` (twenty wrong codes per account per
 hour), `api` (120 requests a minute per token), `comment` (thirty comments
 and edits per person per ten minutes), and `forgot`, `forgot-address`,
-`forgot-email` and `invite` (see "Mail").
+`forgot-email` and `invite` (see "Mail"), `setup` (see "The first
+organisation"), and `demo-start`, `demo-minute` and `demo-life` (see "The
+public demo").
 
 - **Sign-in** reserves a try per email and client address before the
   password is checked, in the one `hit` statement, so a burst of parallel
@@ -2099,11 +2380,15 @@ and edits per person per ten minutes), and `forgot`, `forgot-address`,
   peer, which `docker/server.mjs` (the production server, in place of
   `react-router-serve`, with the same static files and log) puts in the load
   context as `clientAddress`. With `TRUST_PROXY=true` it is the last
-  `X-Forwarded-For` entry instead; without it no header is believed. Behind a
+  `X-Forwarded-For` entry instead; without it no header is believed. The same
+  setting makes `X-Forwarded-Proto` the scheme of `request.url`, which
+  `requireSameOrigin` compares the calls of the pages with. Behind a
   proxy without `TRUST_PROXY` every client has the proxy's address, so one
   attacker can lock the owner out for fifteen minutes. Where there is no
   peer (the development server, tests) the address is `unknown` and the
-  limits apply to everyone together; nothing is ever unlimited.
+  limits apply to everyone together; nothing is ever unlimited. The same
+  setting makes the server believe `X-Forwarded-Proto`, so that a request that
+  came by https has an https address and `requireSameOrigin` knows its page.
 
 - **One row per key** in `RateLimitHit`. The key is the SHA-256 of the
   limiter's name and the full key, so a long or odd key cannot make the
@@ -2227,6 +2512,54 @@ expired.
   request and needs nothing.
 - **Not here**: a list of sessions with device and time. That needs a table of
   sessions and a write on every sign-in, which a version number does not.
+
+## The first organisation
+
+While the database has no organisation, nobody can sign in. `/login` and
+`/forgot-password` then send everyone on to `/setup`, and every other page sends
+whoever is not signed in to `/login`, so the pages themselves ask nothing extra.
+`/setup` makes the organisation and its admin
+(`models/setup.server.ts`, `createFirstOrganization`) and signs them in. Once
+there is an organisation its loader and its action answer 404, and with
+`PUBLIC_DEMO=true` they always do.
+
+- **The code.** The web server writes a line with a code to its log when it
+  starts without an organisation, and the form asks for it. `setupCode` works
+  it out from `SESSION_SECRET` (an HMAC, twelve characters, about 59 bits). All
+  processes and every restart have the same secret, or sessions would not work
+  either, so they all show the same code and there is nothing to store or to
+  agree on. A random code with its hash in the database was the other way: a
+  restart cannot show a code again of which it only has the hash, and with a
+  new one per process the line in the log of the first would be wrong. The
+  price: the code of an installation is always the same. It is of use only
+  while there is no organisation, so an old log opens nothing.
+- **Where it never is**: in a response, in an address, in the database, in the
+  audit trail. A refused form does not send the typed code back.
+- **Guessing.** The comparison takes the same time however much is right, and
+  ten wrong codes per client address in fifteen minutes lock that address
+  (`setupLimiter`). As at the sign-in, a try is counted before the code is
+  looked at and a right one is given back. Nothing counts over all addresses,
+  or a stranger could keep the owner out.
+- **Two at once.** The transaction takes an advisory lock and then looks for an
+  organisation again. The second form finds that of the first and gets the
+  404, which this page shows as "The portal is set up already" with a link to
+  the sign-in. Whoever opens the page or sends the form later sees the same.
+- **An account that is there already** with that email (its organisation was
+  deleted in the database) is not taken over; the form asks for another one.
+- **The database is not there at the start**: then there is no line in the log,
+  but an error. Opening `/setup` later writes it.
+- `createOrganization(tx, ...)` in `models/organizations.server.ts` makes an
+  organisation with an admin in any transaction. Whether it may is up to the
+  caller.
+- **The demo data** goes only into a database without an organisation
+  (`prisma/seed.ts`): its accounts have a published password.
+
+The first steps on the dashboard (`models/start-list.server.ts`) are there while
+`Organization.startList` is set, which only `/setup` does, so organisations from
+before it, and the demo, never see them. Each step is ticked by what is there:
+a second person, a project, a batch. Nothing is kept about the steps, so one
+whose project was deleted is open again. Any admin puts the list away for all of
+them and for good; that is in the audit trail.
 
 ## Access for clients
 
@@ -2359,6 +2692,7 @@ after the settings save has committed and do not hold the project row.
 | An automation that tells someone                | whom it names, never annotators              |
 | A proposal of an automation                     | the admins and managers, not who it is about |
 | An automation that turned itself off            | who made it, or else admins and managers     |
+| A scheduled export that failed twice in a row   | the organisation's admins and managers       |
 | A pay line that counts, or a minus carried over | the person whose pay it is                   |
 | A pay line that waits for a second admin        | the admins who may approve it                |
 | A pay line approved or declined                 | the admin who made it                        |
@@ -2485,7 +2819,9 @@ turns an entry into the sentence both pages show, and covers every action.
   table, the pay report, the results by model and the results of a quality audit;
   the columns that name the models; project templates
   saved, imported, renamed, removed and downloaded; versions of the dataset
-  made, renamed, deleted and downloaded. Tasks settled in adjudication or sent there by hand are
+  made, renamed, deleted and downloaded; model runs uploaded, renamed and
+  deleted; scheduled exports made, changed, switched, started and removed, each
+  file they wrote and each one somebody downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and
   what managers decided about their proposals; and what a manager did with a
@@ -2494,8 +2830,10 @@ turns an entry into the sentence both pages show, and covers every action.
   the tasks settled after one, and threads and audits opened to them. Pay lines
   made and decided on are in it with their amount, and so is a change of the
   amount from which a second admin is needed; the reason stays with the line,
-  which is kept as long. An automation has no account:
-  its entries have no `actorId` and name it in `actorName`.
+  which is kept as long. The organisation made at `/setup` is its first entry.
+  An automation has no account:
+  its entries have no `actorId` and name it in `actorName`. Neither has a scheduled
+  export.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
   not the text; `detail.instructionsVersion` names the version that has it. `schema` holds the two schemas, as item 2 wrote it, and is
@@ -2586,6 +2924,59 @@ comparing are in `domain/dataset-versions.ts`).
   export), the counts of a comparison 0.2 s, and any page of it 0.15 s. Four
   versions, one of them after half of the labels changed, took 85 MB.
 
+## Exports on a schedule
+
+What users see of it is in
+[importing and exporting](import-export.md#exports-on-a-schedule).
+`domain/scheduled-exports.ts` has the times, names and sentences,
+`models/scheduled-exports.server.ts` the exports and what starts one,
+`models/export-files.server.ts` the writing, handing out and removing.
+
+- **In whose name.** The project's. An export has the name of who made it and no
+  relation to them, so it runs on when they leave. What it may write is what the
+  right `exportLabels` gives, the same code as a download (`exportTasks` and the
+  writers of `domain/export.ts`), and the audit trail names the export.
+- **The clock.** `nextAt` is the next time, and an `export-time` job is due then.
+  It counts the following time from now and not from the time that was due, so
+  days without a server give one file. The job does nothing when `nextAt` is
+  another time by then, so changing, switching off and on leave old jobs without
+  effect. `export-day` adds a job that got lost, once a day.
+- **Starting** (`startRun`) writes an `ExportRun` with its key in the storage. A
+  second try has the same key, so it replaces a file and never adds one. An event
+  (`eventKey`: a time, a form, a run of an automation) starts one run. While one
+  waits nothing else is started, since it will read all there is; while one is at
+  work the next one waits for it.
+- **Writing.** One repeatable-read transaction reads everything, and
+  `FileStorage.prepare` brings it to the storage piece by piece: a hidden file next
+  to the target in a folder, a multipart upload in a bucket with one part in
+  memory. A second, short transaction holds the job row, the export and the run,
+  writes down what was sent and calls `place()` last, which renames the file or
+  puts the parts together. An attempt whose job was taken over does not get that
+  far. A process that stops between `place()` and the commit leaves a file that
+  the next try replaces.
+- **What is new.** `RESULT_MARK` is a hash, made by the database, of all an export
+  says about a result. `ExportSent` keeps the mark the files have told. The next
+  file has the tasks whose mark is another one, and the second file those of
+  `ExportSent` that are not among the finished tasks of the filter any more.
+  Times would not do: a transaction that commits late carries an earlier time, and
+  a deletion has none. `taskChanged` would not do either, since it is not called
+  for a deletion, a task that moves out of the filter, or an answer that changes
+  while the consensus stays. A new thing in the export that belongs to a result
+  has to go into the mark, and then every task is new once. The ids and marks of
+  what is new are held in memory, some 200 bytes a task.
+- **Measured** with 40,180 finished tasks with two answers each, on a machine that
+  was busy with much else: the first file with everything took 29 s (28 MB), one
+  after 1,025 results had changed 6 s, finding that nothing had 5 s.
+- **Errors.** The storage throws `StorageProblem`s and system errors;
+  `storageProblem` turns them into sentences without paths, hosts or keys, and
+  anything else is logged and shown as "something went wrong". Only that text is
+  kept, on the run and on the job.
+- **The end of a file.** `export-day` removes files after `keepDays`, those of
+  failed runs, and those of removed exports, whose rows go with them. The object
+  goes first and the row says so after it. Lines without a file go after a year.
+- **Copies.** "Duplicate project" and templates take no exports along: whether
+  data leaves by itself is decided per project.
+
 ## JSON API
 
 - **One table.** `ENDPOINTS` in `app/domain/api-endpoints.ts` has every call
@@ -2607,8 +2998,9 @@ comparing are in `domain/dataset-versions.ts`).
 - **Scopes** (`domain/api-scopes.ts`) stand beside each other. `READ` and
   `IMPORT` are what tokens could do before; every call added since then needs
   `MANAGE`, the reads among them too, so no old token can do more than it
-  could. Only the versions of the dataset take `READ`, which could download
-  their labels before. `ApiToken.readOnly` is still written, for going back a version, and
+  could. Only the versions of the dataset and how far one batch is take
+  `READ`, which could download those labels, and count them, before.
+  `ApiToken.readOnly` is still written, for going back a version, and
   nothing reads it.
 - `requireApiUser` in `app/lib/auth.server.ts` is the only code that reads a
   token, and it only says who it is. It hashes the token, refuses a revoked
@@ -2659,6 +3051,12 @@ comparing are in `domain/dataset-versions.ts`).
   with another body 422. `createBatch` looks for the key inside its
   transaction too, and a second upload that loses the race on the unique key
   answers like a repeat.
+- **The Python client** (`python/`, [python](python.md)) sends every write
+  again when it gets no answer, whichever call it is, so a new write has to
+  take an `Idempotency-Key`. One of its tests asks the description for that,
+  and for every address and parameter the client uses. Importing, waiting and
+  exporting need `import` and `read` only: `GET .../batches/:batchId` is open
+  to `READ` for that, and says no more than an export of the batch.
 
 ## Backups
 
@@ -2872,7 +3270,8 @@ was closed, or as not paid yet. A closing is in the audit trail
   computes the lines from those rows, so the lines and the marks agree.
 - **A closed run never changes.** Triggers refuse `UPDATE`, `DELETE` and
   `TRUNCATE` on `PayRun` and `PayRunLine`, except the cascade of deleting
-  the whole organisation. Work a run paid keeps its run, payable date,
+  the whole organisation, which the lines of a run hold up unless it is a
+  demo (see "The public demo"). Work a run paid keeps its run, payable date,
   active time, rate, pay mode and status (`Assignment_paid_is_final`); a
   gold rescore or an overturned correction that leaves it accepted is still
   allowed. A run is never reopened. Mistakes and bonuses are pay lines (see
@@ -3031,6 +3430,37 @@ so an audit never stands in the way of an edit.
 | Remove a rubric dimension                          | Saved, with a warning when stored answers have its scores |
 | Anything else                                      | Saved                                                     |
 
+For the attributes of a label, by their key (`attributeChanges`). The label
+itself follows the table above, and the attributes of a new label are saved:
+
+| Edit                                               | Outcome                                                   |
+| -------------------------------------------------- | --------------------------------------------------------- |
+| Remove one, change its key or its type             | Refused while a stored answer has a value for it          |
+| Remove or rename a choice                          | Refused while a stored answer uses it                     |
+| Add a required one, or make one required           | Refused while a full answer has such an object without it |
+| Its name, the order, a new choice, an optional one | Saved                                                     |
+
+A full answer is a submission, a correction, an answer in a dispute or one of a
+qualification attempt. Gold
+answers, suggestions and results may leave a required attribute open, so they
+do not stand in the way.
+
+For labels in a tree, by the id of each label:
+
+| Edit                                     | Outcome                                                              |
+| ---------------------------------------- | -------------------------------------------------------------------- |
+| Rename a label                           | Saved: answers hold its id                                           |
+| Move a label                             | Saved, with a warning when stored answers have it or one under it    |
+| Remove a label, or change its id         | Refused while a stored answer uses it                                |
+| Put labels under one that had none       | Refused while a stored answer uses it, unless answers may stop there |
+| `stopAtBranch` off                       | Refused while a stored answer stops at a branch                      |
+| Add or reorder labels, `stopAtBranch` on | Saved                                                                |
+| Make a list a tree, or a tree a list     | As above, with the names of the list as ids, and a warning           |
+
+The warnings are about numbers that were worked out before: gold scores and the
+agreement of finished tasks stay what they were, while the quality page works
+out kappa with the tree as it is now.
+
 For a custom form, by the id of each component:
 
 | Edit                                                          | Outcome                                                                         |
@@ -3133,6 +3563,14 @@ projects and in the settings. The edits are pure code in
   conditions on it away and says so. Moving something above what it waits for
   keeps the condition and reports it, because a move passes through such
   orders.
+- **A tree of labels** is edited as text (`label-tree-editor.tsx`, read by
+  `domain/label-tree-text.ts`). Lines that cannot be read never reach the
+  draft, and the project is not saved while they stand there. Every label is
+  shown with its id in brackets, which is how a rename is told from a removal
+  plus an addition; without the id a label is known by its place. A new label
+  never takes an id the text before it had for another one, so stored answers
+  do not change their meaning unnoticed. A list that becomes a tree keeps its
+  names as ids.
 - **Outside the `<form>`.** The preview is full of boxes that must not be
   posted and an Enter that must not save the project, and a form cannot hold
   another one. So the builder stands before the project's `<form>`, which
@@ -3275,6 +3713,35 @@ default, so a new kind does not compile until it is decided whether it gets
 kappa. The quality page asks `isCategorical`, which is derived from
 `categoricalValue` and is not a second list.
 
+## Labels in a tree
+
+`labels` of the two classification kinds is a list of names or a tree of
+`{id, name, children}`. A list is read, stored, scored and exported as it was
+before there were trees. `app/domain/label-tree.ts` has everything that is
+asked about either: which labels can be an answer (`answerLabels`), what one is
+called (`labelText`), what somebody meant (`findLabel`), what two answers share
+(`sharedPart`) and the search.
+
+- **Ids, not names.** Two branches can both have "Other". Answers, drafts,
+  the content hash, webhooks and the API carry ids; people read paths. Code
+  that shows a label goes through `labelText`, which gives the name back for a
+  list, so nothing has to ask which of the two it has.
+- **The deepest label only.** An answer never holds a branch next to something
+  in it (`settleLabels`). Filters, checks and scores add the branches
+  themselves: a filter or a check on "Shoes" is met by every shoe.
+- **Half right** is one function, `sharedPart`, for gold scores, consensus,
+  agreement and kappa. [Quality](quality.md) has the formula. Chance for the
+  weighted kappa is counted per label instead of per pair of answers, or a
+  project with thousands of different answers would take seconds.
+- **The page** (`tree-choices.tsx`) shows one level, or what the search found,
+  as one list with one tab stop. The arrows walk it, right opens a branch and
+  left goes back up. Enter in the search takes the first result and never hands
+  the task in. When the answer changes from outside, as with a suggestion, the
+  level it is on opens. What was picked stands above with its path, since the
+  list may show another branch. A live region says each step.
+- **A language model** gets the tree as indented lines with the ids. One that
+  suggests answers with ids; one that checks is shown the paths of the answer.
+
 ## Custom forms
 
 The `form` kind has its schema in `app/domain/form-schema.ts`, what an answer
@@ -3343,6 +3810,63 @@ export](import-export.md) has the formats, [quality](quality.md) the numbers.
   `renderRowMarkdown`; it can be shown as it was written. Everything else is
   plain text, with code fences set as code. A long system prompt or tool
   output is folded, and what a turn holds besides its text is shown as JSON.
+
+## The public demo
+
+`PUBLIC_DEMO=true` makes an installation a demo for strangers. How to run one,
+what is off and the limits are in [public-demo](public-demo.md).
+
+- **A matter of the installation.** `publicDemo()` is the only switch. With it
+  on, `getCurrentUser` knows nobody outside an organisation with a
+  `DemoOrganization` row that a visitor has started and that has not ended.
+  With it off it knows nobody inside one: in what an earlier demo left behind
+  nothing would be off. So the two never mix, whatever is in the database.
+  `startPublicDemo` stops the server before that when there is an organisation
+  without such a row, and it is asked again before one is made or handed out.
+- **One list.** `DEMO_OFF` (`app/domain/public-demo.ts`) names what is off, and
+  `offInDemo` and `refuseInDemo` (`app/lib/public-demo.server.ts`) are the only
+  place that decides it. They are asked where a thing happens and not in its
+  route, so a second way to it is closed too: `mailSettings`, `llmProvider`,
+  `fileStorage` and `sendWebhook` answer as if nothing was set up, and the
+  model functions behind webhooks, tokens, people, passwords, two-step sign-in
+  and sessions answer 403. A new entry does not compile in
+  `tests/integration/public-demo.test.ts` until there is a try at it. Something
+  new that reaches out of the app, lets somebody in or grows without a limit
+  needs an entry.
+- **Pictures.** An import takes paths of this site only. The other ways to a
+  picture (the instructions, a text column that a schema edit turns into a
+  picture) are closed by the `Content-Security-Policy` header that
+  `entry.server.tsx` sends with every page of a demo.
+- **Making one.** `seedOrganisation` in `prisma/seed.ts` fills an organisation
+  for `npm run db:seed` and for the demo; the demo gives its people addresses at
+  `<slug>.example` and a password hash that no password fits. The row of
+  `DemoOrganization` is written with the organisation and gets `readyAt` when
+  the data is in. `demo-tend` keeps `DEMO_READY` of them ready.
+- **Handing one out.** `startDemo` takes a ready row in one statement, under an
+  advisory lock that lets starts happen one after the other, so nobody shares
+  an organisation and the highest number holds. When none is ready the visitor
+  is asked to try again in a minute; a request never makes one.
+- **The bar** posts a role to `/try`. The organisation comes from the session
+  and the person from the role (`DEMO_PEOPLE`), so there is no id to change. The
+  admin is not offered.
+- **What is posted** is counted in `requireUser` (`limitDemoPost`): per minute,
+  for the life of the demo, and by size. `docker/server.mjs` refuses a body that
+  does not say how long it is, or is longer than the largest import.
+- **Removing one.** `demo-tend` runs at the end of each demo, after "End the
+  demo" and after every start, and `demo-day` once a day should one be lost. It
+  removes what has ended, what was ready for more than a day (its dates count
+  from the day it was made) and what was left half made. `removeDemo` deletes
+  in one transaction: the jobs that name something of the organisation in their
+  payload, the counters of its limits, the lines of its pay runs, the
+  organisation with all that cascades, and its people. The row of
+  `DemoOrganization` is locked first, and without one nothing is deleted.
+- **The triggers.** The audit trail, pay lines and pay runs already let go of
+  their rows when the whole organisation is deleted. The lines of a closed run
+  did not, since the function asked them for a column only the run has. That
+  still holds for every ordinary organisation, now with a message in words.
+  Only the lines of a run in an organisation with a `DemoOrganization` row can
+  be deleted, and a trigger gives that row to an organisation only while it has
+  no people, projects or runs, so none that is in use can become one.
 
 ## Conventions
 

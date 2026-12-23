@@ -3,11 +3,13 @@ import { data, Form, Link } from 'react-router';
 
 import { AudienceForm } from '~/components/audience-fields';
 import { ClientSidePanel } from '~/components/client/client-side-panel';
+import { MovedFrom } from '~/components/move-report';
 import { LlmBatchLine } from '~/components/llm-suggest-form';
 import { Pagination } from '~/components/pagination';
 import { Alert, Badge, Button, EmptyState, Input, PageHeader } from '~/components/ui';
 import { coverageProblem, describeAudience, readAudience } from '~/domain/audience';
 import { duplicateNote, readDuplicateCounts } from '~/domain/duplicates';
+import { readMoveReport, toolName } from '~/domain/moving/common';
 import { taskPreview } from '~/domain/preview';
 import { MAX_BATCH_PRIORITY, parseBatchPriority } from '~/domain/queue-order';
 import { refSuffix } from '~/domain/reference';
@@ -139,6 +141,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       id: batch.id,
       name: batch.name,
       format: batch.format,
+      importedFrom: batch.importedFrom,
       createdAt: batch.createdAt,
       priority: batch.priority,
       pausedAt: batch.pausedAt,
@@ -154,6 +157,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     status,
     q,
     page,
+    moved: batch.importedFrom
+      ? { tool: batch.importedFrom, report: readMoveReport(batch.importReport) }
+      : null,
     openBatches: await openBatches(project.id, undefined, [batch.id]),
     tasks: tasks.map((t) => ({
       id: t.id,
@@ -307,6 +313,12 @@ export async function action({ request, params }: Route.ActionArgs) {
   );
 }
 
+/** Where the tasks of a batch came from, for the line under its name. */
+function madeFrom({ format, importedFrom }: { format: string; importedFrom: string | null }) {
+  if (format === 'TASKS') return 'Made from tasks of other batches';
+  return `${importedFrom ? toolName(importedFrom) : format} import`;
+}
+
 export default function BatchDetail({ loaderData, actionData }: Route.ComponentProps) {
   const { projectId, batch, tasks, page, status, q, openBatches, standing } = loaderData;
   const filters = [
@@ -320,7 +332,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
     <div>
       <PageHeader
         title={batch.name}
-        subtitle={`${batch.format} import · ${formatDate(batch.createdAt)} · ${page.total} tasks`}
+        subtitle={`${madeFrom(batch)} · ${formatDate(batch.createdAt)} · ${page.total} tasks`}
         actions={
           <Form
             method="post"
@@ -339,6 +351,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
           <Alert>{actionData.error}</Alert>
         </div>
       )}
+      {loaderData.moved && <MovedFrom {...loaderData.moved} />}
       {batch.duplicates && (
         <p className="mb-4 text-sm text-slate-600">Import: {batch.duplicates}</p>
       )}
@@ -416,6 +429,12 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
             `; ${standing.claims} being worked on${batch.pausedAt ? ', which can be finished' : ''}`}
           .
         </p>
+        <Link
+          to={`/projects/${projectId}/quality/runs/new?batch=${batch.id}`}
+          className="text-indigo-700 hover:underline"
+        >
+          Compare a model with this batch
+        </Link>
       </div>
       {loaderData.problem && (
         <div className="mb-4">

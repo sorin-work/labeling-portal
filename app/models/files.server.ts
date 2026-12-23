@@ -16,6 +16,7 @@ import {
   uploadKind,
 } from '~/domain/files';
 import { MAX_REPORTED_ERRORS, type ImportError, type ImportRow } from '~/domain/import';
+import { HEADER_BYTES, pictureSize } from '~/domain/moving/picture-size';
 import { sha256Hex } from '~/domain/s3-signature';
 import { pictureFields } from '~/domain/task-picture';
 import type { TaskSchema } from '~/domain/task-schema';
@@ -25,6 +26,7 @@ import { prisma, utc } from '~/lib/db.server';
 import { fileAddress, openSealed } from '~/lib/file-address.server';
 import { fileStorage, storageKey, type FileStorage } from '~/lib/file-storage.server';
 import { enqueueJob, type JobHandler } from '~/lib/jobs.server';
+import { logError } from '~/lib/log.server';
 import { can } from '~/lib/permissions';
 
 import { mayOpenProject, projectSchema } from './projects.server';
@@ -309,6 +311,8 @@ const JUNK = /(^|\/)(__MACOSX\/|\.|Thumbs\.db$|desktop\.ini$)/i;
 export type ImportFiles = {
   /** what is wrong with each of these names, for `ImportOptions.fileProblem` */
   check: (names: string[]) => Promise<(name: string) => string | null>;
+  /** how large these pictures are, for a file that counts in shares of them; unknown ones are left out */
+  sizes: (names: string[]) => Promise<Map<string, { width: number; height: number }>>;
   /** stores what the rows name and is new; nothing of it is in use until `createBatch` */
   keep: (rows: ImportRow[]) => Promise<KeptFiles>;
   /** removes the uploads, once the batch is there */
@@ -429,6 +433,29 @@ export async function importFiles(
             : `names “${name}”, which is neither in the upload nor in this project`;
         };
       },
+      sizes: async (names) => {
+        const sizes = new Map<string, { width: number; height: number }>();
+        const known = await filesByName(project.id, names);
+        await each([...new Set(names)], async (name) => {
+          const found = find(name);
+          const old = known.get(name);
+          let bytes: Uint8Array | null = null;
+          try {
+            if (found.ok) bytes = await sent.get(found.name)!.read();
+            else if (old) {
+              const key = storageKey.file({ projectId: project.id, id: old.id });
+              const size = (await storage.size(key)) ?? 0;
+              bytes = await storage.read(key, 0, Math.min(size, HEADER_BYTES));
+            }
+          } catch (error) {
+            // what is wrong with it is said when the rows are checked
+            if (!(error instanceof ZipProblem)) throw error;
+          }
+          const size = bytes && pictureSize(bytes);
+          if (size) sizes.set(name, size);
+        });
+        return sizes;
+      },
       keep: (rows) => keepFiles(storage, project, schema, rows, sent),
       done: () => removeUploads(storage, uploads),
     },
@@ -510,7 +537,7 @@ async function keepFiles(
       files.push({ id: file.id, name, fresh: true });
     });
   } catch (error) {
-    await undo().catch((e: unknown) => console.error('could not take back stored files', e));
+    await undo().catch((e: unknown) => logError('could not take back stored files', e));
     throw error;
   }
   if (errors.length > 0) {

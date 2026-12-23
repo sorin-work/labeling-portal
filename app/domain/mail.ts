@@ -178,6 +178,11 @@ export const NOTICE_MAIL: Record<NotificationKind, NoticeMail | null> = {
     for: 'manageProjects',
     line: (project) => `A webhook of ${project} was turned off.`,
   },
+  'export.failed': {
+    usual: 'now',
+    for: 'exportLabels',
+    line: (project) => `A scheduled export of ${project} failed twice in a row.`,
+  },
   'client.accepted': {
     usual: 'daily',
     for: 'manageProjects',

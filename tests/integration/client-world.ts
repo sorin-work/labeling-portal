@@ -190,6 +190,37 @@ export async function clientWorld() {
       createdByName: pm.name,
     },
   });
+  const schedule = await prisma.exportSchedule.create({
+    data: {
+      projectId: project.id,
+      name: 'internal-export',
+      settings: {
+        format: 'jsonl',
+        content: 'complete',
+        query: '',
+        annotators: 'pseudonym',
+        versions: false,
+      },
+      days: 'every',
+      keepDays: 30,
+      requestKey: 'export',
+      createdByName: pm.name,
+      runs: {
+        create: {
+          projectId: project.id,
+          eventKey: 'hand:1',
+          cause: 'hand',
+          causeName: pm.name,
+          settings: {},
+          key: `exports/${project.id}/internal/internal-file.jsonl`,
+          state: 'DONE',
+          bytes: 10,
+          tasks: 1,
+        },
+      },
+    },
+    include: { runs: true },
+  });
   const dispute = await prisma.dispute.create({
     data: {
       assignmentId: work[0].id,
@@ -216,6 +247,19 @@ export async function clientWorld() {
       closedById: pm.id,
       closedByName: pm.name,
       totalCents: 7313,
+    },
+  });
+  // what a model said about the task the client may see
+  const modelRun = await prisma.modelRun.create({
+    data: {
+      projectId: project.id,
+      name: 'Model run nobody may see',
+      scope: 'PROJECT',
+      state: 'READY',
+      fileName: 'answers.jsonl',
+      requestKey: 'model-run-1',
+      createdById: pm.id,
+      createdByName: pm.name,
     },
   });
   // from a time before they were a client
@@ -270,9 +314,12 @@ export async function clientWorld() {
       returnId: open.id,
       webhookId: webhook.id,
       automationId: automation.id,
+      scheduleId: schedule.id,
+      exportRunId: schedule.runs[0].id,
       disputeId: dispute.id,
       templateId: template.id,
       runId: payRun.id,
+      modelRunId: modelRun.id,
       userId: ann.id,
       number: '1',
       sealed: 'none',

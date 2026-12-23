@@ -9,6 +9,8 @@ import {
   type UnsavedCopy,
 } from '~/domain/drafts';
 
+import { forgetRecent } from './command-menu/recent';
+
 export type DraftState = 'idle' | 'restored' | 'saving' | 'saved' | 'failed' | 'stopped';
 
 type Options = {
@@ -63,10 +65,11 @@ const savers = new Set<() => void>();
 /**
  * For the sign-out button, before its request leaves: saves what the open
  * task has not saved yet, while the session is still there, and then removes
- * everything the app keeps in this browser tab.
+ * everything the app keeps in this browser tab, and what was opened last.
  */
 export function beforeSignOut() {
   for (const saveNow of savers) saveNow();
+  forgetRecent();
   try {
     const storage = window.sessionStorage;
     const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));

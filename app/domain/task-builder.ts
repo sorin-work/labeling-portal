@@ -10,7 +10,7 @@ import {
   type FormInput,
   type FormSchema,
 } from './form-schema';
-import { taskSchema, type TaskSchema } from './task-schema';
+import { listOrTree, taskSchema, type TaskSchema } from './task-schema';
 import { exampleTurns } from './template';
 
 /**
@@ -35,6 +35,7 @@ export type DraftChoice = ChoiceInput['choices'][number];
 export type DraftCondition = NonNullable<DraftComponent['showWhen']>;
 export type DraftKind = TaskDraft['kind'];
 export type DraftOf<K extends DraftKind> = Extract<TaskDraft, { kind: K }>;
+export type DraftAttribute = NonNullable<DraftOf<'bbox'>['attributes']>[string][number];
 
 // The shapes the builder can show. Missing texts and lists are empty ones;
 // properties it does not know are kept as they are.
@@ -43,6 +44,13 @@ const optionalText = z.string().optional();
 const optionalNumber = z.number().optional();
 const flag = z.boolean().optional();
 const names = z.array(z.string()).default([]);
+
+const node: z.ZodType = z.looseObject({
+  id: text,
+  name: text,
+  children: z.lazy(() => z.array(node)).optional(),
+});
+const namesOrTree = listOrTree(names, z.array(node));
 
 const showWhen = z
   .looseObject({ input: text, equals: z.union([z.string(), z.number(), z.boolean()]) })
@@ -58,6 +66,24 @@ const lengths = { minLength: optionalNumber, maxLength: optionalNumber };
 const ratingList = z
   .array(z.looseObject({ key: text, label: text, description: optionalText }))
   .optional();
+
+const attributes = z.array(
+  z.discriminatedUnion(
+    'type',
+    [
+      z.looseObject({ key: text, label: text, type: z.literal('yes_no'), required: flag }),
+      z.looseObject({
+        key: text,
+        label: text,
+        type: z.literal('single_choice'),
+        choices: names,
+        required: flag,
+      }),
+      z.looseObject({ key: text, label: text, type: z.literal('short_text'), required: flag }),
+    ],
+    { error: 'no attribute of this type' },
+  ),
+);
 
 const componentShape = z.discriminatedUnion(
   'type',
@@ -95,19 +121,25 @@ const draftShape = z.discriminatedUnion(
     z.looseObject({
       kind: z.literal('text_classification'),
       textField: text,
-      labels: names,
+      labels: namesOrTree,
       multiple: flag,
+      stopAtBranch: flag,
     }),
     z.looseObject({
       kind: z.literal('image_classification'),
       imageField: text,
-      labels: names,
+      labels: namesOrTree,
       multiple: flag,
+      stopAtBranch: flag,
     }),
     z.looseObject({
       kind: z.literal('ner'),
       textField: text,
-      entities: z.array(z.looseObject({ name: text, color: optionalText })).default([]),
+      entities: z
+        .array(
+          z.looseObject({ name: text, color: optionalText, attributes: attributes.optional() }),
+        )
+        .default([]),
     }),
     z.looseObject({
       kind: z.literal('pairwise'),
@@ -125,6 +157,7 @@ const draftShape = z.discriminatedUnion(
       imageField: text,
       labels: names,
       minBoxSize: optionalNumber,
+      attributes: z.record(z.string(), attributes).optional(),
     }),
     z.looseObject({
       kind: z.literal('form'),
@@ -235,6 +268,53 @@ export function movedTo(name: string, index: number, count: number): string {
 }
 
 const quoted = (name: string) => `“${name}”`;
+
+// ---------- box labels with their attributes ----------
+
+/** A box label as a row of the builder: what is asked about it goes where it goes. */
+export type BoxLabel = { name: string; attributes?: DraftAttribute[] };
+
+/**
+ * Where the attributes of each row are in the draft. The schema files them by
+ * the name of the label. Two rows can have one name for a moment, while a new
+ * one is typed ("car" on the way to "cargo"); the second then has a place of
+ * its own, so that it cannot take over what belongs to the first.
+ */
+function attributePlaces(labels: readonly string[]): string[] {
+  const seen = new Map<string, number>();
+  return labels.map((name) => {
+    const times = (seen.get(name) ?? 0) + 1;
+    seen.set(name, times);
+    return times === 1 ? name : `${name} (${times})`;
+  });
+}
+
+export function boxLabels(draft: DraftOf<'bbox'>): BoxLabel[] {
+  const all = draft.attributes ?? {};
+  const places = attributePlaces(draft.labels);
+  return draft.labels.map((name, i) =>
+    Object.hasOwn(all, places[i]) ? { name, attributes: all[places[i]] } : { name },
+  );
+}
+
+/** The two properties the rows are written to. Attributes of no row stay as they were. */
+export function writeBoxLabels(
+  draft: DraftOf<'bbox'>,
+  rows: readonly BoxLabel[],
+): Pick<DraftOf<'bbox'>, 'labels' | 'attributes'> {
+  const labels = rows.map((row) => row.name);
+  const places = attributePlaces(labels);
+  const taken = attributePlaces(draft.labels);
+  const entries = [
+    ...rows.flatMap(({ attributes: own }, i): Array<[string, DraftAttribute[]]> =>
+      own && own.length > 0 ? [[places[i], own]] : [],
+    ),
+    ...Object.entries(draft.attributes ?? {}).filter(
+      ([place]) => !taken.includes(place) && !places.includes(place),
+    ),
+  ];
+  return { labels, attributes: entries.length > 0 ? Object.fromEntries(entries) : undefined };
+}
 
 // ---------- ids ----------
 

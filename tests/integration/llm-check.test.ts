@@ -481,7 +481,8 @@ describe('running twice', () => {
       open -= 1;
       return says('pass');
     });
-    await runDueJobs();
+    // a minute on: a job made a moment ago is due although the clock was set back
+    await runDueJobs(new Date(Date.now() + 60_000));
     expect(most).toBeGreaterThan(1);
     expect((await results(project.id)).every((r) => r.state === 'DONE')).toBe(true);
   });

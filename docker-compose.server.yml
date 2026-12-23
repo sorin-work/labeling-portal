@@ -1,0 +1,43 @@
+# A portal of your own on a server, with a certificate: the changes to
+# docker-compose.yml for it. How to use it is in docs/server.md. In `.env`:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.server.yml
+#   PORTAL_HOST=labels.example.com
+
+x-image: &image ghcr.io/sorin-work/labeling-portal:${PORTAL_VERSION:-latest}
+
+services:
+  app:
+    # taken from the registry; built from this folder when it is not there
+    image: *image
+    environment:
+      SEED_DEMO: 'false'
+      SHOW_DEMO_LOGINS: 'false'
+      COOKIE_SECURE: 'true'
+      TRUST_PROXY: 'true'
+      PUBLIC_URL: https://${PORTAL_HOST:?set PORTAL_HOST in .env to the name of this server}
+    # only the proxy reaches the app
+    ports: !reset []
+
+  worker:
+    image: *image
+    environment:
+      PUBLIC_URL: https://${PORTAL_HOST}
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PORTAL_HOST: ${PORTAL_HOST}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      # the certificate and its key
+      - proxy-data:/data
+    depends_on:
+      - app
+
+volumes:
+  proxy-data:

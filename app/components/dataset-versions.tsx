@@ -55,14 +55,23 @@ export function useRefreshWhile(going: boolean) {
   }, [going, revalidate]);
 }
 
-export function MakingProgress({ done, total }: { done: number; total: number }) {
+export function MakingProgress({
+  done,
+  total,
+  unit = 'task',
+}: {
+  done: number;
+  total: number;
+  /** what is counted: the tasks of a version, or the lines of a file */
+  unit?: 'task' | 'line';
+}) {
   // the tasks are counted again when the work begins
   const all = Math.max(done, total);
   return (
     <div>
       <div
         role="progressbar"
-        aria-label="Tasks written"
+        aria-label={unit === 'task' ? 'Tasks written' : 'Lines read'}
         aria-valuemin={0}
         aria-valuemax={all}
         aria-valuenow={done}
@@ -74,7 +83,8 @@ export function MakingProgress({ done, total }: { done: number; total: number })
         />
       </div>
       <p className="mt-1 text-xs text-slate-600">
-        {formatCount(done)} of {tasksWord(all)}
+        {formatCount(done)} of{' '}
+        {unit === 'task' ? tasksWord(all) : `${formatCount(all)} line${all === 1 ? '' : 's'}`}
       </p>
     </div>
   );

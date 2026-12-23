@@ -9,9 +9,12 @@ import {
   type MailText,
   type SmtpServer,
 } from '~/domain/mail';
+import { PlainError } from '~/domain/log';
 
 import { publicUrl } from './env.server';
 import { JobFailed } from './jobs.server';
+import { countMail } from './metrics.server';
+import { offInDemo } from './public-demo.server';
 
 /**
  * Sends a mail through the SMTP server the owner runs. Settings are read when
@@ -36,6 +39,7 @@ export type MailSettings =
     };
 
 export function mailSettings(): MailSettings {
+  if (offInDemo('mail')) return { on: false, reason: null };
   const address = process.env.SMTP_URL?.trim();
   if (!address) return { on: false, reason: null };
   const server = parseSmtpUrl(address);
@@ -70,7 +74,7 @@ export function mailOn(): boolean {
 }
 
 /** A mail that did not go out, in words of our own that an admin may read. */
-export class MailNotSent extends Error {}
+export class MailNotSent extends PlainError {}
 
 const TIMEOUT_MS = 15_000;
 
@@ -80,6 +84,16 @@ const TIMEOUT_MS = 15_000;
  * a mail that is sent again after a crash is the same mail for the mailbox.
  */
 export async function sendMail(mail: MailText & { to: string; id: string }): Promise<void> {
+  try {
+    await handOver(mail);
+  } catch (error) {
+    countMail('failed');
+    throw error;
+  }
+  countMail('sent');
+}
+
+async function handOver(mail: MailText & { to: string; id: string }): Promise<void> {
   const settings = mailSettings();
   // another process may have the settings, so the job is worth another try
   if (!settings.on) throw new MailNotSent('Mail is switched off in the process that sends it.');

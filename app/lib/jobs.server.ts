@@ -4,8 +4,12 @@ import type { Job } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 
 import { errorText, retryDelayMs } from '~/domain/jobs';
+import { jobKindLabel } from '~/domain/job-kinds';
+import { PlainError } from '~/domain/log';
 
 import { prisma, utc } from './db.server';
+import { inLog, log, logError } from './log.server';
+import { countJob, type JobEnd } from './metrics.server';
 
 /**
  * Background jobs, kept in the `Job` table so that they survive a restart and
@@ -57,8 +61,11 @@ export class JobLater extends Error {
   }
 }
 
-/** Thrown by a handler when another try cannot help: the job fails now, as after its last attempt. */
-export class JobFailed extends Error {}
+/**
+ * Thrown by a handler when another try cannot help: the job fails now, as after its last attempt.
+ * Its message goes to the log, so it is a sentence of our own without anything somebody entered.
+ */
+export class JobFailed extends PlainError {}
 
 export type JobHandler = {
   /**
@@ -211,6 +218,16 @@ async function runJob(
 ): Promise<boolean> {
   // this attempt only: a newer one, after the lease ran out, owns the job
   const mine = { id: job.id, attempts: job.attempts };
+  const began = performance.now();
+  const ended = (result: JobEnd) => {
+    countJob(job.kind, result);
+    log('info', 'job', {
+      kind: jobKindLabel(job.kind),
+      result,
+      attempt: job.attempts,
+      ms: Math.round(performance.now() - began),
+    });
+  };
   const handler = handlers[job.kind];
   const heartbeat = setInterval(() => {
     prisma.job
@@ -218,7 +235,7 @@ async function runJob(
         where: { ...mine, doneAt: null, failedAt: null },
         data: { lockedUntil: new Date(Date.now() + leaseMs) },
       })
-      .catch((error: unknown) => console.error('could not renew a job lease', error));
+      .catch((error: unknown) => logError('could not renew a job lease', error));
   }, heartbeatMs);
   heartbeat.unref();
   const holds = async (tx: Prisma.TransactionClient) => {
@@ -236,6 +253,7 @@ async function runJob(
       where: mine,
       data: { doneAt: now(), lockedUntil: null, lockedBy: null },
     });
+    ended('done');
     return true;
   } catch (error) {
     clearInterval(heartbeat);
@@ -249,6 +267,7 @@ async function runJob(
           lockedBy: null,
         },
       });
+      ended('later');
       return false;
     }
     const message = errorText(error);
@@ -265,11 +284,17 @@ async function runJob(
             lockedBy: null,
           },
     });
-    if (last && put.count > 0 && handler?.giveUp) {
-      await handler.giveUp(job.payload, message).catch((e: unknown) => console.error(e));
+    // a newer run may have the job by now, and then it is not over
+    const over = last && put.count > 0;
+    const kind = jobKindLabel(job.kind);
+    if (over) logError('a job gave up', error, { kind });
+    else logError('a job broke and is tried again', error, { kind }, 'warn');
+    ended(over ? 'failed' : 'again');
+    if (over && handler?.giveUp) {
+      await handler
+        .giveUp(job.payload, message)
+        .catch((e: unknown) => logError('could not clear up after a job', e));
     }
-    if (!last || put.count === 0) return false;
-    console.error(`job ${job.id} (${job.kind}) gave up after ${job.attempts} attempts: ${message}`);
     return false;
   }
 }
@@ -293,16 +318,20 @@ export async function processDueJobs(
 ): Promise<{ taken: number; done: number }> {
   const jobs = await takeJobs(now, options.workerId ?? workerName(), options);
   for (const job of jobs.lost ?? []) {
-    console.error(`job ${job.id} (${job.kind}) gave up: ${LOST_ATTEMPT}`);
-    await handlers[job.kind]
-      ?.giveUp?.(job.payload, LOST_ATTEMPT)
-      .catch((e: unknown) => console.error(e));
+    await inLog({ job: job.id }, async () => {
+      logError('a job gave up', new PlainError(LOST_ATTEMPT), { kind: jobKindLabel(job.kind) });
+      countJob(job.kind, 'failed');
+      await handlers[job.kind]
+        ?.giveUp?.(job.payload, LOST_ATTEMPT)
+        .catch((e: unknown) => logError('could not clear up after a job', e));
+    });
   }
   let done = 0;
   const clock = options.clock ?? (() => new Date());
   const runOne = async (job: Job) => {
     const lease = options.leaseMs ?? LEASE_MS;
-    if (await runJob(handlers, job, clock, lease, options.heartbeatMs ?? HEARTBEAT_MS)) done += 1;
+    const run = () => runJob(handlers, job, clock, lease, options.heartbeatMs ?? HEARTBEAT_MS);
+    if (await inLog({ job: job.id }, run)) done += 1;
   };
   const inTurn = async () => {
     for (const job of jobs) if (!handlers[job.kind]?.beside) await runOne(job);
@@ -357,7 +386,8 @@ export function startJobLoop(handlers: JobHandlers, pollMs = POLL_MS): JobLoop {
   };
   const tick = () => {
     if (stopped || busy) return;
-    busy = (async () => {
+    // a request may have woken the loop, and its id has no part in what follows
+    busy = inLog(null, async () => {
       let again = false;
       const now = new Date();
       const today = now.toISOString().slice(0, 10);
@@ -366,17 +396,17 @@ export function startJobLoop(handlers: JobHandlers, pollMs = POLL_MS): JobLoop {
           await addDailyJobs(handlers, now);
           dailyDone = today;
         } catch (error) {
-          console.error('the job loop could not add the daily jobs', error);
+          logError('the job loop could not add the daily jobs', error);
         }
       }
       try {
         again = (await processDueJobs(handlers)).taken > 0;
       } catch (error) {
-        console.error('the job loop could not take jobs', error);
+        logError('the job loop could not take jobs', error);
       }
       busy = null;
       schedule(again ? 0 : pollMs);
-    })();
+    });
   };
   const loop: JobLoop = {
     stop: async () => {

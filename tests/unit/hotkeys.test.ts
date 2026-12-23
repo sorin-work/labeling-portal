@@ -56,8 +56,32 @@ const SCHEMAS: TaskSchema[] = [
       },
     ],
   },
+  {
+    ...SCHEMA_TEMPLATES.text_classification,
+    labels: names(30).map((id) => ({ id, name: id, children: [{ id: `${id}-1`, name: 'Under' }] })),
+    stopAtBranch: true,
+  },
 ];
 const [classification, , pairwise, boxes] = SCHEMAS;
+
+const question = {
+  key: 'which',
+  label: 'Which',
+  type: 'single_choice' as const,
+  choices: names(20),
+  required: true,
+};
+// the same with as many answers to a question as it may have
+const boxesAsked: TaskSchema = {
+  ...SCHEMA_TEMPLATES.bbox,
+  labels: names(30),
+  attributes: { 'label-1': [question] },
+};
+const spansAsked: TaskSchema = {
+  ...SCHEMA_TEMPLATES.ner,
+  entities: names(20).map((name) => ({ name, attributes: [question] })),
+};
+SCHEMAS.push(boxesAsked, spansAsked);
 
 const at = (page: Page | null, mode = '', more: Partial<KeyContext> = {}): KeyContext => ({
   page: page ? { name: page, mode } : null,
@@ -106,6 +130,18 @@ describe('the key map', () => {
     ['the audit view, only looking', { ...at('qualityAudit', 'looking'), readOnly: true }],
     ['the revise page', editing(at('revise', 'labeling'))],
     ['the open cheat sheet', editing(at('work', 'labeling', { dialog: true }))],
+    [
+      'the questions about an object, on the work page',
+      editing(at('work', 'labeling', { within: 'attributes' })),
+    ],
+    [
+      'the questions about an object, during a fix',
+      editing(at('review', 'fixing', { within: 'attributes' })),
+    ],
+    [
+      'a text in the questions about an object, during a fix',
+      editing(at('review', 'fixing', { within: 'attributes', typing: true })),
+    ],
   ];
 
   it.each(situations)('gives no key two meanings on %s', (_name, context) => {
@@ -210,6 +246,48 @@ describe('the key map', () => {
     expect(all.map((b) => b.action)).not.toContain('release');
     expect(pageAction('s', at('work', 'labeling'))).toBe('skip');
     expect(PAGES.work.keys.find((b) => b.action === 'skip')?.label).toMatch(/form/);
+  });
+});
+
+describe('the keys for the questions about an object', () => {
+  const inside = (more: Partial<KeyContext> = {}) =>
+    editing(at('review', 'fixing', { within: 'attributes', ...more }));
+  const outside = editing(at('review', 'fixing'));
+
+  it('are only there in a project that asks something', () => {
+    const own = ['attributes', 'choice', 'onward', 'leave'];
+    for (const schema of SCHEMAS) {
+      const actions = interfaceKeys(schema).map((b) => b.action);
+      const expected = schema === boxesAsked || schema === spansAsked ? own : [];
+      expect(actions.filter((a) => own.includes(a))).toEqual(expected);
+    }
+    expect(interfaceAction(boxes, 'a', outside)).toBeNull();
+    expect(interfaceAction(boxesAsked, 'a', outside)?.action).toBe('attributes');
+  });
+
+  it('answer in there, and mean the label everywhere else', () => {
+    for (const schema of [boxesAsked, spansAsked]) {
+      expect(interfaceAction(schema, '2', inside())).toEqual({ action: 'choice', index: 1 });
+      expect(interfaceAction(schema, '2', outside)).toEqual({ action: 'label', index: 1 });
+      // nothing that changes the object works from in there, but undo does
+      for (const key of ['Delete', 'a', 'ArrowLeft']) {
+        expect(interfaceAction(schema, key, inside()), key).toBeNull();
+      }
+      expect(interfaceAction(schema, 'Mod+z', inside())?.action).toBe('undo');
+    }
+    // the letter of a label past the last answer is not a label in there either
+    expect(interfaceAction(boxesAsked, 'z', outside)?.action).toBe('label');
+    expect(interfaceAction(boxesAsked, 'z', inside())).toBeNull();
+  });
+
+  it('leave with Escape, also from a text, without cancelling the fix', () => {
+    for (const typing of [false, true]) {
+      expect(interfaceAction(boxesAsked, 'Escape', inside({ typing }))?.action).toBe('leave');
+      expect(interfaceAction(boxesAsked, 'Enter', inside({ typing }))?.action).toBe('onward');
+      expect(pageAction('Escape', inside({ typing }))).toBeNull();
+    }
+    expect(interfaceAction(boxesAsked, '1', inside({ typing: true }))).toBeNull();
+    expect(pageAction('Escape', outside)).toBe('cancelFix');
   });
 });
 
@@ -387,6 +465,29 @@ describe('page keys', () => {
   });
 });
 
+describe('the search', () => {
+  it('opens from every page and mode, also while typing, but not over the cheat sheet', () => {
+    for (const page of [null, ...(Object.keys(PAGES) as Page[])]) {
+      for (const mode of [
+        '',
+        'labeling',
+        'skipping',
+        'viewing',
+        'approving',
+        'fixing',
+        'picking',
+      ]) {
+        for (const typing of [true, false]) {
+          expect(pageAction('Mod+k', at(page, mode, { typing })), `${page} ${mode}`).toBe('search');
+        }
+      }
+      expect(pageAction('Mod+k', at(page, '', { dialog: true }))).toBeNull();
+      const rows = helpSections(page, classification).flatMap((section) => section.rows);
+      expect(rows.filter((row) => row.keys === 'Ctrl + K')).toHaveLength(1);
+    }
+  });
+});
+
 describe('keyName', () => {
   const press = (key: string, code: string, more = {}) => ({ key, code, ...more });
 
@@ -446,6 +547,18 @@ describe('keyName', () => {
     expect(keyName(press('z', 'KeyZ', { metaKey: true }))).toBe('Mod+z');
     expect(keyName(press('y', 'KeyY', { ctrlKey: true }))).toBe('Mod+y');
     expect(keyName(press('Y', 'KeyY', { ctrlKey: true, shiftKey: true }))).toBeNull();
+  });
+
+  it('takes Ctrl+K for the search, on a Mac Cmd+K and not Ctrl+K', () => {
+    const ctrl = press('k', 'KeyK', { ctrlKey: true });
+    const cmd = press('k', 'KeyK', { metaKey: true });
+    expect(keyName(ctrl)).toBe('Mod+k');
+    expect(keyName(cmd)).toBeNull();
+    // Ctrl+K in a text box on a Mac deletes the rest of the line
+    expect(keyName(ctrl, true)).toBeNull();
+    expect(keyName(cmd, true)).toBe('Mod+k');
+    expect(keyName(press('K', 'KeyK', { ctrlKey: true, shiftKey: true }))).toBeNull();
+    expect(keyName(press('k', 'KeyK'))).toBe('k');
   });
 
   it('does not take a modifier pressed on its own for a key', () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  attributeUse,
   breakingChanges,
   describeSchemaChange,
   diffSchema,
@@ -16,6 +17,7 @@ import {
   type FormSchema,
   type NerSchema,
   type PairwiseSchema,
+  type TaskSchema,
   type TextClassificationSchema,
 } from '~/domain/task-schema';
 
@@ -43,6 +45,8 @@ function usage(
     dimensions?: Record<string, Count>;
     inputs?: Record<string, Count>;
     options?: Record<string, Count>;
+    attributes?: Record<string, Count>;
+    attributeGaps?: Record<string, Count>;
   } = {},
 ): SchemaUsage {
   const byName = (record: Record<string, Count> = {}) =>
@@ -57,6 +61,8 @@ function usage(
     dimensions: byName(parts.dimensions),
     inputs: byName(parts.inputs),
     options: byName(parts.options),
+    attributes: byName(parts.attributes),
+    attributeGaps: byName(parts.attributeGaps),
   };
 }
 
@@ -474,6 +480,101 @@ describe('diffSchema', () => {
         },
       ]);
     });
+  });
+});
+
+describe('attributes of boxes and entities', () => {
+  const hidden = { key: 'hidden', label: 'Half hidden', type: 'yes_no', required: false } as const;
+  const view = {
+    key: 'view',
+    label: 'View',
+    type: 'single_choice',
+    choices: ['front', 'side'],
+    required: false,
+  } as const;
+  const boxes = (...car: object[]) =>
+    ({
+      kind: 'bbox',
+      imageField: 'image',
+      labels: ['car', 'person'],
+      minBoxSize: 4,
+      ...(car.length > 0 ? { attributes: { car } } : {}),
+    }) as TaskSchema;
+  const entities = (...attributes: object[]) =>
+    ({
+      kind: 'ner',
+      textField: 'text',
+      entities: [{ name: 'PERSON', attributes }],
+    }) as TaskSchema;
+  const used = usage({
+    tasks: 9,
+    names: { car: { submission: 5, gold: 1 } },
+    attributes: {
+      [attributeUse('car', 'view')]: { submission: 3, consensus: 1 },
+      [attributeUse('car', 'view', 'side')]: 2,
+    },
+    attributeGaps: { [attributeUse('car', 'view')]: { submission: 2, gold: 1, consensus: 4 } },
+  });
+
+  it('come in as long as nobody has to answer them, and say so', () => {
+    expect(impacts(diffSchema(boxes(), boxes(hidden, view), used))).toEqual([
+      ['safe', 'added the attribute “Half hidden” of “car”'],
+      ['safe', 'added the attribute “View” of “car”'],
+    ]);
+    expect(impacts(diffSchema(entities(hidden), entities(hidden, view), usage()))).toEqual([
+      ['safe', 'added the attribute “View” of “PERSON”'],
+    ]);
+  });
+
+  it('cannot be required while a finished answer has such a box', () => {
+    const [change] = diffSchema(boxes(), boxes({ ...hidden, required: true }), used);
+    // the gold answer may leave it open
+    expect(change).toMatchObject({ impact: 'breaking', affected: 5, field: 'attributes' });
+    expect(change.reason).toBe(
+      'the attribute “Half hidden” of “car” cannot be required while 5 stored answers have a “car” without it (5 submissions); it can be optional',
+    );
+    const now = diffSchema(boxes(view), boxes({ ...view, required: true }), used);
+    expect(now).toMatchObject([{ impact: 'breaking', affected: 2 }]);
+    expect(diffSchema(boxes(view), boxes({ ...view, required: true }), usage())).toMatchObject([
+      { impact: 'safe', summary: 'made the attribute “View” of “car” required' },
+    ]);
+    expect(impacts(diffSchema(boxes({ ...view, required: true }), boxes(view), used))).toEqual([
+      ['safe', 'made the attribute “View” of “car” optional'],
+    ]);
+  });
+
+  it('keep an attribute, its type and a choice that answers use', () => {
+    const other = { ...view, choices: ['front', 'back'] };
+    const text = { ...hidden, key: 'view', label: 'View', type: 'short_text' };
+    expect(impacts(diffSchema(boxes(hidden, view), boxes(), used))).toEqual([
+      ['safe', 'removed the attribute “Half hidden” of “car”'],
+      ['breaking', 'removed the attribute “View” of “car”'],
+    ]);
+    expect(impacts(diffSchema(boxes(view), boxes(text), used))).toEqual([
+      ['breaking', 'changed the attribute “View” of “car” from one of several to a short text'],
+    ]);
+    const changes = diffSchema(boxes(view), boxes(other), used);
+    expect(impacts(changes)).toEqual([
+      ['breaking', 'removed the choice “side” of the attribute “View” of “car”'],
+      ['safe', 'added the choice “back” to the attribute “View” of “car”'],
+    ]);
+    expect(changes[0].reason).toMatch(/while 2 stored answers use it \(2 submissions\)$/);
+  });
+
+  it('can be renamed and reordered', () => {
+    const after = boxes({ ...view, label: 'Side', choices: ['side', 'front'] }, hidden);
+    expect(impacts(diffSchema(boxes(hidden, view), after, used))).toEqual([
+      ['safe', 'renamed the attribute “View” of “car” to “Side”'],
+      ['safe', 'reordered the choices of the attribute “Side” of “car”'],
+      ['safe', 'reordered the attributes of “car”'],
+    ]);
+  });
+
+  it('go with a label nobody uses', () => {
+    const rest = { ...boxes(), labels: ['person'] } as TaskSchema;
+    expect(impacts(diffSchema(boxes(view), rest, usage({ tasks: 9 })))).toEqual([
+      ['safe', 'removed the box label “car”'],
+    ]);
   });
 });
 

@@ -1,0 +1,75 @@
+[
+  {
+    "id": 1,
+    "data": { "text": "The lamp broke after two days.", "shop": "North" },
+    "annotations": [
+      {
+        "id": 1,
+        "was_cancelled": false,
+        "result": [
+          {
+            "id": "c1",
+            "from_name": "tone",
+            "to_name": "text",
+            "type": "choices",
+            "value": { "choices": ["Angry"] }
+          },
+          {
+            "id": "c2",
+            "from_name": "stars",
+            "to_name": "text",
+            "type": "rating",
+            "value": { "rating": 1 }
+          },
+          {
+            "id": "c3",
+            "from_name": "summary",
+            "to_name": "text",
+            "type": "textarea",
+            "value": { "text": ["Broken lamp", "after two days"] }
+          },
+          {
+            "id": "c4",
+            "from_name": "topics",
+            "to_name": "text",
+            "type": "taxonomy",
+            "value": { "taxonomy": [["Goods", "Lamps"], ["Quality"]] }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "data": { "text": "Quick delivery, thank you.", "shop": "South" },
+    "annotations": [
+      {
+        "id": 2,
+        "was_cancelled": false,
+        "result": [
+          {
+            "id": "d1",
+            "from_name": "tone",
+            "to_name": "text",
+            "type": "choices",
+            "value": { "choices": ["Happy"] }
+          },
+          {
+            "id": "d2",
+            "from_name": "stars",
+            "to_name": "text",
+            "type": "rating",
+            "value": { "rating": 5 }
+          },
+          {
+            "id": "d3",
+            "from_name": "topics",
+            "to_name": "text",
+            "type": "taxonomy",
+            "value": { "taxonomy": [["Delivery"]] }
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,3 +1,4 @@
+import type { Attribute } from './attributes';
 import type { Check } from './checks';
 import { USUAL_SETUP, type ProjectSetup } from './project-setup';
 import type { TemplateFile } from './template-file';
@@ -770,6 +771,116 @@ If there is no name in the text, hand it in with nothing marked.`,
   ],
 };
 
+const productCategories: BuiltinTemplate = {
+  ref: 'app-product-categories',
+  name: 'Product categories',
+  description:
+    'Put a product into a tree of categories, level by level. An answer may stop where the text does.',
+  setup: setup({
+    overlap: 2,
+    timeLimitMinutes: 5,
+    reviewSamplePercent: 20,
+    agreementThreshold: 0.7,
+    checks: [notInSeconds(3)],
+    instructions: `# Product categories
+
+Read the title and find the category the product belongs to. Go **as deep as the text allows**.
+
+## How to find it
+
+1. Decide on the group first: what is the product for?
+2. Open it and go on until nothing more specific fits, or search for the category by its name.
+3. When the text does not say which one it is, stop at the branch. "Shoes, size 42" is **Shoes**, not a guess.
+
+## The groups
+
+- **Clothing**: what is worn.
+  - **Shoes**: **Boots** reach over the ankle, **Sandals** are open, **Trainers** have a flat rubber sole.
+  - **Outerwear**: **Jackets** and **Coats** (they reach over the hip).
+  - **Other**: hats, gloves, belts and what has no category of its own.
+- **Kitchen**: what is used to cook or to eat.
+  - **Cookware**: **Pots**, **Pans** and **Baking tins**.
+  - **Appliances**: what needs power. **Kettles**, **Toasters**, and **Other** for the rest.
+- **Garden**: **Tools**, **Furniture**, and **Plants and seeds**.
+
+## Rules that settle most doubts
+
+- A set goes where its largest part goes. A pan with a wooden spoon is **Pans**.
+- An accessory goes with the thing it is for: laces are **Shoes**, stopped at the branch.
+- "Other" means that you know what it is and no category fits. When you do not know, stop at the branch.
+- The brand and the price say nothing about the category.`,
+    schema: {
+      kind: 'text_classification',
+      textField: 'title',
+      labels: [
+        {
+          id: 'clothing',
+          name: 'Clothing',
+          children: [
+            {
+              id: 'shoes',
+              name: 'Shoes',
+              children: [
+                { id: 'boots', name: 'Boots' },
+                { id: 'sandals', name: 'Sandals' },
+                { id: 'trainers', name: 'Trainers' },
+              ],
+            },
+            {
+              id: 'outerwear',
+              name: 'Outerwear',
+              children: [
+                { id: 'jackets', name: 'Jackets' },
+                { id: 'coats', name: 'Coats' },
+              ],
+            },
+            { id: 'clothing_other', name: 'Other' },
+          ],
+        },
+        {
+          id: 'kitchen',
+          name: 'Kitchen',
+          children: [
+            {
+              id: 'cookware',
+              name: 'Cookware',
+              children: [
+                { id: 'pots', name: 'Pots' },
+                { id: 'pans', name: 'Pans' },
+                { id: 'baking_tins', name: 'Baking tins' },
+              ],
+            },
+            {
+              id: 'appliances',
+              name: 'Appliances',
+              children: [
+                { id: 'kettles', name: 'Kettles' },
+                { id: 'toasters', name: 'Toasters' },
+                { id: 'appliances_other', name: 'Other' },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'garden',
+          name: 'Garden',
+          children: [
+            { id: 'garden_tools', name: 'Tools' },
+            { id: 'garden_furniture', name: 'Furniture' },
+            { id: 'plants', name: 'Plants and seeds' },
+          ],
+        },
+      ],
+      multiple: false,
+      stopAtBranch: true,
+    },
+  }),
+  examples: [
+    { title: 'Ankle boots, brown leather, waterproof, size 38' },
+    { title: 'Cast iron frying pan 28 cm with wooden handle' },
+  ],
+};
+
 const reviewSentiment: BuiltinTemplate = {
   ref: 'app-review-sentiment',
   name: 'Sentiment of reviews',
@@ -815,6 +926,20 @@ Do not guess what the product is or whether the customer is right.`,
   ],
 };
 
+const cutOff: Attribute = {
+  key: 'partly_hidden',
+  label: 'Partly hidden',
+  type: 'yes_no',
+  required: false,
+};
+const facing: Attribute = {
+  key: 'seen_from',
+  label: 'Seen from',
+  type: 'single_choice',
+  choices: ['the front', 'the back', 'the side'],
+  required: false,
+};
+
 const streetObjects: BuiltinTemplate = {
   ref: 'app-street-objects',
   name: 'Objects in street scenes',
@@ -848,9 +973,16 @@ Draw one box around **every** object of these types, from the front of the pictu
 
 ## Hidden and cut-off objects
 
-- Partly hidden: draw the box around what you **can** see.
+- Partly hidden: draw the box around what you **can** see, and say so beside the box.
 - Less than about a fifth is visible: leave it out.
 - At the edge of the picture: the box ends at the edge.
+
+## What is asked beside a box
+
+- **Light**, for a traffic light: always answer it.
+- **Partly hidden** means that another object or the edge of the picture covers a part. Leave it alone when nothing does.
+- **Seen from** is the side that faces the camera. In between, take the side you see more of.
+- **Number plate**: only when every character can be read.
 
 ## People and vehicles together
 
@@ -869,6 +1001,25 @@ Zoom in for the small ones, and leave out anything smaller than about 8 pixels. 
         'traffic sign',
       ],
       minBoxSize: 8,
+      attributes: {
+        car: [
+          cutOff,
+          facing,
+          { key: 'plate', label: 'Number plate', type: 'short_text', required: false },
+        ],
+        'truck or bus': [cutOff, facing],
+        person: [cutOff],
+        'bicycle or motorbike': [cutOff],
+        'traffic light': [
+          {
+            key: 'light',
+            label: 'Light',
+            type: 'single_choice',
+            choices: ['red', 'amber', 'green', 'off or not visible'],
+            required: true,
+          },
+        ],
+      },
     },
   }),
   examples: [{ image_url: '/demo/street-1.svg' }, { image_url: '/demo/street-3.svg' }],
@@ -882,6 +1033,7 @@ export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [
   invoice,
   imageQuality,
   newsEntities,
+  productCategories,
   reviewSentiment,
   streetObjects,
 ];

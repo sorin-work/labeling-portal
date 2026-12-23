@@ -414,7 +414,14 @@ export async function seedBoxActivity(prisma: PrismaClient, projectId: string, i
       imageWidth: 640,
       imageHeight: 400,
       boxes: [
-        { x: 40 + i * 30, y: 270, w: 112, h: 52, label: 'car' },
+        {
+          x: 40 + i * 30,
+          y: 270,
+          w: 112,
+          h: 52,
+          label: 'car',
+          attributes: { paint: i === 0 ? 'orange' : 'blue', half_hidden: i === 1 },
+        },
         { x: 400 - i * 50, y: 195, w: 22, h: 70, label: 'person' },
       ],
     };

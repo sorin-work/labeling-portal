@@ -1,15 +1,19 @@
+import type { ConsensusSource } from './adjudication';
 import type {
   Answer,
   BboxAnswer,
+  Box,
   ClassificationAnswer,
   ConversationAnswer,
   NerAnswer,
   PairwiseAnswer,
 } from './answers';
+import { describeAttributes, hasAttributes, type AttributeValues } from './attributes';
 import { ratingOf } from './conversation';
 import { toCsvLine, type CsvCell } from './csv';
 import { formInputs, valueOf } from './form-answer';
 import type { FormAnswer, FormValue } from './form-schema';
+import { isTree, labelNames, PATH_SEPARATOR } from './label-tree';
 import { spanText } from './spans';
 import type { SchemaKind, TaskSchema } from './task-schema';
 import { bioTags } from './tokenize';
@@ -49,8 +53,8 @@ export type ExportTask = {
   data: Record<string, unknown>;
   status: string;
   consensus: Answer | null;
-  /** where the consensus came from: the accepted answers, or a reviewer in adjudication */
-  consensusSource?: 'majority' | 'adjudicated' | null;
+  /** where the consensus came from: the accepted answers, a reviewer in adjudication, or another tool */
+  consensusSource?: ConsensusSource | null;
   agreement: number | null;
   annotations: ExportAnnotation[];
   /** the task's suggested answer and where it came from; never an annotation */
@@ -86,6 +90,8 @@ export type ExportFormat = {
    * answers, and the loader then leaves the rest of the columns alone.
    */
   needs: 'annotations' | 'labels';
+  /** what becomes of the attributes of boxes and entities; said where a project has some */
+  attributes?: string;
   /** a zip with a file per task; such an export has a limit on how many tasks it takes */
   archive?: boolean;
   write: Writer;
@@ -102,13 +108,27 @@ export function finalLabel(task: ExportTask): Answer | null {
 
 // JSON Lines ----------------------------------------------------------------
 
-/** Adds the covered text to each span so exports are readable on their own. */
+/**
+ * Adds what makes an answer readable on its own: the covered text to each
+ * span, and the way to each label of a tree and its name. A list of labels is
+ * readable as it is.
+ */
 export function withSpanText(
   schema: TaskSchema,
   data: Record<string, unknown>,
   answer: Answer | null,
 ) {
-  if (!answer || schema.kind !== 'ner') return answer;
+  if (!answer) return answer;
+  if ('labels' in schema && isTree(schema.labels)) {
+    const tree = schema.labels;
+    const { labels } = answer as ClassificationAnswer;
+    return {
+      labels,
+      paths: labels.map((id) => labelNames(tree, id)),
+      names: labels.map((id) => labelNames(tree, id).at(-1)),
+    };
+  }
+  if (schema.kind !== 'ner') return answer;
   const text = String(data[schema.textField] ?? '');
   return {
     spans: (answer as NerAnswer).spans.map((s) => ({ ...s, text: spanText(text, s) })),
@@ -168,7 +188,7 @@ export function answerColumns(schema: TaskSchema): string[] {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
-      return ['labels'];
+      return isTree(schema.labels) ? ['labels', 'label_paths', 'label_names'] : ['labels'];
     case 'ner':
       return ['entities'];
     case 'pairwise':
@@ -210,11 +230,26 @@ export function answerCells(
   if (!answer) return empty;
   switch (schema.kind) {
     case 'text_classification':
-    case 'image_classification':
-      return [(answer as ClassificationAnswer).labels.join('|')];
+    case 'image_classification': {
+      const { labels } = answer as ClassificationAnswer;
+      if (!isTree(schema.labels)) return [labels.join('|')];
+      const names = labels.map((id) => labelNames(schema.labels, id));
+      return [
+        labels.join('|'),
+        names.map((path) => path.join(PATH_SEPARATOR)).join('|'),
+        names.map((path) => path.at(-1)).join('|'),
+      ];
+    }
     case 'ner': {
       const text = String(data[schema.textField] ?? '');
-      return [(answer as NerAnswer).spans.map((s) => `${s.label}:${spanText(text, s)}`).join('; ')];
+      return [
+        (answer as NerAnswer).spans
+          .map((s) => {
+            const said = describeAttributes(schema, s);
+            return `${s.label}:${spanText(text, s)}${said && ` (${said})`}`;
+          })
+          .join('; '),
+      ];
     }
     case 'pairwise': {
       const p = answer as PairwiseAnswer;
@@ -355,6 +390,8 @@ type CocoAnnotation = {
   bbox: [number, number, number, number];
   area: number;
   iscrowd: 0;
+  /** by their keys; only there when something was said about the box */
+  attributes?: AttributeValues;
 };
 
 export type CocoDataset = {
@@ -393,6 +430,7 @@ class CocoBuilder {
         bbox: [box.x, box.y, box.w, box.h],
         area: Math.round(box.w * box.h * 10) / 10,
         iscrowd: 0,
+        ...(box.attributes ? { attributes: box.attributes } : {}),
       });
     }
     return {
@@ -535,7 +573,10 @@ export class UniqueNames {
 
 const round6 = (n: number) => String(Math.round(n * 1e6) / 1e6);
 
-/** YOLO label lines: class index, then centre and size as shares of the image. */
+/**
+ * YOLO label lines: class index, then centre and size as shares of the image.
+ * A line has no place for anything else, so attributes are left out.
+ */
 export function yoloLabels(labels: string[], answer: BboxAnswer): string {
   const lines: string[] = [];
   for (const box of answer.boxes) {
@@ -570,6 +611,17 @@ function xml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** What is said about a box, in the element other tools write for it too. */
+function vocAttributes(box: Box): string {
+  const values = Object.entries(box.attributes ?? {});
+  if (values.length === 0) return '';
+  const lines = values.map(
+    ([key, value]) =>
+      `      <attribute>\n        <name>${xml(key)}</name>\n        <value>${xml(String(value))}</value>\n      </attribute>\n`,
+  );
+  return `    <attributes>\n${lines.join('')}    </attributes>\n`;
+}
+
 /** One Pascal VOC annotation file. Corners are whole pixels, counted from 0. */
 export function vocXml(fileName: string, image: string, answer: BboxAnswer): string {
   const objects = answer.boxes
@@ -579,7 +631,7 @@ export function vocXml(fileName: string, image: string, answer: BboxAnswer): str
         `    <truncated>0</truncated>\n    <difficult>0</difficult>\n    <bndbox>\n` +
         `      <xmin>${Math.round(box.x)}</xmin>\n      <ymin>${Math.round(box.y)}</ymin>\n` +
         `      <xmax>${Math.round(box.x + box.w)}</xmax>\n      <ymax>${Math.round(box.y + box.h)}</ymax>\n` +
-        `    </bndbox>\n  </object>\n`,
+        `    </bndbox>\n${vocAttributes(box)}  </object>\n`,
     )
     .join('');
   return (
@@ -671,6 +723,7 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
     name: 'coco',
     label: 'COCO',
     hint: 'Object detection dataset from the consensus boxes.',
+    attributes: 'What is said about a box is in its “attributes”.',
     kinds: ['bbox'],
     contentType: 'application/json; charset=utf-8',
     extension: 'coco.json',
@@ -681,6 +734,7 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
     name: 'yolo',
     label: 'YOLO',
     hint: 'A zip with one label file per image, classes.txt and a manifest.',
+    attributes: 'The format has no place for attributes: they are left out.',
     kinds: ['bbox'],
     contentType: 'application/zip',
     extension: 'yolo.zip',
@@ -692,6 +746,7 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
     name: 'voc',
     label: 'Pascal VOC',
     hint: 'A zip with one XML file per image and a manifest.',
+    attributes: 'What is said about a box is in the “attributes” of its object.',
     kinds: ['bbox'],
     contentType: 'application/zip',
     extension: 'voc.zip',
@@ -703,6 +758,7 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
     name: 'conll',
     label: 'CoNLL (BIO tags)',
     hint: 'One token and its tag per line, from the consensus spans.',
+    attributes: 'The format has no place for attributes: they are left out.',
     kinds: ['ner'],
     contentType: 'text/plain; charset=utf-8',
     extension: 'conll',
@@ -711,9 +767,20 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
   },
 ];
 
-/** The formats a project of this kind can be exported in, in the order the page lists them. */
-export function exportFormatsFor(kind: SchemaKind): ExportFormat[] {
-  return EXPORT_FORMATS.filter((format) => !format.kinds || format.kinds.includes(kind));
+/**
+ * The formats a project of this kind can be exported in, in the order the page
+ * lists them. With the whole schema their words also say what becomes of its
+ * attributes.
+ */
+export function exportFormatsFor(project: SchemaKind | TaskSchema): ExportFormat[] {
+  const kind = typeof project === 'string' ? project : project.kind;
+  const asked = typeof project !== 'string' && hasAttributes(project);
+  return EXPORT_FORMATS.filter((format) => !format.kinds || format.kinds.includes(kind)).map(
+    (format) =>
+      asked && format.attributes
+        ? { ...format, hint: `${format.hint} ${format.attributes}` }
+        : format,
+  );
 }
 
 export function findExportFormat(name: string): ExportFormat | null {

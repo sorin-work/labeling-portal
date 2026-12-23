@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router';
 
 import { Badge, cx } from '~/components/ui';
+import { CLIENT_PAGES } from '~/domain/pages';
 import { requireUser } from '~/lib/auth.server';
 import { KIND_NAMES } from '~/lib/format';
 import { requireClientProject } from '~/models/client-access.server';
@@ -18,11 +19,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export default function ClientProject({ loaderData }: Route.ComponentProps) {
   const { project, audits, openQuestions } = loaderData;
   const base = `/client/projects/${project.id}`;
-  const tabs = [
-    { to: base, label: 'Overview', count: 0 },
-    { to: `${base}/questions`, label: 'Questions', count: openQuestions },
-    ...(audits > 0 ? [{ to: `${base}/quality`, label: 'Quality', count: 0 }] : []),
-  ];
+  const tabs = CLIENT_PAGES.filter((page) => page.when !== 'sharedAudits' || audits > 0).map(
+    ({ key, path, label }) => ({
+      to: `${base}${path}`,
+      label,
+      count: key === 'questions' ? openQuestions : 0,
+    }),
+  );
   return (
     <div>
       <div className="mb-6">

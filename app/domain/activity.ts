@@ -15,6 +15,7 @@ import { checkTitle } from './checks';
 import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { describeRunEvent, describeSuggestChanges } from './llm-suggest';
+import { toolName } from './moving/common';
 import { centsToDecimal, formatCents } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
@@ -83,6 +84,8 @@ export const ACTIVITY_ACTIONS = {
   'account.password_link': 'Password set with a link from a mail',
   'account.two_step': 'Two-step sign-in turned on or off',
   'person.two_step_reset': 'Two-step sign-in reset by an admin',
+  'org.created': 'Organisation made',
+  'org.start_list': 'List of first steps put away',
   'org.two_step_rule': 'Two-step rule changed',
   'org.mail_hour': 'Hour of the daily mail changed',
   'token.created': 'API token made',
@@ -93,7 +96,18 @@ export const ACTIVITY_ACTIONS = {
   'dataset.created': 'Version of the dataset made',
   'dataset.renamed': 'Version of the dataset renamed',
   'dataset.deleted': 'Version of the dataset deleted',
+  'model_run.created': 'Model run uploaded',
+  'model_run.renamed': 'Model run renamed',
+  'model_run.deleted': 'Model run deleted',
   'export.labels': 'Labels downloaded',
+  'export.scheduled_file': 'File of a scheduled export downloaded',
+  'scheduled_export.created': 'Scheduled export made',
+  'scheduled_export.changed': 'Scheduled export changed',
+  'scheduled_export.switched': 'Scheduled export turned on or off',
+  'scheduled_export.started_over': 'Scheduled export starts over',
+  'scheduled_export.started': 'Scheduled export started by hand or by an automation',
+  'scheduled_export.written': 'Scheduled export wrote a file',
+  'scheduled_export.removed': 'Scheduled export removed',
   'export.quality': 'Quality table downloaded',
   'export.model_results': 'Results by model downloaded',
   'export.payouts': 'Pay report downloaded',
@@ -305,6 +319,13 @@ function describeDuplicateRows(d: Record<string, unknown>): string {
   return typeof d.duplicates === 'number' ? `, ${d.duplicates} of them there already` : '';
 }
 
+/** Where work that was moved over came from. */
+function describeMoved(d: Record<string, unknown>): string {
+  if (typeof d.from !== 'string') return '';
+  const finished = typeof d.finished === 'number' && d.finished > 0 ? d.finished : 0;
+  return ` from ${toolName(d.from)}${finished ? `, ${finished} of them finished there` : ''}`;
+}
+
 /** One person, or the two something is about. */
 const bothOf = (d: Detail, who: string) =>
   typeof d.otherName === 'string' ? `${who} and ${d.otherName}` : who;
@@ -406,7 +427,7 @@ function sentenceOf(action: string, d: Detail): string {
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
-      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}${describeDuplicateRows(d)}`;
+      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${describeMoved(d)}${d.via === 'api' ? ' through the API' : ''}${describeDuplicateRows(d)}`;
     case 'batch.deleted':
       return `deleted ${typeof d.name === 'string' ? `the batch “${d.name}” of` : 'a batch of'} ${plural(d.tasks, 'task')}`;
     case 'batch.priority':
@@ -431,7 +452,7 @@ function sentenceOf(action: string, d: Detail): string {
       const from = Array.isArray(d.from)
         ? (d.from as Array<{ name?: unknown; tasks?: unknown }>)
         : [];
-      return `moved ${plural(d.tasks, 'task')} to “${String(d.to)}” from ${
+      return `moved ${plural(d.tasks, 'task')} to ${d.newBatch ? 'the new batch ' : ''}“${String(d.to)}” from ${
         from.map((b) => `“${String(b.name)}” (${String(b.tasks)})`).join(', ') || 'other batches'
       }${typeof d.numbers === 'string' ? `: ${d.numbers}` : ''}`;
     }
@@ -535,6 +556,10 @@ function sentenceOf(action: string, d: Detail): string {
       return d.on === false ? 'turned off two-step sign-in' : 'turned on two-step sign-in';
     case 'person.two_step_reset':
       return `reset the two-step sign-in of ${who}`;
+    case 'org.created':
+      return `made the organisation “${String(d.name)}”`;
+    case 'org.start_list':
+      return 'put away the list of first steps';
     case 'org.two_step_rule':
       return d.required === false
         ? 'stopped requiring two-step sign-in for admins and project managers'
@@ -565,6 +590,14 @@ function sentenceOf(action: string, d: Detail): string {
         : `renamed version ${String(d.number)} of the dataset from “${String(d.from)}” to “${String(d.name)}”`;
     case 'dataset.deleted':
       return `deleted version ${String(d.number)} of the dataset, “${String(d.name)}”, with ${plural(d.tasks, 'task')}`;
+    case 'model_run.created':
+      return `uploaded the model run “${String(d.name)}”, ${plural(d.lines, 'line')}, to compare it with ${typeof d.version === 'number' ? `version ${d.version} of the dataset` : d.batch ? `the batch “${String(d.batch)}”` : 'the finished tasks'}`;
+    case 'model_run.renamed':
+      return d.from === d.name
+        ? `changed the note of the model run “${String(d.name)}”`
+        : `renamed the model run “${String(d.from)}” to “${String(d.name)}”`;
+    case 'model_run.deleted':
+      return `deleted the model run “${String(d.name)}” with ${plural(d.answers, 'answer')}`;
     case 'export.labels':
       return `downloaded the labels${project}${typeof d.version === 'number' ? ` of version ${d.version} of the dataset` : ''}${typeof d.part === 'string' ? ` (${d.part})` : ''} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}${d.via === 'client' ? ', as a client' : ''}`;
     case 'export.quality':
@@ -618,6 +651,33 @@ function sentenceOf(action: string, d: Detail): string {
           ? `, ${d.items - d.audited} not audited`
           : ''
       }`;
+    case 'export.scheduled_file':
+      return `downloaded the file ${String(d.file)}${
+        d.part === 'taken-back' ? ' (what was taken back)' : ''
+      } of the scheduled export “${String(d.name)}”`;
+    // what is in it and when, as the sentence its page shows
+    case 'scheduled_export.created':
+      return `made the scheduled export “${String(d.name)}”: ${String(d.rule)}`;
+    case 'scheduled_export.changed':
+      return `changed the scheduled export “${String(d.name)}”${
+        typeof d.from === 'string' ? `, which was called “${d.from}”` : ''
+      }: ${String(d.rule)}`;
+    case 'scheduled_export.switched':
+      return `turned the scheduled export “${String(d.name)}” ${d.on === false ? 'off' : 'on'}`;
+    case 'scheduled_export.started_over':
+      return `let the next file of the scheduled export “${String(d.name)}” hold everything again`;
+    case 'scheduled_export.started':
+      return `started the scheduled export “${String(d.name)}”${
+        typeof d.what === 'string' ? `, since ${d.what}` : ''
+      }`;
+    case 'scheduled_export.written':
+      return `wrote ${plural(d.tasks, 'task')} to the file storage${
+        typeof d.takenBack === 'number' && d.takenBack > 0
+          ? ` and named ${plural(d.takenBack, 'task')} that no longer ${d.takenBack === 1 ? 'counts' : 'count'}`
+          : ''
+      }${d.annotators === 'email' ? ', with the email addresses of the annotators' : ''}`;
+    case 'scheduled_export.removed':
+      return `removed the scheduled export “${String(d.name)}” and its files`;
     case 'export.quality_audit':
       return `downloaded the results of the quality audit “${String(d.name)}”${d.open === true ? ' while it was open' : ''}`;
     // the rule is kept as its sentence, with the names as they were

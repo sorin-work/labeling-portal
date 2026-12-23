@@ -133,9 +133,14 @@ export const PROJECT_PARTS = {
   // the labels of this project
   datasetVersions: 'own',
   datasetAnswers: 'own',
+  // a model's answers to the tasks of this project
+  modelRuns: 'own',
   // they belong to its tasks
   storedFiles: 'own',
   fileUploads: 'own',
+  // where data goes by itself is decided per project, and their filters name its batches
+  exportSchedules: 'own',
+  exportRuns: 'own',
 } as const satisfies Record<ProjectPart, Fate>;
 
 type PartsWith<F extends Fate> = {

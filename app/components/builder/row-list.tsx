@@ -39,6 +39,7 @@ export function RowList({
   onRemove,
   say,
   row,
+  under,
   footer,
 }: {
   legend: string;
@@ -55,6 +56,8 @@ export function RowList({
   onRemove: (index: number) => void;
   say: (said: string) => void;
   row: (index: number, box: RowBox) => ReactNode;
+  /** more about a row, under it and its buttons, as wide as the list */
+  under?: (index: number) => ReactNode;
   footer?: ReactNode;
 }) {
   const list = useRef<HTMLOListElement>(null);
@@ -70,7 +73,10 @@ export function RowList({
     if (!want) return;
     wanted.current = null;
     const item = list.current?.children[Math.min(want.row, count - 1)];
-    const target = item?.querySelector<HTMLElement>(`[data-part="${want.part}"]`);
+    // a row can hold a list of its own, whose buttons have the same names
+    const target = [
+      ...(item?.querySelectorAll<HTMLElement>(`[data-part="${want.part}"]`) ?? []),
+    ].find((element) => element.closest('ol') === list.current);
     (target ?? add.current)?.focus();
   });
 
@@ -138,44 +144,44 @@ export function RowList({
           <li
             key={index}
             {...drag.item(index)}
-            className={cx(
-              'relative flex items-start gap-1 rounded-md',
-              drag.dragging === index && 'opacity-50',
-            )}
+            className={cx('relative rounded-md', drag.dragging === index && 'opacity-50')}
           >
             {drag.line === index && <DropLine />}
             {drag.line === count && index === count - 1 && <DropLine below />}
-            <span
-              {...drag.grip(index)}
-              title="Drag to move"
-              className="hidden h-9 w-5 shrink-0 cursor-grab items-center justify-center text-slate-500 [@media(pointer:fine)]:flex"
-            >
-              <Icon of="grip" />
-            </span>
-            <div className="min-w-0 flex-1">{row(index, box(index))}</div>
-            <div className="flex shrink-0 pt-0.5">
-              <SignButton
-                label={`Move ${nameOf(index)} up`}
-                sign={<Icon of="up" />}
-                part="up"
-                off={index === 0}
-                onClick={() => move(index, index - 1, 'up')}
-              />
-              <SignButton
-                label={`Move ${nameOf(index)} down`}
-                sign={<Icon of="down" />}
-                part="down"
-                off={index === count - 1}
-                onClick={() => move(index, index + 1, 'down')}
-              />
-              <SignButton
-                label={`Remove ${nameOf(index)}`}
-                sign={<Icon of="remove" />}
-                part="remove"
-                danger
-                onClick={() => remove(index, 'remove')}
-              />
+            <div className="flex items-start gap-1">
+              <span
+                {...drag.grip(index)}
+                title="Drag to move"
+                className="hidden h-9 w-5 shrink-0 cursor-grab items-center justify-center text-slate-500 [@media(pointer:fine)]:flex"
+              >
+                <Icon of="grip" />
+              </span>
+              <div className="min-w-0 flex-1">{row(index, box(index))}</div>
+              <div className="flex shrink-0 pt-0.5">
+                <SignButton
+                  label={`Move ${nameOf(index)} up`}
+                  sign={<Icon of="up" />}
+                  part="up"
+                  off={index === 0}
+                  onClick={() => move(index, index - 1, 'up')}
+                />
+                <SignButton
+                  label={`Move ${nameOf(index)} down`}
+                  sign={<Icon of="down" />}
+                  part="down"
+                  off={index === count - 1}
+                  onClick={() => move(index, index + 1, 'down')}
+                />
+                <SignButton
+                  label={`Remove ${nameOf(index)}`}
+                  sign={<Icon of="remove" />}
+                  part="remove"
+                  danger
+                  onClick={() => remove(index, 'remove')}
+                />
+              </div>
             </div>
+            {under?.(index)}
           </li>
         ))}
       </ol>

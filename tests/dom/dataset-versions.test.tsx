@@ -48,6 +48,7 @@ function exportPage(dataset: Partial<Data<typeof exportLoader>['dataset']>) {
     total: 2000,
     batches: [{ id: 'b1', name: 'May' }],
     dataset: { canMake: true, versions: [], comparable: [], page: paginate(0, 1, 10), ...dataset },
+    scheduled: { exports: [], storage: false },
   };
   return renderPage({
     path: 'export',
@@ -67,6 +68,7 @@ function versionPage(
     projectId: 'p1',
     can: { change: true, delete: true },
     version: {
+      id: 'v3',
       number: 3,
       name: 'May delivery',
       note: 'For the pilot',

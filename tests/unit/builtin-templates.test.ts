@@ -4,12 +4,13 @@ import { describe, expect, it } from 'vitest';
 
 import { BUILTIN_TEMPLATES } from '~/domain/builtin-templates';
 import { parseImport } from '~/domain/import';
+import { labelIds, labelNames } from '~/domain/label-tree';
 import { pictureHosts, renderMarkdown } from '~/domain/markdown';
 import { imageFields } from '~/domain/task-schema';
 import { readTemplateFile, writeTemplateFile } from '~/domain/template-file';
 
 describe('the templates that come with the app', () => {
-  it('has the ones the roadmap asked for and one for conversations, each with a name of its own', () => {
+  it('has the ones the roadmap asked for, one for conversations and one with a tree of labels, each with a name of its own', () => {
     expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual([
       'Chat response rating',
       'Conversations with an assistant',
@@ -18,6 +19,7 @@ describe('the templates that come with the app', () => {
       'Fields of an invoice',
       'Image quality',
       'Named entities in news',
+      'Product categories',
       'Sentiment of reviews',
       'Objects in street scenes',
     ]);
@@ -54,7 +56,10 @@ describe('the templates that come with the app', () => {
         expect(pictureHosts(setup.instructions)).toEqual([]);
         // the labels annotators choose from are explained
         if ('labels' in setup.schema) {
-          for (const label of setup.schema.labels) expect(setup.instructions).toContain(label);
+          const { labels } = setup.schema;
+          for (const id of labelIds(labels)) {
+            expect(setup.instructions).toContain(labelNames(labels, id).at(-1));
+          }
         }
         if (setup.schema.kind === 'conversation') {
           for (const tag of setup.schema.tags) expect(setup.instructions).toContain(tag);

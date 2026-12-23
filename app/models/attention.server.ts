@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+
 import { coverageProblem } from '~/domain/audience';
 import { backupAttention, type BackupAttention } from '~/domain/backups';
 import { isGoldFlagged } from '~/domain/gold';
@@ -51,6 +53,7 @@ export type LastBackup = { file: string | null; finishedAt: Date } | null;
  */
 export async function backupStatus(
   now = new Date(),
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ items: BackupAttention[]; lastGood: LastBackup } | null> {
   const select = {
     finishedAt: true,
@@ -62,8 +65,8 @@ export async function backupStatus(
   const [latest, lastGood] = await Promise.all([
     // newest by when it was written, not by the backup container's clock:
     // one row from a clock that ran ahead would hide every later one
-    prisma.backupRun.findFirst({ orderBy: { id: 'desc' }, select }),
-    prisma.backupRun.findFirst({ where: { ok: true }, orderBy: { id: 'desc' }, select }),
+    db.backupRun.findFirst({ orderBy: { id: 'desc' }, select }),
+    db.backupRun.findFirst({ where: { ok: true }, orderBy: { id: 'desc' }, select }),
   ]);
   if (!latest) return null;
   return {
@@ -87,11 +90,21 @@ export async function needsAttention(
 ): Promise<AttentionItem[]> {
   const projects = await prisma.project.findMany({
     where: { orgId, status: 'ACTIVE' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
     select: { id: true, name: true },
   });
   if (projects.length === 0) return [];
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const ids = projects.map((p) => p.id);
+  // by the name of the project: the database groups in any order it likes
+  const inOrder = <T extends { projectId: string; userId?: string }>(rows: T[]) => {
+    const place = new Map(ids.map((id, i) => [id, i]));
+    return rows.sort(
+      (a, b) =>
+        place.get(a.projectId)! - place.get(b.projectId)! ||
+        (a.userId ?? '').localeCompare(b.userId ?? ''),
+    );
+  };
 
   const [proposals, stale, gold, coverage, signs] = await Promise.all([
     prisma.automationProposal.groupBy({
@@ -144,19 +157,19 @@ export async function needsAttention(
   const userNames = new Map(users.map((u) => [u.id, u.name]));
 
   return [
-    ...proposals.map((p) => ({
+    ...inOrder(proposals).map((p) => ({
       kind: 'proposals' as const,
       projectId: p.projectId,
       projectName: names.get(p.projectId) ?? '',
       count: p._count._all,
     })),
-    ...stale.map((s) => ({
+    ...inOrder(stale).map((s) => ({
       kind: 'stale-reviews' as const,
       projectId: s.projectId,
       projectName: names.get(s.projectId) ?? '',
       count: s._count._all,
     })),
-    ...lowGold.map((g) => ({
+    ...inOrder(lowGold).map((g) => ({
       kind: 'low-gold' as const,
       projectId: g.projectId,
       projectName: names.get(g.projectId) ?? '',

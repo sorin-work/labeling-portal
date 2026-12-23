@@ -4,7 +4,7 @@ import type { MetaFunction } from 'react-router';
 import { useKeyNeighbour } from '~/components/labeling/use-hotkeys';
 
 import { Demo } from '../demo';
-import { doc, REPO, SITE_URL } from '../links';
+import { DEMO_URL, doc, REPO, SITE_URL } from '../links';
 
 const TITLE = 'Labeling Portal: run your own data labeling team';
 const DESCRIPTION =
@@ -34,7 +34,7 @@ const STEPS = [
   ['Pay', 'By the task or by the hour, with bonuses. A closed period is never paid twice.'],
   [
     'Export',
-    'JSON Lines, CSV, COCO, YOLO, Pascal VOC or CoNLL, also as a version that never changes.',
+    'JSON Lines, CSV, COCO, YOLO, Pascal VOC or CoNLL, on a schedule or as a version that never changes.',
   ],
 ];
 
@@ -47,7 +47,8 @@ const FEATURES = [
     text: 'Put texts, pictures and questions on a page and try it on a real task before anyone else sees it.',
     points: [
       'Seven kinds of task, from labels and entities to boxes, chats and your own forms',
-      'Nine templates to start from, and your own to reuse',
+      'Up to 2,000 labels in a tree, and questions about each box or entity',
+      'Ten templates to start from, and your own to reuse',
       'Rules that stop or warn before a bad answer is handed in',
     ],
   },
@@ -73,6 +74,7 @@ const FEATURES = [
       'Gold tasks are scored by themselves, and a test can come before the first task',
       'Agreement as Cohen’s and Fleiss’ kappa',
       'Audits give an error rate with its likely range',
+      'How often a model is right, label by label, with the tasks behind each number',
       'Signs of careless work, for a manager to look into',
     ],
   },
@@ -120,15 +122,23 @@ const QUESTIONS: Array<[string, ReactNode]> = [
   [
     'What can it not do yet?',
     <>
-      Video, audio, PDFs and polygons, and single sign-on. Starting without the demo team still
-      takes a step by hand. All of it is on the <A href={doc('ROADMAP.md')}>roadmap</A>.
+      Video, audio, PDFs and polygons, and single sign-on. All of it is on the{' '}
+      <A href={doc('ROADMAP.md')}>roadmap</A>.
     </>,
   ],
   [
     'Can it talk to my other systems?',
     <>
-      Yes. A <A href={doc('docs/api.md')}>JSON API</A> sets up projects, imports and exports, and
-      signed webhooks tell about finished tasks and batches.
+      Yes. A <A href={doc('docs/api.md')}>JSON API</A> sets up projects, imports and exports, a{' '}
+      <A href={doc('docs/python.md')}>Python client</A> does so from a script, and signed webhooks
+      tell about finished tasks and batches.
+    </>,
+  ],
+  [
+    'We have labels in another tool. Do we start from zero?',
+    <>
+      No. Labels from Label Studio, COCO, YOLO, CoNLL and Hugging Face{' '}
+      <A href={doc('docs/moving-over.md')}>come over</A> as finished tasks.
     </>,
   ],
   [
@@ -158,6 +168,11 @@ function H2({ children, className = '' }: { children: ReactNode; className?: str
     </h2>
   );
 }
+
+const FIRST =
+  'flex min-h-12 items-center rounded-lg bg-marker px-5 font-semibold text-slate-900 hover:bg-yellow-200';
+const SECOND =
+  'flex min-h-12 items-center rounded-lg px-5 font-semibold ring-1 ring-indigo-300 hover:bg-white/10';
 
 export default function Home() {
   // the demo only gets the keys while someone is using it
@@ -194,16 +209,15 @@ export default function Home() {
               pay people and export. It is open source and runs on your own server.
             </p>
             <p className="flex flex-wrap gap-3">
-              <a
-                href="#run"
-                className="flex min-h-12 items-center rounded-lg bg-marker px-5 font-semibold text-slate-900 hover:bg-yellow-200"
-              >
+              {DEMO_URL && (
+                <a href={`${DEMO_URL}/try`} className={FIRST}>
+                  Try it
+                </a>
+              )}
+              <a href="#run" className={DEMO_URL ? SECOND : FIRST}>
                 Run it yourself
               </a>
-              <a
-                href={REPO}
-                className="flex min-h-12 items-center rounded-lg px-5 font-semibold ring-1 ring-indigo-300 hover:bg-white/10"
-              >
+              <a href={REPO} className={SECOND}>
                 See the code
               </a>
             </p>

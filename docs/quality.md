@@ -120,6 +120,7 @@ scored from 0 to 1:
 
 - **Classification**: 1 for the same labels; otherwise the overlap of the two
   label sets (Jaccard).
+- **Labels in a tree**: what both answers share, see below.
 - **Entities**: F1 over spans that match exactly (start, end and type).
 - **Pairwise**: 1 for the same preference, 0.5 when one side is a tie, else 0.
 - **Boxes**: F1 over boxes matched one to one with the same label and an
@@ -138,6 +139,36 @@ scored from 0 to 1:
   turn and then over the turns. The turns together, the ratings of the whole
   and the turn where it went wrong (right or wrong) count the same. Rewrites
   are never scored.
+
+**Attributes** of boxes and entities are not in the score. It is about the
+place and the label, and a box that was missed would otherwise be wrong once
+for itself and again for everything that is said about it. They are counted
+on their own (`scoreAttributes`), on the objects both answers have: how many
+of the values the gold answer gives are the same, texts compared without
+regard to capitals and spaces. A value the annotator left open counts as
+wrong, one the gold answer leaves open is not counted. The task page and the
+annotator's gold check say it beside the score ("Attributes 3 of 4"), and the
+quality page adds it up. Nothing else uses it: the qualification test and the
+gold flag go by the score alone.
+
+### Half right in a tree of labels
+
+Where labels are in a tree, the right branch with the wrong label is half
+right. An answer is taken with every branch on its way, and two answers score
+
+`2 x labels on both ways / (labels on the one + labels on the other)`
+
+| Answer                 | Expected                | Shared | Score        |
+| ---------------------- | ----------------------- | ------ | ------------ |
+| Shoes > Boots          | Shoes > Boots           | 2      | 1            |
+| Shoes > Sandals        | Shoes > Boots           | 1      | 2 / 4 = 0.5  |
+| Shoes (stopped there)  | Shoes > Boots           | 1      | 2 / 3 = 0.67 |
+| Shoes > Boots > Hiking | Shoes > Boots > Chelsea | 2      | 4 / 6 = 0.67 |
+| Bags > Other           | Shoes > Other           | 0      | 0            |
+
+With several labels, every label on any way counts once. Only the exact answer
+scores 1, so the quality page and its CSV (`gold_exact`) can say next to the
+average how many gold tasks were exactly right.
 
 The qualification test uses the same scores; the attempt passes when the
 average, in percent, reaches the project's pass mark.
@@ -269,11 +300,23 @@ says so and shows the mean agreement of its completed tasks.
 
 Image classification counts as categorical, like text classification: its
 label sets get kappa. Entity and box projects use F1 between annotators
-instead; the page shows the mean agreement of completed tasks. Which kinds
+instead; the page shows the mean agreement of completed tasks. When the
+project has attributes, a table of its own says for each of them how often two
+annotators who both have the object say the same, and how often the value is
+right on gold tasks (`attributeQuality`, worked out when the page is opened
+from the latest 1,000 tasks of each sort). An object only one of them has is
+in the F1 and not in this table. When both left an attribute open, it is not
+counted. Which kinds
 are categorical is decided by `categoricalValue` in
 `app/domain/agreement.ts`, which names every kind and has no default.
 `isCategorical`, which the quality page asks, is derived from it, so the
 two cannot disagree.
+
+For labels in a tree both kappas are weighted: a pair of answers counts with
+what they share (the score above) in place of 1 or 0, in what was seen and in
+what chance would give. The page shows the plain kappa, for which only the same
+answer counts, next to it. The bands are read from the weighted one. Projects
+with a list of labels have the plain kappa they always had.
 
 ## Quality audits
 
@@ -412,6 +455,10 @@ those with the tasks the model was asked about:
 - The groups differ in nothing but the draw as long as one share was used. When
   the share changed between batches, the batches differ too.
 
+**Work from another tool** ([moving over](moving-over.md)) has no agreement
+here and is in none of the numbers of a person. The page counts such tasks
+among the completed ones and says how many there are.
+
 ## Results by model
 
 For a project that compares two answers, when its settings name the columns
@@ -458,6 +505,71 @@ They do not allow for how hard a model's tasks were.
 
 With more than 40 different names the page shows no order: such a column most
 likely holds something else.
+
+## Model runs
+
+How good a model is on tasks that people labeled. An admin or a project manager
+uploads its answers under Quality, "Model runs". Nobody else sees them.
+
+**The file** is CSV, TSV, JSON or JSON Lines with a line per task. `task_id` is
+the id an export gives. `external_id`, `_id` or `id` is the id from the import,
+or else the task id. The answer is under `prediction` or `_prediction`, in the
+form [an import takes](import-export.md#suggested-answers-_prediction). Lines
+that name no task, or no single one, a task that is not compared, a gold task,
+a task that came before, or that hold an answer the schema does not allow are
+left out and listed with the reason. They do not count as wrong, so look at how
+many there are.
+
+**What it is compared with** is the result of each finished task, as the label
+formats of an export have it. A **version of the dataset** never changes, and
+neither do numbers made with one. The finished tasks **of the project** or **of
+a batch** are the ones of the moment you look. Gold tasks and test questions are
+left out. The page says which it is, how many answers had nothing to be compared
+with and how many results the model gave no answer to.
+
+**Right** is a whole task that would score 1 as a gold task, and the mean score
+is the [gold score](#gold-scores). The range next to the share of tasks right is
+the 95% Wilson interval.
+
+| Kind           | What is compared, and when it is the same                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| One label      | The label                                                                                                   |
+| Several labels | Each label, there or not. Which one was taken for which nobody can say                                      |
+| Entities       | Type, first and last character. The same type on nearly the same spot is counted as missed, and named apart |
+| Boxes          | Label and an overlap of one half (IoU 0.5), one to one, the best pairs first                                |
+| Two responses  | The preference. Rubric scores and reasons are left out                                                      |
+| Form           | Each question the result answers. Numbers have to be equal, free text is left out                           |
+| Conversation   | Each rating, the tags, and the turn where it went wrong. Rewrites are left out                              |
+
+An entity or a box that is left over on both sides and shares half of its place
+with one of another label was taken for something else. A project that asks for
+free text only gets a sentence in place of numbers.
+
+**Per label**: precision is the share of what the model said that is in the
+results, recall the share of the results it found, F1 is 2 × found / (in the
+results + said by the model). With 90 bugs in the results, 80 called a bug and
+72 of those right: precision 72/80 = 90%, recall 72/90 = 80%, F1 144/170 = 85%.
+A dash means there was nothing to divide by. The mean F1 counts rare labels as
+much as frequent ones. For ratings the page says how many steps the model is
+away instead. Up to twelve values stand in a table of what was taken for what;
+with more, each label lists what it was taken for and the most frequent mix-ups
+follow.
+
+**Wrong, people agreed** are the tasks where at least two people gave the
+result, all of them the same, and the model said something else. Look there
+first for what the model has not learned, and at the tasks every model gets
+wrong for results that may be wrong themselves.
+
+**Each number leads to its tasks**, with the result and the model's answer. Tick
+some or take all, and move them to another or a new batch, export them or use
+them as gold. For a second look by people, move them to a new batch and draw a
+[quality audit](#quality-audits) from it. Reviewers and clients can see the name
+of a batch, so do not write into it what the model said.
+
+**Side by side**, runs are compared only on the tasks all of them answered and
+met the same result for; the page says how many that are and how many it leaves
+out. It shows what one got right and the other did not. Look at the ranges
+before you pick a winner: with a hundred tasks, a few points are chance.
 
 ## Checks before a submission
 
@@ -508,9 +620,28 @@ merged:
 - Classification and pairwise: majority vote (no answer on a tie); rubric
   scores are averaged, for the dimensions the rubric has now and over the
   answers that have a score for them.
+- Labels in a tree, one per task: level by level. Of the answers that agree so
+  far, the label most of them have on the next level wins, and stopping at a
+  branch counts as a vote. A tie on any level leaves the task without a
+  consensus. The agreement is the mean of what each answer shares with the
+  result; on a tie, with the answer that shares the most with all of them. Two
+  annotators in the same branch agree 75%, two with nothing in common 50%, as
+  in a list.
+- Labels in a tree, several per task: the labels more than half are behind,
+  where a label also counts for the branches it is in; of these the deepest
+  that can be an answer. The agreement is the mean share of people behind each
+  label on any way.
 - Entities: spans marked by a majority of annotators.
 - Boxes: boxes clustered by label and overlap; clusters drawn by a majority are
   averaged.
+- Attributes of the spans and boxes that were merged: the value most of the
+  annotators who have the object gave. Leaving it open counts like a value, so
+  one of three does not speak for the others. A tie leaves it open, a required
+  one too: an open attribute in a result says that nobody knows, and the task
+  page shows it. Texts are the same when they differ only in capitals and
+  spaces, and the result has the spelling most of them
+  used. With one answer its
+  values are the result.
 - Custom forms: question by question.
   - Single choice and yes/no: the most given answer, none on a tie. Multiple
     choice: the choices more than half picked.
@@ -571,7 +702,7 @@ is sent on like a tie. The number is the agreement each kind already has: the
 share behind the most chosen label or preference for single-label and pairwise
 projects (50% for one against one, 67% for two against one), the mean share
 behind each chosen label for multi-label projects, and span or box F1 averaged
-over every pair of annotators. With an overlap of 1 the setting does nothing.
+over every pair of annotators. Attributes are not part of it. With an overlap of 1 the setting does nothing.
 
 Tasks waiting for adjudication are listed on the **Adjudication** tab, the
 longest waiting first. A task there has no consensus: what a majority of its

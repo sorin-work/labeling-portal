@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { prisma } from '~/lib/db.server';
+import { attributeQuality } from '~/models/attribute-quality.server';
+import { claimNextTask, submitAssignment } from '~/models/queue.server';
 import { recordReview } from '~/models/reviews.server';
 import { loader as qualityLoader } from '~/routes/project-quality';
 
@@ -112,11 +115,84 @@ describe('quality stats', () => {
     expect(quality.agreement.fleiss).toBe(1);
   });
 
+  it('counts attributes apart from the places', async () => {
+    const org = await createOrg();
+    const plain = await createTestProject(org.id);
+    expect(await attributeQuality(plain)).toBeNull();
+
+    const project = await createTestProject(org.id, {
+      overlap: 2,
+      reviewRequired: false,
+      schema: {
+        kind: 'bbox',
+        imageField: 'image',
+        labels: ['car', 'person'],
+        attributes: {
+          car: [
+            { key: 'paint', label: 'Paint', type: 'single_choice', choices: ['red', 'blue'] },
+            { key: 'plate', label: 'Plate', type: 'short_text' },
+          ],
+        },
+      },
+    });
+    const [ordinary, gold] = await createTasks(project.id, [{ image: '1' }, { image: '2' }]);
+    const at = { y: 10, w: 100, h: 100 };
+    const answer = (...paints: Array<string | null>) => ({
+      imageWidth: 1000,
+      imageHeight: 400,
+      boxes: paints.map((paint, i) => ({
+        ...at,
+        x: i * 200,
+        label: 'car',
+        ...(paint ? { attributes: { paint } } : {}),
+      })),
+    });
+    await prisma.task.update({
+      where: { id: gold.id },
+      data: { isGold: true, goldAnswer: answer('red', null) },
+    });
+    const a = await createMember(org.id, 'ANNOTATOR');
+    const b = await createMember(org.id, 'ANNOTATOR');
+    // the third box of the first person has no counterpart, so its paint is not a mistake too
+    const work = {
+      [ordinary.id]: [answer('red', 'blue', 'red'), answer('red', 'red')],
+      [gold.id]: [answer('red', 'blue'), answer('blue', 'red')],
+    };
+    for (const [who, user] of [a, b].entries()) {
+      for (let i = 0; i < 2; i++) {
+        const claim = await claimNextTask(project, user.id);
+        if (!claim.ok) throw new Error('nothing to claim');
+        await submitAssignment(claim.assignment.id, user.id, {
+          answer: work[claim.assignment.taskId][who],
+          activeSeconds: 10,
+          reviewRequired: false,
+        });
+      }
+    }
+    // the places of the gold task are right, whatever the paint is
+    const scores = await prisma.assignment.findMany({ where: { taskId: gold.id } });
+    expect(scores.map((s) => s.goldScore)).toEqual([1, 1]);
+    expect(await attributeQuality(project)).toEqual({
+      capped: false,
+      rows: [
+        {
+          label: 'car',
+          key: 'paint',
+          name: 'Paint',
+          agreement: { same: 1, total: 2 },
+          // the second box is left open in the gold answer, so only the first one counts
+          gold: { same: 1, total: 2 },
+        },
+        { label: 'car', key: 'plate', name: 'Plate', agreement: null, gold: null },
+      ],
+    });
+  });
+
   it('groups skip reasons', async () => {
     const org = await createOrg();
     const project = await createTestProject(org.id);
     await createTasks(project.id, [{ text: '1' }, { text: '2' }, { text: '3' }]);
-    const { claimNextTask, skipAssignment } = await import('~/models/queue.server');
+    const { skipAssignment } = await import('~/models/queue.server');
     for (const reason of [
       'Other: blank page',
       'Other: in French',

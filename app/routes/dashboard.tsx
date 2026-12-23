@@ -1,16 +1,20 @@
 import { Form, Link, redirect } from 'react-router';
 
+import { StartList } from '~/components/start-list';
 import { Badge, Button, Card, EmptyState, StatCard } from '~/components/ui';
 import { startOfUtcDay } from '~/domain/daily-limit';
-import { requireUser } from '~/lib/auth.server';
+import { requireRole, requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
+import { redirectWithFlash } from '~/lib/flash.server';
 import { formatDateTime, KIND_NAMES, STATUS_TONES, titleCase } from '~/lib/format';
+import { badRequest } from '~/lib/http';
 import { can } from '~/lib/permissions';
 import { myStats, reviewerStats } from '~/models/annotator-stats.server';
 import { backupStatus, needsAttention } from '~/models/attention.server';
 import { waitingToRead } from '~/models/instructions.server';
 import { listProjects } from '~/models/projects.server';
 import { countAvailable } from '~/models/queue.server';
+import { putStartListAway, startList } from '~/models/start-list.server';
 
 import type { Route } from './+types/dashboard';
 
@@ -57,6 +61,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     stats,
     attention,
     lastBackup: backups?.lastGood ?? null,
+    firstSteps: membership.role === 'ADMIN' ? await startList(membership.orgId) : null,
     reviewing,
     submittedToday,
     active: active.map((a) => ({ id: a.id, projectName: a.project.name })),
@@ -71,9 +76,17 @@ export async function loader({ request }: Route.LoaderArgs) {
   };
 }
 
+export async function action({ request }: Route.ActionArgs) {
+  const { user, membership } = await requireRole(request, ['ADMIN']);
+  if ((await request.formData()).get('intent') !== 'start-list-away') throw badRequest();
+  await putStartListAway(membership.orgId, user.id);
+  return redirectWithFlash(request, '/', 'The list of first steps is put away.');
+}
+
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
   const {
     user,
+    role,
     canAnnotate,
     submittedToday,
     active,
@@ -81,6 +94,7 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
     stats,
     attention,
     lastBackup,
+    firstSteps,
     reviewing,
   } = loaderData;
   const pct = (v: number | null) => (v === null ? '–' : `${Math.round(v * 100)}%`);
@@ -94,6 +108,8 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
           </p>
         )}
       </div>
+
+      {firstSteps && <StartList list={firstSteps} />}
 
       {stats && stats.submitted > 0 && (
         <section>
@@ -241,6 +257,13 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
               the one that was restored.
             </p>
           )}
+          {role === 'ADMIN' && (
+            <p className="mt-3 text-sm">
+              <Link to="/server" className="text-indigo-700 hover:underline">
+                How the server is doing
+              </Link>
+            </p>
+          )}
         </Card>
       )}
 
@@ -266,9 +289,11 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
         </h2>
         {projects.length === 0 ? (
           <EmptyState title="Nothing here yet">
-            {canAnnotate
-              ? 'A project manager needs to add you to a project before you can start.'
-              : 'Projects you can see will show up here.'}
+            {can(role, 'manageProjects')
+              ? 'Projects show up here once there are some.'
+              : canAnnotate
+                ? 'A project manager needs to add you to a project before you can start.'
+                : 'Projects you can see will show up here.'}
           </EmptyState>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">

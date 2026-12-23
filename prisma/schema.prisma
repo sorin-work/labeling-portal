@@ -29,6 +29,10 @@ enum ImportFormat {
   JSONL
   JSON
   TSV
+  CONLL
+  YOLO
+  /// from no file: made of tasks that were moved out of other batches
+  TASKS
 }
 
 enum TaskStatus {
@@ -235,6 +239,8 @@ model Organization {
   mailHour        Int                @default(6)
   /// a pay line of more than this many cents, either way, needs a second admin; empty: none does
   payLineLimitCents Int?             @default(10000)
+  /// the first steps are on the dashboard of its admins, until one of them puts the list away
+  startList       Boolean            @default(false)
   createdAt       DateTime           @default(now())
   memberships     Membership[]
   projects        Project[]
@@ -247,6 +253,25 @@ model Organization {
   templates       ProjectTemplate[]
   teams           Team[]
   mailNotices     MailNotice[]
+  demo            DemoOrganization?
+}
+
+/// An organisation of the public demo (`PUBLIC_DEMO`): made ahead with the demo
+/// data, handed to one visitor and removed a day later with everything in it.
+/// Only an empty organisation can get this row, and it is what lets the
+/// database give up the lines of a closed pay run (see the migration).
+model DemoOrganization {
+  orgId     String       @id
+  createdAt DateTime     @default(now())
+  /// the demo data is in; empty while it is being made
+  readyAt   DateTime?
+  /// a visitor has it
+  startedAt DateTime?
+  /// from then on nobody gets in, and a job removes it
+  endsAt    DateTime?
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([startedAt, readyAt])
 }
 
 model User {
@@ -464,6 +489,9 @@ model Project {
   datasetAnswers           DatasetAnswer[]
   storedFiles              StoredFile[]
   fileUploads              FileUpload[]
+  modelRuns                ModelRun[]
+  exportSchedules          ExportSchedule[]
+  exportRuns               ExportRun[]
 
   @@index([orgId])
 }
@@ -580,6 +608,10 @@ model Batch {
   clientRound    Int          @default(0)
   /// rows of the file that were there already, and how many were left out (domain/duplicates.ts)
   duplicates     Json?
+  /// the tool its work was done in, when it was moved over from one (domain/moving)
+  importedFrom   String?
+  /// what that import could not take over, for the batch page
+  importReport   Json?
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
@@ -588,6 +620,7 @@ model Batch {
   suggestionRuns LlmSuggestionRun[]
   clientVerdicts ClientVerdict[]
   clientReturns  ClientReturn[]
+  modelRuns      ModelRun[]
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId])
@@ -734,6 +767,8 @@ model Task {
   adjudicatedById String?
   adjudicatedAt   DateTime?
   adjudicatedNote String?
+  /// the tool the answer was given in, when it was not given here: there is no assignment for it
+  importedFrom    String?
   createdAt       DateTime       @default(now())
   completedAt     DateTime?
   project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -748,6 +783,7 @@ model Task {
   clientReturns   ClientReturn[]
   clientChanges   ClientChange[]
   datasetResults  DatasetResult[]
+  modelAnswers    ModelAnswer[]
 
   @@index([projectId, status, position])
   @@index([projectId, position])
@@ -757,6 +793,8 @@ model Task {
   @@index([batchId, status, isGold, position])
   @@index([goldSourceId])
   @@index([projectId, status, escalatedAt])
+  // and "Task_external_id_idx" on (projectId, left(externalId, 100)), written in SQL
+  // (migration 20261224000068_search): an external id can be longer than an index row
 }
 
 /// Filters, sort and columns of the task table, kept under a name. Private to
@@ -875,6 +913,8 @@ model Assignment {
   @@index([payRunId])
   @@index([projectId, payableAt])
   @@index([projectId, userId, submittedAt])
+  // and "Assignment_ref_idx" on right(id, 6), the reference of a submission: written in SQL
+  // (migration 20261224000068_search), since the schema has no words for it
 }
 
 /// A rule check that found something on a piece of work, once per check and
@@ -1954,6 +1994,7 @@ model DatasetVersion {
   deletedByName String?
   project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   items         DatasetItem[]
+  modelRuns     ModelRun[]
 
   @@unique([projectId, number])
   @@unique([projectId, requestKey])
@@ -2089,4 +2130,188 @@ model FileUpload {
 
   @@index([projectId])
   @@index([userId, createdAt])
+}
+
+/// What the answers of a model are compared with.
+enum ModelRunScope {
+  /// the finished tasks of the project or of one batch, as they are when somebody looks
+  PROJECT
+  BATCH
+  /// a version of the dataset, which never changes
+  VERSION
+}
+
+enum ModelRunState {
+  /// a job reads the file and compares its answers
+  READING
+  READY
+  FAILED
+}
+
+/// The answers of one model to tasks that people labeled, uploaded to see how
+/// good it is (docs/architecture.md, "Comparing a model with the labels"). They
+/// are for managers alone: nothing that hands out, shows or checks work, and no
+/// client page, reads these tables.
+model ModelRun {
+  id            String         @id @default(cuid())
+  projectId     String
+  name          String
+  note          String         @default("")
+  scope         ModelRunScope
+  /// empty for another scope, and once the batch is deleted; its name stays
+  batchId       String?
+  batchName     String?
+  versionId     String?
+  state         ModelRunState  @default(READING)
+  error         String?
+  fileName      String
+  /// lines of the file with something on them, how many were gone through, and how many gave an answer
+  lines         Int            @default(0)
+  done          Int            @default(0)
+  taken         Int            @default(0)
+  /// the lines that were not taken: how many for which reason, and the first of
+  /// them as { line, kind, detail } (domain/model-run-file.ts)
+  refused       Json           @default("{}")
+  problems      Json           @default("[]")
+  /// from the form that made it: the same form posted again finds this run
+  requestKey    String
+  createdById   String
+  createdByName String
+  createdAt     DateTime       @default(now())
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  batch         Batch?         @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  version       DatasetVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  file          ModelRunFile?
+  answers       ModelAnswer[]
+
+  @@unique([projectId, name])
+  @@unique([projectId, requestKey])
+  @@index([batchId])
+  @@index([versionId])
+}
+
+/// The uploaded file, until its answers are read. A table of its own, so that
+/// loading a run never loads it.
+model ModelRunFile {
+  runId String   @id
+  bytes Bytes
+  run   ModelRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+}
+
+/// A model's answer to one task, and what came of comparing it with the result.
+/// The comparison is a copy that is made again when the result changes
+/// (`catchUp` in models/model-runs.server.ts); the result itself is not in it.
+model ModelAnswer {
+  runId     String
+  taskId    String
+  answer    Json
+  /// stands for the result it was compared with last, and for the schema; empty: never compared
+  seen      String?
+  /// a hash of that result, to find out whether two runs met the same one
+  truth     String?
+  /// 0 to 1 as for a gold task, 1 is right; empty: no result, or nothing in it to compare
+  score     Float?
+  /// several people gave the result, and all of them the same
+  agreed    Boolean  @default(false)
+  /// what was taken for what (`RunCell` in domain/model-runs.ts)
+  cells     Json     @default("[]")
+  run       ModelRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([runId, taskId])
+  @@index([taskId])
+}
+
+enum ExportRunState {
+  WAITING
+  RUNNING
+  /// the file is in the storage, or there was nothing new to write
+  DONE
+  FAILED
+}
+
+/// An export the project writes to its file storage by itself
+/// (models/scheduled-exports.server.ts). It runs in nobody's name: whoever made
+/// it can leave, and every manager of the project can change it.
+model ExportSchedule {
+  id            String       @id @default(cuid())
+  projectId     String
+  name          String
+  /// { format, content, query, annotators, versions } (domain/scheduled-exports.ts)
+  settings      Json
+  /// when: a key of EXPORT_DAYS, the day of the month for "month", and the hour in UTC
+  days          String
+  dayOfMonth    Int          @default(1)
+  hour          Int          @default(0)
+  /// a file is removed this many days after it was written
+  keepDays      Int
+  enabled       Boolean      @default(true)
+  /// the next time it is due; empty while it is off or only started by hand
+  nextAt        DateTime?
+  /// failed runs since the last one that worked
+  failures      Int          @default(0)
+  /// goes up when the next file has to hold everything again
+  round         Int          @default(0)
+  /// from the form that made it: the same form posted again finds this one
+  requestKey    String
+  createdByName String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runs          ExportRun[]
+  sent          ExportSent[]
+
+  @@unique([projectId, requestKey])
+  @@index([enabled, nextAt])
+}
+
+/// One time an export was or is to be written: a line of the list on its page.
+model ExportRun {
+  id         String          @id @default(cuid())
+  projectId  String
+  /// empty once the schedule was removed; the file goes then too
+  scheduleId String?
+  /// names what started it, so that one event starts it once
+  eventKey   String
+  /// "time", "hand" or "automation", and the name of the person or the automation
+  cause      String
+  causeName  String?
+  /// the settings of the schedule when this was started: a second try writes the same kind of file
+  settings   Json
+  /// where the file goes. Decided once, so a second try after a crash replaces the first
+  key        String          @unique
+  state      ExportRunState  @default(WAITING)
+  /// size of the file; empty when none was written
+  bytes      BigInt?
+  tasks      Int?
+  /// tasks of earlier files that no longer count, named in a second file
+  takenBack  Int?
+  /// what went wrong, in words of our own
+  error      String?
+  createdAt  DateTime        @default(now())
+  /// the moment the file shows
+  takenAt    DateTime?
+  finishedAt DateTime?
+  /// the file is gone from the storage
+  removedAt  DateTime?
+  project    Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  schedule   ExportSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@unique([scheduleId, eventKey])
+  @@index([projectId])
+  @@index([scheduleId, createdAt])
+  @@index([state])
+}
+
+/// What the files of an "only what is new" export have said about a task so far.
+/// Not a relation to the task: a deleted one has to be named in the next file.
+model ExportSent {
+  scheduleId String
+  taskId     String
+  externalId String?
+  /// a hash of the result as it was sent (`RESULT_MARK`)
+  mark       String
+  schedule   ExportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@id([scheduleId, taskId])
 }

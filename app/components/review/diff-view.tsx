@@ -37,7 +37,10 @@ const CHANGES: Wording = {
   dashed: 'as it was',
 };
 
-const WORDING: Record<CompareKind, Wording> = {
+/** What an answer is compared with; `model` is the answer of a model run next to the result. */
+type DiffKind = CompareKind | 'model';
+
+const WORDING: Record<DiffKind, Wording> = {
   round: CHANGES,
   original: CHANGES,
   suggestion: CHANGES,
@@ -50,6 +53,16 @@ const WORDING: Record<CompareKind, Wording> = {
     then: 'other',
     solid: 'this submission',
     dashed: 'the other answer',
+  },
+  model: {
+    added: 'Only the model has',
+    removed: 'The model left out',
+    changed: 'Different',
+    values: (before, after) => `${after} from the model, ${before} in the result`,
+    now: 'model',
+    then: 'result',
+    solid: 'the model',
+    dashed: 'the result',
   },
 };
 
@@ -78,7 +91,7 @@ export function DiffView({
   schema: TaskSchema;
   data: Record<string, unknown>;
   diff: AnswerDiff;
-  kind: CompareKind;
+  kind: DiffKind;
 }) {
   const wording = WORDING[kind];
   const { entries, same } = diff;
@@ -180,7 +193,12 @@ const Legend = ({ wording }: { wording: Wording }) => (
 function spanNote(entry: DiffEntry, side: 'before' | 'after' | 'both', wording: Wording): string {
   const before = entry.spans?.before?.label;
   const after = entry.spans?.after?.label;
-  if (side === 'both') return `${wording.now} ${after}, ${wording.then} ${before}`;
+  if (side === 'both') {
+    // the same span with the same type: what is said about it differs
+    return after === before
+      ? `${after}: attributes`
+      : `${wording.now} ${after}, ${wording.then} ${before}`;
+  }
   if (entry.change !== 'changed')
     return `${wording[entry.change].toLowerCase()}: ${after ?? before}`;
   return side === 'after' ? `${wording.now} ${after}` : `${wording.then} ${before}`;

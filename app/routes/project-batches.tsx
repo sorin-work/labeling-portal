@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 
 import { Badge, Button, EmptyState } from '~/components/ui';
 import { coverageProblem, describeAudience } from '~/domain/audience';
+import { toolName } from '~/domain/moving/common';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { formatDate } from '~/lib/format';
@@ -23,9 +24,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 export default function ProjectBatches({ loaderData }: Route.ComponentProps) {
   const { projectId, batches } = loaderData;
   const importButton = (
-    <Link to={`/projects/${projectId}/batches/new`}>
-      <Button>Import tasks</Button>
-    </Link>
+    <div className="flex flex-wrap items-center justify-center gap-4">
+      <Link
+        to={`/projects/move?project=${projectId}`}
+        className="text-sm text-indigo-700 hover:underline"
+      >
+        Move work over from another tool
+      </Link>
+      <Link to={`/projects/${projectId}/batches/new`}>
+        <Button>Import tasks</Button>
+      </Link>
+    </div>
   );
 
   if (batches.length === 0) {
@@ -82,7 +91,13 @@ export default function ProjectBatches({ loaderData }: Route.ComponentProps) {
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-slate-500">{batch.format}</td>
+                  <td className="px-4 py-3 text-slate-500">
+                    {batch.format === 'TASKS'
+                      ? '–'
+                      : batch.importedFrom
+                        ? toolName(batch.importedFrom)
+                        : batch.format}
+                  </td>
                   <td className="px-4 py-3 text-slate-500">{formatDate(batch.createdAt)}</td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">

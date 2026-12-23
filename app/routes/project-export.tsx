@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 
 import { VersionsPanel } from '~/components/dataset-versions';
+import { ScheduledExportsPanel } from '~/components/scheduled-exports';
 import { Button, Card } from '~/components/ui';
 import { conllBlock, exportFormatsFor } from '~/domain/export';
 import { requireUser } from '~/lib/auth.server';
@@ -9,6 +10,7 @@ import { prisma } from '~/lib/db.server';
 import { versionsPanel } from '~/models/dataset-versions.server';
 import { exportTasks } from '~/models/export.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
+import { canStoreExports, listExports } from '~/models/scheduled-exports.server';
 
 import type { Route } from './+types/project-export';
 
@@ -47,13 +49,14 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     projectId: project.id,
     // the component only gets what it shows; the writers stay on the server
-    formats: exportFormatsFor(schema.kind).map(({ name, label, hint }) => ({ name, label, hint })),
+    formats: exportFormatsFor(schema).map(({ name, label, hint }) => ({ name, label, hint })),
     entities: schema.kind === 'ner',
     alignment,
     complete,
     total,
     batches,
     dataset: await versionsPanel(current, project.id, new URL(request.url)),
+    scheduled: { exports: await listExports(project), storage: canStoreExports() },
   };
 }
 
@@ -67,6 +70,7 @@ export default function ProjectExport({ loaderData }: Route.ComponentProps) {
         <DownloadLabels loaderData={loaderData} />
       </section>
       <VersionsPanel projectId={loaderData.projectId} {...loaderData.dataset} />
+      <ScheduledExportsPanel projectId={loaderData.projectId} {...loaderData.scheduled} />
     </div>
   );
 }

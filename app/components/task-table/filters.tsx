@@ -23,6 +23,7 @@ import {
   type TaskView,
 } from '~/domain/task-filters';
 import { STAGE_KEYS, TASK_STAGES } from '~/domain/task-stage';
+import { writeRunFilter } from '~/domain/model-run-slices';
 import { REVIEW_BADGES, TASK_STATUS_BADGES } from '~/lib/format';
 
 import { DisplaySwitch } from './display-switch';
@@ -35,12 +36,21 @@ function Checks({
   name,
   options,
   chosen,
+  search = false,
 }: {
   legend: string;
   name: string;
   options: Option[];
   chosen: string[];
+  /** a field that narrows down a list of hundreds */
+  search?: boolean;
 }) {
+  const [query, setQuery] = useState('');
+  const words = query
+    .toLowerCase()
+    .split(/[\s>]+/)
+    .filter(Boolean);
+  const listed = (label: string) => words.every((word) => label.toLowerCase().includes(word));
   const known = new Set(options.map((o) => o.value));
   const gone = chosen.filter((value) => !known.has(value));
   const all = [...options, ...gone.map((value) => ({ value, label: `${value} (not here)` }))];
@@ -48,9 +58,24 @@ function Checks({
   return (
     <fieldset className="min-w-0">
       <legend className="mb-1 text-xs font-medium text-slate-600">{legend}</legend>
+      {search && (
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          aria-label={`Find in “${legend}”`}
+          placeholder="Find"
+          className="mb-1 py-1"
+        />
+      )}
       <div className="max-h-40 space-y-1 overflow-y-auto">
+        {/* what is not listed is hidden and not taken out, so that it stays ticked */}
         {all.map((option) => (
-          <label key={option.value} className="flex items-start gap-2 text-sm">
+          <label
+            key={option.value}
+            hidden={!listed(option.label)}
+            className="flex items-start gap-2 text-sm [&[hidden]]:hidden"
+          >
             <input
               type="checkbox"
               name={name}
@@ -142,6 +167,8 @@ export function TaskFilters({
   batches,
   annotators,
   labels,
+  run,
+  labelPaths = null,
   fields,
   displays,
   href,
@@ -152,6 +179,10 @@ export function TaskFilters({
   batches: Array<{ id: string; name: string }>;
   annotators: Array<{ id: string; name: string }>;
   labels: string[];
+  /** the slice of a model run in the filter, in words */
+  run: string | null;
+  /** labels in a tree: the path of each, by its id */
+  labelPaths?: Record<string, string> | null;
   fields: string[];
   /** the ways this project's tasks can be shown */
   displays: TaskDisplay[];
@@ -168,6 +199,8 @@ export function TaskFilters({
     annotator: nameIn(annotators),
     status: (status) => TASK_STATUS_BADGES[status].label,
     review: (status) => REVIEW_BADGES[status].label,
+    run,
+    label: (id) => labelPaths?.[id] ?? id,
   });
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -199,6 +232,8 @@ export function TaskFilters({
       <Form method="get" onSubmit={onSubmit} role="search" aria-label="Tasks">
         {viewId && <input type="hidden" name="view" value={viewId} />}
         <input type="hidden" name="show" value={show} />
+        {/* comes from the page of a run and has no field here; its label below takes it off */}
+        {filter.run && <input type="hidden" name="run" value={writeRunFilter(filter.run)} />}
         {/* the table is sorted by its headers; the gallery has none, so its form asks */}
         {show !== 'gallery' && (
           <>
@@ -274,8 +309,9 @@ export function TaskFilters({
             <Checks
               legend="Result has"
               name="label"
-              options={labels.map((l) => ({ value: l, label: l }))}
+              options={labels.map((l) => ({ value: l, label: labelPaths?.[l] ?? l }))}
               chosen={filter.labels}
+              search={labelPaths !== null}
             />
             <fieldset className="min-w-0">
               <legend className="mb-1 text-xs font-medium text-slate-600">Agreement in %</legend>

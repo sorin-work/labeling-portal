@@ -9,12 +9,22 @@ import type {
   Preference,
   Span,
 } from './answers';
+import { mergeAttributes, withAttributes } from './attributes';
 import { asked, isEmpty, meanOfParts, ratingOf, turnAnswer } from './conversation';
 import type { ConversationSchema, Dimension, TurnAnswer } from './conversation-schema';
 import { formInputs, isFreeText, shownIds, shownValues, valueOf } from './form-answer';
 import type { FormAnswer, FormInput, FormSchema, FormValue } from './form-schema';
 import { iou, round } from './geometry';
-import type { TaskSchema } from './task-schema';
+import {
+  isTree,
+  labelIdPath,
+  mayAnswer,
+  settleLabels,
+  sharedPart,
+  withBranches,
+  type LabelNode,
+} from './label-tree';
+import type { BboxSchema, NerSchema, TaskSchema } from './task-schema';
 
 export type Consensus = {
   /** The merged answer, or null when annotators split evenly. */
@@ -66,6 +76,72 @@ export function classificationConsensus(
 }
 
 /**
+ * Labels of a tree. Who says "Shoes > Boots" says "Shoes" as well.
+ *
+ * With one label for each answer it is found level by level: of the answers
+ * still in the branch, the label that most of them have next is taken, and to
+ * stop at the branch counts as one more thing they can have next. Where two
+ * come out even, nobody knows which, and a person decides. The agreement is
+ * the mean of what each answer shares with the result (`sharedPart`), or,
+ * without a result, with the answer the others share most with. Boots against
+ * Sandals, both shoes, is 75% that way: one is right and one is half right.
+ *
+ * With several labels, a label counts when a majority has it or something
+ * under it, and of these the deepest that can be an answer are the result.
+ * The agreement is the share of annotators behind each label that is on the
+ * way to anybody's answer, averaged over these labels.
+ */
+export function treeConsensus(
+  schema: { labels: LabelNode[]; stopAtBranch?: boolean; multiple: boolean },
+  answers: ClassificationAnswer[],
+): Consensus {
+  const n = answers.length;
+  if (n === 0) return { answer: null, agreement: 0, annotators: 0 };
+  const tree = schema.labels;
+
+  if (schema.multiple) {
+    const given = new Set(answers.flatMap((a) => a.labels));
+    const ranked = tally(answers.flatMap((a) => [...withBranches(tree, a.labels)]));
+    const labels = ranked
+      .filter(([id, count]) => count >= majority(n) && (given.has(id) || mayAnswer(schema, id)))
+      .map(([id]) => id);
+    const support = ranked.length ? ranked.reduce((s, [, c]) => s + c / n, 0) / ranked.length : 1;
+    return {
+      answer: { labels: settleLabels(tree, labels) },
+      agreement: round(support, 4),
+      annotators: n,
+    };
+  }
+
+  const picked = answers.map((a) => a.labels[0]);
+  const share = (label: string) =>
+    picked.reduce((sum, other) => sum + sharedPart(tree, [label], [other]), 0) / n;
+  const winner = topOfTree(picked.map((label) => labelIdPath(tree, label)));
+  const agreement =
+    winner === null
+      ? Math.max(...[...new Set(picked)].map((label) => share(label)))
+      : share(winner);
+  return {
+    answer: winner === null ? null : { labels: [winner] },
+    agreement: round(agreement, 4),
+    annotators: n,
+  };
+}
+
+/** The label most of the answers lead to, given the ids on the way to each; null when two come out even. */
+function topOfTree(ways: string[][]): string | null {
+  const STOP = '';
+  let inBranch = ways;
+  for (let level = 0; ; level += 1) {
+    const ranked = tally(inBranch.map((way) => way[level] ?? STOP));
+    const [next, count] = ranked[0];
+    if (ranked.length > 1 && ranked[1][1] === count) return null;
+    if (next === STOP) return inBranch.find((way) => way.length === level)![level - 1];
+    inBranch = inBranch.filter((way) => way[level] === next);
+  }
+}
+
+/**
  * `dimensions` are the rubric keys of the schema. With them the merged scores
  * hold exactly the current rubric, so the scores of a dimension that was
  * removed from the schema are not averaged into new consensus answers.
@@ -107,12 +183,19 @@ function spanKey(s: Span): string {
   return `${s.start}:${s.end}:${s.label}`;
 }
 
+/** The spans two answers share: exact boundaries and the same label. */
+export function matchSpans(a: Span[], b: Span[]): Array<[Span, Span]> {
+  const own = new Map(a.map((s) => [spanKey(s), s]));
+  return b.flatMap((s): Array<[Span, Span]> => {
+    const match = own.get(spanKey(s));
+    return match ? [[match, s]] : [];
+  });
+}
+
 /** F1 between two span sets using exact boundary and label matches. */
 export function spanF1(a: Span[], b: Span[]): number {
   if (a.length === 0 && b.length === 0) return 1;
-  const keys = new Set(a.map(spanKey));
-  const matched = b.filter((s) => keys.has(spanKey(s))).length;
-  return (2 * matched) / (a.length + b.length);
+  return (2 * matchSpans(a, b).length) / (a.length + b.length);
 }
 
 function meanPairwise<T>(items: T[], score: (a: T, b: T) => number): number {
@@ -128,20 +211,26 @@ function meanPairwise<T>(items: T[], score: (a: T, b: T) => number): number {
   return total / pairs;
 }
 
-export function nerConsensus(answers: NerAnswer[]): Consensus {
+/**
+ * The spans that more than half of the people marked. What they said about a
+ * span is merged on its own (`mergeAttributes`): the value most of them gave,
+ * open on a tie. It does not touch the agreement, which is about the spans.
+ */
+export function nerConsensus(answers: NerAnswer[], schema?: NerSchema): Consensus {
   const n = answers.length;
   if (n === 0) return { answer: null, agreement: 0, annotators: 0 };
-  const counts = new Map<string, { span: Span; count: number }>();
+  const counts = new Map<string, { span: Span; count: number; all: Span[] }>();
   for (const answer of answers) {
     for (const span of answer.spans) {
-      const entry = counts.get(spanKey(span)) ?? { span, count: 0 };
+      const entry = counts.get(spanKey(span)) ?? { span, count: 0, all: [] };
       entry.count += 1;
+      entry.all.push(span);
       counts.set(spanKey(span), entry);
     }
   }
   const spans = [...counts.values()]
     .filter((e) => e.count >= majority(n))
-    .map((e) => e.span)
+    .map((e) => withAttributes(e.span, mergeAttributes(e.span.label, e.all, schema)))
     .sort((a, b) => a.start - b.start);
   return {
     answer: { spans },
@@ -154,31 +243,68 @@ export function nerConsensus(answers: NerAnswer[]): Consensus {
 }
 
 /**
- * F1 between two box sets. Boxes match one to one on label and IoU >= 0.5,
- * taking the best-overlapping pairs first, so one box can never count for two.
+ * Puts the things of two lists together one to one, the best-overlapping pairs
+ * first, as pairs of their places in the lists. `overlap` says how much two of
+ * them share, 0 to 1; under one half they are not the same thing.
  */
-export function boxF1(a: Box[], b: Box[]): number {
-  if (a.length === 0 && b.length === 0) return 1;
+export function bestPairs<T>(
+  a: readonly T[],
+  b: readonly T[],
+  overlap: (a: T, b: T) => number,
+): Array<[number, number]> {
   const pairs: Array<{ i: number; j: number; score: number }> = [];
-  a.forEach((box, i) =>
+  a.forEach((one, i) =>
     b.forEach((other, j) => {
-      if (other.label !== box.label) return;
-      const score = iou(box, other);
+      const score = overlap(one, other);
       if (score >= BOX_MATCH_IOU) pairs.push({ i, j, score });
     }),
   );
   pairs.sort((x, y) => y.score - x.score);
   const usedA = new Set<number>();
   const usedB = new Set<number>();
+  const matched: Array<[number, number]> = [];
   for (const { i, j } of pairs) {
     if (usedA.has(i) || usedB.has(j)) continue;
     usedA.add(i);
     usedB.add(j);
+    matched.push([i, j]);
   }
-  return (2 * usedA.size) / (a.length + b.length);
+  return matched;
 }
 
-export function bboxConsensus(answers: BboxAnswer[]): Consensus {
+/** How much two boxes of one label overlap; boxes of two labels never match. */
+export const sameLabelOverlap = (a: Box, b: Box): number => (a.label === b.label ? iou(a, b) : 0);
+
+/**
+ * The boxes two answers share. They match one to one on label and IoU >= 0.5,
+ * taking the best-overlapping pairs first, so one box can never count for two.
+ */
+export function matchBoxes(a: Box[], b: Box[]): Array<[Box, Box]> {
+  return bestPairs(a, b, sameLabelOverlap).map(([i, j]) => [a[i], b[j]]);
+}
+
+/** F1 between two box sets, on the boxes that match (`matchBoxes`). */
+export function boxF1(a: Box[], b: Box[]): number {
+  if (a.length === 0 && b.length === 0) return 1;
+  return (2 * matchBoxes(a, b).length) / (a.length + b.length);
+}
+
+/** The boxes or spans that two answers share, for comparing what is said about them. */
+export function matchedObjects(
+  schema: TaskSchema,
+  a: Answer,
+  b: Answer,
+): Array<[Box, Box] | [Span, Span]> {
+  if (schema.kind === 'bbox') return matchBoxes((a as BboxAnswer).boxes, (b as BboxAnswer).boxes);
+  if (schema.kind === 'ner') return matchSpans((a as NerAnswer).spans, (b as NerAnswer).spans);
+  return [];
+}
+
+/**
+ * The boxes that more than half of the people drew, each at the mean of
+ * theirs. Attributes are merged as for spans (`nerConsensus`).
+ */
+export function bboxConsensus(answers: BboxAnswer[], schema?: BboxSchema): Consensus {
   const n = answers.length;
   if (n === 0) return { answer: null, agreement: 0, annotators: 0 };
   // greedy clustering: each box joins the first cluster it overlaps enough
@@ -201,13 +327,18 @@ export function bboxConsensus(answers: BboxAnswer[]): Consensus {
     round(boxes.reduce((s, b) => s + b[key], 0) / boxes.length, 1);
   const boxes = clusters
     .filter((c) => c.owners.size >= majority(n))
-    .map((c) => ({
-      x: avg(c.boxes, 'x'),
-      y: avg(c.boxes, 'y'),
-      w: avg(c.boxes, 'w'),
-      h: avg(c.boxes, 'h'),
-      label: c.label,
-    }));
+    .map((c) =>
+      withAttributes<Box>(
+        {
+          x: avg(c.boxes, 'x'),
+          y: avg(c.boxes, 'y'),
+          w: avg(c.boxes, 'w'),
+          h: avg(c.boxes, 'h'),
+          label: c.label,
+        },
+        mergeAttributes(c.label, c.boxes, schema),
+      ),
+    );
   return {
     answer: { boxes, imageWidth: answers[0].imageWidth, imageHeight: answers[0].imageHeight },
     agreement: round(
@@ -436,16 +567,18 @@ export function consensus(schema: TaskSchema, answers: Answer[]): Consensus {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
-      return classificationConsensus(answers as ClassificationAnswer[], schema.multiple);
+      return isTree(schema.labels)
+        ? treeConsensus({ ...schema, labels: schema.labels }, answers as ClassificationAnswer[])
+        : classificationConsensus(answers as ClassificationAnswer[], schema.multiple);
     case 'pairwise':
       return pairwiseConsensus(
         answers as PairwiseAnswer[],
         schema.dimensions.map((d) => d.key),
       );
     case 'ner':
-      return nerConsensus(answers as NerAnswer[]);
+      return nerConsensus(answers as NerAnswer[], schema);
     case 'bbox':
-      return bboxConsensus(answers as BboxAnswer[]);
+      return bboxConsensus(answers as BboxAnswer[], schema);
     case 'form':
       return formConsensus(schema, answers as FormAnswer[]);
     case 'conversation':

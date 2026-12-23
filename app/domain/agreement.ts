@@ -1,6 +1,7 @@
 import type { Answer, ClassificationAnswer, ConversationAnswer, PairwiseAnswer } from './answers';
 import { mainQuestion, shownValues, valueOf } from './form-answer';
 import type { FormAnswer } from './form-schema';
+import { isTree, treeLikeness, type Likeness } from './label-tree';
 import type { SchemaKind, TaskSchema } from './task-schema';
 
 /**
@@ -101,8 +102,41 @@ export function agreementWords(schema: TaskSchema): {
   }
 }
 
+/**
+ * How alike two different answers of a project can be: for labels in a tree
+ * as much as `sharedPart` says. Null for every other project, whose answers
+ * are the same or not, and whose kappa is the plain one.
+ *
+ * Handed to the functions below it gives the weighted kappa. A half-right
+ * answer then counts half, both in what was observed and in what chance would
+ * give, so that a tree with few branches does not look good for nothing.
+ */
+export function likenessFor(schema: TaskSchema): Likeness | null {
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+      return isTree(schema.labels) ? treeLikeness(schema.labels) : null;
+    case 'pairwise':
+    case 'ner':
+    case 'bbox':
+    case 'form':
+    case 'conversation':
+      return null;
+  }
+}
+
+/** What is above chance, of what could have been above it. */
+function aboveChance(observed: number, expected: number): number {
+  // as in the plain kappa; with shares the sum can miss 1 by a rounding error
+  if (expected > 1 - 1e-9) return 1;
+  return (observed - expected) / (1 - expected);
+}
+
 /** Cohen's kappa for two raters who labelled the same items. */
-export function cohensKappa(pairs: Array<[string, string]>): number | null {
+export function cohensKappa(
+  pairs: Array<[string, string]>,
+  likeness: Likeness | null = null,
+): number | null {
   const n = pairs.length;
   if (n === 0) return null;
   const countsA = new Map<string, number>();
@@ -112,6 +146,10 @@ export function cohensKappa(pairs: Array<[string, string]>): number | null {
     if (a === b) agree += 1;
     countsA.set(a, (countsA.get(a) ?? 0) + 1);
     countsB.set(b, (countsB.get(b) ?? 0) + 1);
+  }
+  if (likeness) {
+    const observed = pairs.reduce((sum, [a, b]) => sum + likeness.of(a, b), 0) / n;
+    return aboveChance(observed, likeness.byChance(countsA, countsB));
   }
   const observed = agree / n;
   let expected = 0;
@@ -128,7 +166,7 @@ export function cohensKappa(pairs: Array<[string, string]>): number | null {
  * Fleiss' kappa for any number of raters. Items may have different numbers of
  * ratings; items with fewer than two are ignored.
  */
-export function fleissKappa(items: string[][]): number | null {
+export function fleissKappa(items: string[][], likeness: Likeness | null = null): number | null {
   const rated = items.filter((ratings) => ratings.length >= 2);
   if (rated.length === 0) return null;
 
@@ -144,17 +182,31 @@ export function fleissKappa(items: string[][]): number | null {
     const n = ratings.length;
     totalRatings += n;
     let pairsAgreeing = 0;
-    for (const c of counts.values()) pairsAgreeing += c * (c - 1);
+    for (const [value, c] of counts) {
+      pairsAgreeing += c * (c - 1);
+      if (!likeness) continue;
+      for (const [other, d] of counts) {
+        if (other !== value) pairsAgreeing += c * d * likeness.of(value, other);
+      }
+    }
     sumPi += pairsAgreeing / (n * (n - 1));
   }
   const pBar = sumPi / rated.length;
+  if (likeness) return aboveChance(pBar, likeness.byChance(totals, totals));
   let pe = 0;
   for (const c of totals.values()) pe += (c / totalRatings) ** 2;
   if (pe === 1) return 1;
   return (pBar - pe) / (1 - pe);
 }
 
-export type PairAgreement = { a: string; b: string; shared: number; kappa: number | null };
+export type PairAgreement = {
+  a: string;
+  b: string;
+  shared: number;
+  kappa: number | null;
+  /** next to a weighted kappa: the plain one, for which only the same answer counts */
+  exact?: number | null;
+};
 
 /**
  * Cohen's kappa for every pair of annotators who share at least `minShared`
@@ -163,6 +215,7 @@ export type PairAgreement = { a: string; b: string; shared: number; kappa: numbe
 export function pairwiseKappas(
   ratings: Map<string, Map<string, string>>,
   minShared = 3,
+  likeness: Likeness | null = null,
 ): PairAgreement[] {
   const annotators = [...ratings.keys()].sort();
   const result: PairAgreement[] = [];
@@ -180,7 +233,8 @@ export function pairwiseKappas(
           a: annotators[i],
           b: annotators[j],
           shared: pairs.length,
-          kappa: cohensKappa(pairs),
+          kappa: cohensKappa(pairs, likeness),
+          ...(likeness ? { exact: cohensKappa(pairs) } : {}),
         });
       }
     }

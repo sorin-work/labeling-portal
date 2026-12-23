@@ -1,6 +1,9 @@
+import { hasAttributes, MAX_ATTRIBUTE_CHOICES, mostChoices } from './attributes';
 import { MAX_TAGS } from './conversation-schema';
 import { mostOptions } from './form-answer';
+import { isTree, labelTree, type Labeled, type LabelNode } from './label-tree';
 import {
+  isClassification,
   KIND_LABELS,
   type ConversationSchema,
   type SchemaKind,
@@ -17,8 +20,8 @@ import {
  *
  * Key names: digits are '0' to '9', letters are lower case, other keys use
  * their `KeyboardEvent.key` name ('Delete', 'Escape', '?', 'ArrowLeft').
- * 'Mod+' is Ctrl or Cmd, and only 'Mod+Enter', 'Mod+z', 'Mod+Shift+z' and
- * 'Mod+y' exist. 'Shift+' is only written for the arrow keys and Tab; elsewhere Shift
+ * 'Mod+' is Ctrl or Cmd, and only 'Mod+Enter', 'Mod+z', 'Mod+Shift+z',
+ * 'Mod+y' and 'Mod+k' exist. 'Shift+' is only written for the arrow keys and Tab; elsewhere Shift
  * is part of typing the character. '*' stands for any other key.
  */
 
@@ -47,6 +50,14 @@ export type KeyBinding = {
   readOnly?: boolean;
   /** keeps acting while the key is held down (moving a box, zooming) */
   repeat?: boolean;
+  /**
+   * Only while the focus is on the questions about one box or entity. In there
+   * the other interface keys rest, but for undo and redo: a digit answers the
+   * question and does not change the label of the box it is about.
+   */
+  within?: 'attributes';
+  /** page keys: not in there, where the key goes back to the box */
+  outside?: 'attributes';
   /**
    * Listed in the cheat sheet but not handled through the key map: the browser
    * does it (Tab), it only means something while the pointer is down, or the
@@ -86,6 +97,16 @@ export const TAG_KEYS: readonly string[] = LABEL_KEYS.filter(
 ).slice(0, MAX_TAGS);
 
 // ---------- the tables ----------
+
+/** Work on every page of the app, whatever has the focus: the menu is in the header. */
+const APP_KEYS: KeyBinding[] = [
+  {
+    action: 'search',
+    keys: ['Mod+k'],
+    label: 'Search, or go to any page (on a Mac Cmd + K)',
+    typing: true,
+  },
+];
 
 const HELP_KEYS: KeyBinding[] = [
   { action: 'help', keys: ['?'], label: 'Show this list' },
@@ -224,7 +245,13 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
       },
       { action: 'fix', keys: ['e'], label: 'Fix it myself', when: 'viewing' },
       { action: 'compare', keys: ['c'], label: 'Go to the comparison', when: 'viewing' },
-      { action: 'cancelFix', keys: ['Escape'], label: 'Cancel the fix', when: 'fixing' },
+      {
+        action: 'cancelFix',
+        keys: ['Escape'],
+        label: 'Cancel the fix',
+        when: 'fixing',
+        outside: 'attributes',
+      },
       // not "w", which a project with many labels has as a label key
       {
         action: 'categories',
@@ -279,6 +306,40 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
   },
 };
 
+/** For the questions about one box or entity. A project without any does not have these rows. */
+const attributeKeys = (object: string): KeyBinding[] => [
+  {
+    action: 'attributes',
+    keys: ['a'],
+    label: `Go to the questions about the ${object}`,
+  },
+  {
+    action: 'choice',
+    keys: LABEL_KEYS.slice(0, MAX_ATTRIBUTE_CHOICES),
+    label: 'In the questions: give the first, second, … answer and go on; again to take it off',
+    within: 'attributes',
+  },
+  {
+    action: 'onward',
+    keys: ['Enter'],
+    label: `In the questions: go on to the next, and after the last back to the ${object}`,
+    within: 'attributes',
+    typing: true,
+  },
+  {
+    action: 'leave',
+    keys: ['Escape'],
+    label: `In the questions: go back to the ${object}`,
+    within: 'attributes',
+    typing: true,
+  },
+];
+
+const ATTRIBUTE_ACTIONS = ['attributes', 'choice', 'onward', 'leave'];
+
+/** What still works while the focus is on the questions about an object. */
+const WITH_ATTRIBUTES = ['undo', 'redo'];
+
 /** Keys of each labeling interface. The label keys are cut to the project's labels. */
 export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
   text_classification: [{ action: 'label', keys: LABEL_KEYS, label: 'Pick a label' }],
@@ -313,6 +374,7 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
       keys: ['Enter'],
       label: 'In the text: mark the selected words as the entity type',
     },
+    ...attributeKeys('selected span, or the last one marked'),
   ],
   pairwise: [
     {
@@ -378,6 +440,7 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
       label: 'While dragging: put the box back',
       passive: true,
     },
+    ...attributeKeys('selected box'),
   ],
   // The row keeps the action of the label keys: it is cut to the most
   // options one question has. Text and number boxes take what is typed.
@@ -416,6 +479,43 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
     { action: 'rewrite', keys: ['w'], label: 'Write a better answer for this turn' },
   ],
 };
+
+/**
+ * Classification with labels in a tree. The numbers go to what is on the
+ * screen and not to a label, so there are nine of them however many labels
+ * the project has. Letters stay free for the way around.
+ */
+export const LABEL_TREE_KEYS: KeyBinding[] = [
+  {
+    action: 'label',
+    keys: LABEL_KEYS.slice(0, 9),
+    label: 'Pick the label with that number on the screen, or open it if it has labels under it',
+  },
+  { action: 'stop', keys: ['0'], label: 'Pick the branch that is open, without going deeper' },
+  { action: 'up', keys: ['u'], label: 'Go up one level' },
+  { action: 'find', keys: ['f'], label: 'Find a label by its name' },
+  {
+    action: 'walk',
+    keys: ARROWS,
+    label: 'In the list: go through the labels, into one and back up',
+    passive: true,
+  },
+];
+
+function labelTreeKeys(schema: Labeled & { labels: LabelNode[] }): KeyBinding[] {
+  const { roots, all } = labelTree(schema.labels);
+  const most = Math.max(roots.length, ...all.map((label) => label.children.length));
+  return LABEL_TREE_KEYS.flatMap((b): KeyBinding[] => {
+    switch (b.action) {
+      case 'label':
+        return [{ ...b, keys: b.keys.slice(0, most) }];
+      case 'stop':
+        return schema.stopAtBranch ? [b] : [];
+      default:
+        return [b];
+    }
+  });
+}
 
 /**
  * Keys of the task builder on the project form. They belong to the builder and
@@ -486,9 +586,9 @@ export function builderHelp(): HelpSection['rows'] {
   return BUILDER_KEYS.map((b) => ({ keys: showKeys(b.keys), label: b.label }));
 }
 
-/** The keys of a page, with the cheat sheet's own. Pages without keys still have "?". */
+/** The keys of a page, with those of every page. Pages without keys still have "?" and Ctrl+K. */
 export function pageKeys(page: Page | null): KeyBinding[] {
-  return [...(page ? PAGES[page].keys : []), ...HELP_KEYS];
+  return [...(page ? PAGES[page].keys : []), ...APP_KEYS, ...HELP_KEYS];
 }
 
 function labelCount(schema: TaskSchema): number {
@@ -542,9 +642,18 @@ function conversationKeys(schema: ConversationSchema): KeyBinding[] {
 /** The interface keys for one project: as many label keys as it has labels, no tie key without ties. */
 export function interfaceKeys(schema: TaskSchema): KeyBinding[] {
   if (schema.kind === 'conversation') return conversationKeys(schema);
+  if (isClassification(schema) && isTree(schema.labels)) {
+    return labelTreeKeys({ ...schema, labels: schema.labels });
+  }
   return INTERFACE_KEYS[schema.kind]
     .filter((b) => b.action !== 'preferTie' || (schema.kind === 'pairwise' && schema.allowTie))
-    .map((b) => (b.action === 'label' ? { ...b, keys: labelKeys(labelCount(schema)) } : b));
+    .filter((b) => !ATTRIBUTE_ACTIONS.includes(b.action) || hasAttributes(schema))
+    .map((b) => {
+      if (b.action === 'label') return { ...b, keys: labelKeys(labelCount(schema)) };
+      // a project that only asks for texts has no answers to pick
+      if (b.action === 'choice') return { ...b, keys: labelKeys(mostChoices(schema)) };
+      return b;
+    });
 }
 
 /** True when a read-only interface of this kind still has keys (to look around, not to edit). */
@@ -576,7 +685,8 @@ const SYMBOL_KEYS = ['?', '+', '-', '='];
  * or Alt, which belong to the browser and to screen readers. The exceptions
  * are Ctrl or Cmd with Enter (hand in) and with Z (undo, redo with Shift),
  * which the browser only uses inside text boxes, and there the key map leaves
- * them alone.
+ * them alone, and the key of the search: Cmd with K on a Mac, where Ctrl with
+ * K deletes the rest of the line in a text box, and Ctrl with K elsewhere.
  *
  * A digit is taken as typed, so a layout with its digits in another order
  * gets the label it shows. Only when the key did not type a digit is the
@@ -586,7 +696,7 @@ const SYMBOL_KEYS = ['?', '+', '-', '='];
  * Shift+6, "+" on Shift+1). Without Shift the digit wins, which costs AZERTY
  * its "-" on the 6 key; the number pad has another.
  */
-export function keyName(press: KeyPress): string | null {
+export function keyName(press: KeyPress, mac = false): string | null {
   if (press.isComposing || press.altKey) return null;
   if (MODIFIER_KEYS.includes(press.key)) return null;
   if (press.ctrlKey || press.metaKey) {
@@ -594,6 +704,9 @@ export function keyName(press: KeyPress): string | null {
     if (press.key.toLowerCase() === 'z') return press.shiftKey ? 'Mod+Shift+z' : 'Mod+z';
     // the other common redo key
     if (press.key.toLowerCase() === 'y' && !press.shiftKey) return 'Mod+y';
+    if (press.key.toLowerCase() === 'k' && !press.shiftKey) {
+      return Boolean(press.metaKey) === mac && Boolean(press.ctrlKey) !== mac ? 'Mod+k' : null;
+    }
     return null;
   }
   if (/^\d$/.test(press.key)) return press.key;
@@ -659,6 +772,8 @@ export type KeyContext = {
   typing: boolean;
   /** the key is being held down and this is one of its repeats */
   repeat?: boolean;
+  /** the focus is on the questions about one box or entity */
+  within?: 'attributes' | null;
 };
 
 function isLive(binding: KeyBinding, context: KeyContext): boolean {
@@ -669,6 +784,7 @@ function isLive(binding: KeyBinding, context: KeyContext): boolean {
   if (context.typing && !binding.typing) return false;
   if (context.dialog) return binding.dialog === true;
   if (binding.dialog) return false;
+  if (binding.outside && binding.outside === context.within) return false;
   return binding.when === undefined || binding.when === context.page?.mode;
 }
 
@@ -690,11 +806,16 @@ type InterfaceContext = KeyContext & { readOnly: boolean };
  * marked `readOnly`: looking around, never changing.
  */
 function liveInterfaceKeys(schema: TaskSchema, context: InterfaceContext): KeyBinding[] {
-  if (context.dialog || context.typing) return [];
-  if (!context.readOnly && !interfaceKeysOn(context)) return [];
-  return interfaceKeys(schema).filter(
-    (b) => !b.passive && (!context.repeat || b.repeat) && (!context.readOnly || b.readOnly),
-  );
+  if (context.dialog) return [];
+  if (!context.readOnly && !interfaceKeysOn({ ...context, typing: false })) return [];
+  return interfaceKeys(schema).filter((b) => {
+    if (b.passive || (context.repeat && !b.repeat) || (context.readOnly && !b.readOnly)) {
+      return false;
+    }
+    if (context.typing && !b.typing) return false;
+    if (context.within) return b.within === context.within || WITH_ATTRIBUTES.includes(b.action);
+    return !b.within;
+  });
 }
 
 /** The page action a key stands for right now, or null. */
@@ -784,6 +905,7 @@ const KEY_WORDS: Record<string, string> = {
   'Mod+z': 'Ctrl + Z',
   'Mod+Shift+z': 'Ctrl + Shift + Z',
   'Mod+y': 'Ctrl + Y',
+  'Mod+k': 'Ctrl + K',
   'Shift+Tab': 'Shift + Tab',
   ArrowLeft: '←',
   ArrowRight: '→',

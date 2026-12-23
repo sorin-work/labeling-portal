@@ -10,11 +10,18 @@ import type {
   Preference,
   Span,
 } from './answers';
+import {
+  attributesOf,
+  describeAttributes,
+  namedAttributes,
+  type WithAttributes,
+} from './attributes';
 import { describeTurn, describeWrongTurn, ratingOf, turnAnswer } from './conversation';
 import type { ConversationSchema } from './conversation-schema';
 import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
 import type { FormSchema } from './form-schema';
 import { iou } from './geometry';
+import { labelText } from './label-tree';
 import { spanText } from './spans';
 import type {
   BboxSchema,
@@ -84,9 +91,10 @@ function diffLabels(
   before: ClassificationAnswer,
   after: ClassificationAnswer,
 ): AnswerDiff {
-  const removed = before.labels.filter((l) => !after.labels.includes(l));
-  const added = after.labels.filter((l) => !before.labels.includes(l));
-  const same = after.labels.filter((l) => before.labels.includes(l));
+  const name = (label: string) => labelText(schema.labels, label);
+  const removed = before.labels.filter((l) => !after.labels.includes(l)).map(name);
+  const added = after.labels.filter((l) => !before.labels.includes(l)).map(name);
+  const same = after.labels.filter((l) => before.labels.includes(l)).map(name);
   // where only one label can be picked, another one is one change and not two
   if (!schema.multiple && removed.length === 1 && added.length === 1) {
     return {
@@ -245,6 +253,35 @@ function pairUp<T>(
   };
 }
 
+// ---------- what is said about a span or a box ----------
+
+/** ", View: front" behind a span or a box, or nothing. */
+function said(schema: TaskSchema, object: WithAttributes): string {
+  const words = describeAttributes(schema, object);
+  return words ? `, ${words}` : '';
+}
+
+/** The attributes that differ, and only those: "View: front" and "View: side". */
+function diffAttributes(
+  schema: TaskSchema,
+  before: WithAttributes,
+  after: WithAttributes,
+): { before: string; after: string } | null {
+  const [b, a] = [
+    new Map(namedAttributes(schema, before)),
+    new Map(namedAttributes(schema, after)),
+  ];
+  const names = [...new Set([...a.keys(), ...b.keys()])].filter((n) => a.get(n) !== b.get(n));
+  if (names.length === 0) return null;
+  // with another label the question itself can be gone, and nobody left it open
+  const list = (values: Map<string, string>, { label }: WithAttributes) => {
+    const asked = new Set(attributesOf(schema, label).map((attribute) => attribute.label));
+    const none = (name: string) => (asked.has(name) ? 'left open' : 'not asked');
+    return names.map((name) => `${name}: ${values.get(name) ?? none(name)}`).join(', ');
+  };
+  return { before: list(b, before), after: list(a, after) };
+}
+
 // ---------- entities ----------
 
 /** Characters two spans share, with a head start for the same type and the same edges. */
@@ -270,8 +307,14 @@ function diffSpans(
   for (const { before: b, after: a } of pairs) {
     const moved = a.start !== b.start || a.end !== b.end;
     const relabelled = a.label !== b.label;
+    const attributes = diffAttributes(schema, b, a);
+    const about = `${a.label} ${quote(a)}`;
     if (!moved && !relabelled) {
-      same.push(`${a.label} ${quote(a)}`);
+      if (!attributes) same.push(`${about}${said(schema, a)}`);
+      else {
+        const entry = { change: 'changed' as const, what: about, ...attributes };
+        found.push({ at: a.start, entry: { ...entry, spans: { before: b, after: a } } });
+      }
       continue;
     }
     const entry: DiffEntry = !moved
@@ -285,17 +328,29 @@ function diffSpans(
             after: `${a.label} ${quote(a)}`,
           };
     found.push({ at: a.start, entry: { ...entry, spans: { before: b, after: a } } });
+    // a line of its own; the text carries the mark of the one above
+    if (attributes) {
+      found.push({ at: a.start, entry: { change: 'changed', what: about, ...attributes } });
+    }
   }
   for (const a of onlyAfter) {
     found.push({
       at: a.start,
-      entry: { change: 'added', what: `${a.label} ${quote(a)}`, spans: { after: a } },
+      entry: {
+        change: 'added',
+        what: `${a.label} ${quote(a)}${said(schema, a)}`,
+        spans: { after: a },
+      },
     });
   }
   for (const b of onlyBefore) {
     found.push({
       at: b.start,
-      entry: { change: 'removed', what: `${b.label} ${quote(b)}`, spans: { before: b } },
+      entry: {
+        change: 'removed',
+        what: `${b.label} ${quote(b)}${said(schema, b)}`,
+        spans: { before: b },
+      },
     });
   }
   // in the order of the text, whatever kind of difference it is
@@ -363,15 +418,25 @@ function place(box: Box): string {
   return `at ${n(box.x)}, ${n(box.y)}, ${n(box.w)} by ${n(box.h)} pixels`;
 }
 
-function diffBoxes(_schema: BboxSchema, before: BboxAnswer, after: BboxAnswer): AnswerDiff {
+function diffBoxes(schema: BboxSchema, before: BboxAnswer, after: BboxAnswer): AnswerDiff {
   const { pairs, onlyBefore, onlyAfter } = pairUp(before.boxes, after.boxes, boxCloseness);
   const same: string[] = [];
   const entries: DiffEntry[] = [];
   for (const { before: b, after: a } of pairs) {
     const moved = a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h;
     const relabelled = a.label !== b.label;
+    const attributes = diffAttributes(schema, b, a);
+    const about = `${a.label}, ${place(a)}`;
     if (!moved && !relabelled) {
-      same.push(`${a.label}, ${place(a)}`);
+      if (!attributes) same.push(`${about}${said(schema, a)}`);
+      else {
+        entries.push({
+          change: 'changed',
+          what: about,
+          ...attributes,
+          boxes: { before: b, after: a },
+        });
+      }
       continue;
     }
     // a move of less than a pixel is a move, and must not read "10, was 10"
@@ -391,12 +456,22 @@ function diffBoxes(_schema: BboxSchema, before: BboxAnswer, after: BboxAnswer): 
             : { what: a.label, before: place(b), after: place(a) }),
       boxes: { before: b, after: a },
     });
+    // a line of its own; the picture carries the number of the one above
+    if (attributes) entries.push({ change: 'changed', what: about, ...attributes });
   }
   for (const a of onlyAfter) {
-    entries.push({ change: 'added', what: `${a.label}, ${place(a)}`, boxes: { after: a } });
+    entries.push({
+      change: 'added',
+      what: `${a.label}, ${place(a)}${said(schema, a)}`,
+      boxes: { after: a },
+    });
   }
   for (const b of onlyBefore) {
-    entries.push({ change: 'removed', what: `${b.label}, ${place(b)}`, boxes: { before: b } });
+    entries.push({
+      change: 'removed',
+      what: `${b.label}, ${place(b)}${said(schema, b)}`,
+      boxes: { before: b },
+    });
   }
   return { entries, same };
 }

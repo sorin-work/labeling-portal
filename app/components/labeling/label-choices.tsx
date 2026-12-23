@@ -1,13 +1,80 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 
 import type { ClassificationAnswer } from '~/domain/answers';
 import { labelKeys } from '~/domain/hotkeys';
+import { isTree, togglePick, type LabelNode, type LabelSet } from '~/domain/label-tree';
 import type { ClassificationSchema } from '~/domain/task-schema';
 
 import { cx } from '../ui';
 
 import type { LabelingProps } from './index';
+import { TaskAnswer, TaskPanes } from './panes';
+import { PickedPaths, TreeChoices, useTreeBrowser } from './tree-choices';
 import { useInterfaceHotkeys } from './use-hotkeys';
+
+type Choosing<Labels extends LabelSet> = Pick<
+  LabelingProps<ClassificationSchema & { labels: Labels }, ClassificationAnswer>,
+  'value' | 'onChange' | 'readOnly'
+> & { schema: ClassificationSchema & { labels: Labels } };
+
+/**
+ * What texts and images have in common: the source, and under it the labels
+ * to choose from, as a list or level by level.
+ */
+export function ClassificationPanes({
+  schema,
+  children,
+  ...props
+}: Pick<
+  LabelingProps<ClassificationSchema, ClassificationAnswer>,
+  'schema' | 'value' | 'onChange' | 'readOnly'
+> & { children: ReactNode }) {
+  const { labels } = schema;
+  return isTree(labels) ? (
+    <TreePanes {...props} schema={{ ...schema, labels }} source={children} />
+  ) : (
+    <ListPanes {...props} schema={{ ...schema, labels }} source={children} />
+  );
+}
+
+function ListPanes({ source, ...props }: Choosing<string[]> & { source: ReactNode }) {
+  const { selected, toggle, inUse } = useLabelChoices(props);
+  return (
+    <TaskPanes {...inUse}>
+      {source}
+      <TaskAnswer>
+        <LabelChoices
+          schema={props.schema}
+          selected={selected}
+          toggle={toggle}
+          readOnly={props.readOnly}
+        />
+      </TaskAnswer>
+    </TaskPanes>
+  );
+}
+
+function TreePanes({ source, ...props }: Choosing<LabelNode[]> & { source: ReactNode }) {
+  const { schema, onChange, readOnly } = props;
+  const picked = props.value?.labels ?? [];
+  const pick = (id: string) => {
+    if (!readOnly) onChange({ labels: togglePick(schema, picked, id) });
+  };
+  const browser = useTreeBrowser(schema, picked, pick);
+  const inUse = useInterfaceHotkeys(schema, readOnly, browser.onKey);
+  return (
+    <TaskPanes {...inUse}>
+      {source}
+      <TaskAnswer>
+        {readOnly ? (
+          <PickedPaths labels={schema.labels} picked={picked} />
+        ) : (
+          <TreeChoices schema={schema} picked={picked} pick={pick} browser={browser} />
+        )}
+      </TaskAnswer>
+    </TaskPanes>
+  );
+}
 
 /**
  * The labels of a classification, for texts and images alike: real radio
@@ -15,15 +82,7 @@ import { useInterfaceHotkeys } from './use-hotkeys';
  * Returns the props for the interface's root element, so that a page with
  * several interfaces knows which one is in use.
  */
-export function useLabelChoices({
-  schema,
-  value,
-  onChange,
-  readOnly,
-}: Pick<
-  LabelingProps<ClassificationSchema, ClassificationAnswer>,
-  'schema' | 'value' | 'onChange' | 'readOnly'
->) {
+function useLabelChoices({ schema, value, onChange, readOnly }: Choosing<string[]>) {
   const selected = value?.labels ?? [];
   const toggle = (label: string) => {
     if (readOnly) return;
@@ -41,13 +100,13 @@ export function useLabelChoices({
   return { selected, toggle, inUse };
 }
 
-export function LabelChoices({
+function LabelChoices({
   schema,
   selected,
   toggle,
   readOnly,
 }: {
-  schema: ClassificationSchema;
+  schema: ClassificationSchema & { labels: string[] };
   selected: string[];
   toggle: (label: string) => void;
   readOnly?: boolean;

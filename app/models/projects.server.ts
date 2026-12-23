@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@prisma/client';
 
 import { settingsChanges } from '~/domain/activity';
+import { labelsWithAttributes } from '~/domain/attributes';
 import { columnsProblem, savedColumns } from '~/domain/model-columns';
 import { parsePrelabel } from '~/domain/prelabel';
 import { PLAIN_CHANGE, type InstructionChange } from '~/domain/instructions';
@@ -13,6 +14,7 @@ import {
   USUAL_SETUP,
 } from '~/domain/project-setup';
 import {
+  attributeUse,
   breakingChanges,
   diffSchema,
   type AnswerCounts,
@@ -123,8 +125,10 @@ export async function createProject(
   actorId: string,
   start?: { template: string | null; carried: CarriedSetup },
   api?: ApiCall<Project>,
+  /** a transaction to write in, when more is made together with the project */
+  outer?: Prisma.TransactionClient,
 ) {
-  return prisma.$transaction(async (tx) => {
+  const write = async (tx: Prisma.TransactionClient) => {
     const {
       prelabel,
       checks,
@@ -165,7 +169,8 @@ export async function createProject(
     });
     await api?.keep(tx, project);
     return project;
-  });
+  };
+  return outer ? write(outer) : prisma.$transaction(write);
 }
 
 const NOTHING_CARRIED: CarriedSetup = carriedValues(USUAL_SETUP);
@@ -227,7 +232,14 @@ function objectAt(value: Prisma.Sql): Prisma.Sql {
  */
 export async function schemaUsage(projectId: string, db: Db = prisma): Promise<SchemaUsage> {
   type Row = { metric: string; name: string | null; source: AnswerSource | null; count: number };
-  const rows = await db.$queryRaw<Row[]>(schemaUsageSql(projectId));
+  const project = await db.project.findUnique({
+    where: { id: projectId },
+    select: { schema: true },
+  });
+  const saved = parseTaskSchema(project?.schema);
+  const rows = await db.$queryRaw<Row[]>(
+    schemaUsageSql(projectId, saved.ok ? saved.schema : undefined),
+  );
 
   const counts = (metric: string): AnswerCounts => {
     const result: AnswerCounts = {};
@@ -244,6 +256,14 @@ export async function schemaUsage(projectId: string, db: Db = prisma): Promise<S
     }
     return result;
   };
+  // The database writes the parts of the name as a JSON list of its own layout.
+  const byAttribute = (metric: string) =>
+    new Map(
+      [...byName(metric)].map(([name, where]) => {
+        const [label, key, value] = JSON.parse(name) as [string, string, string?];
+        return [attributeUse(label, key, value), where];
+      }),
+    );
   return {
     tasks: rows.find((row) => row.metric === 'tasks')?.count ?? 0,
     answers: counts('answers'),
@@ -254,14 +274,18 @@ export async function schemaUsage(projectId: string, db: Db = prisma): Promise<S
     dimensions: byName('dimension'),
     inputs: byName('input'),
     options: byName('option'),
+    attributes: byAttribute('attribute'),
+    attributeGaps: byAttribute('attributeGap'),
   };
 }
 
 /**
  * The statement behind `schemaUsage`, on its own so a test can look at its
  * plan: it should take apart each different answer once, not every answer.
+ * What it counts for attributes is only in it when the saved `schema` has some.
  */
-export function schemaUsageSql(projectId: string): Prisma.Sql {
+export function schemaUsageSql(projectId: string, schema?: TaskSchema): Prisma.Sql {
+  const asks = schema ? attributeAsks(schema) : null;
   return Prisma.sql`
     WITH stored AS (
       SELECT 'submission' AS source, a.answer AS answer
@@ -282,6 +306,10 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
       ) earlier
       UNION ALL
       SELECT 'consensus', t.consensus FROM "Task" t WHERE t."projectId" = ${projectId}
+      UNION ALL
+      -- an answer from another tool that waits for a reviewer is nowhere else
+      SELECT 'consensus', t.majority FROM "Task" t
+      WHERE t."projectId" = ${projectId} AND t."importedFrom" IS NOT NULL
       UNION ALL
       SELECT 'dispute', d.answer
       FROM "Dispute" d JOIN "Assignment" a ON a.id = d."assignmentId"
@@ -380,7 +408,7 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
       FROM entered v
       CROSS JOIN LATERAL jsonb_array_elements(${arrayAt(Prisma.sql`v.value`)}) e
       WHERE v.type = 'multi_choice'
-    )
+    )${asks ? attributeTables(asks) : Prisma.empty}
     SELECT 'tasks' AS metric, NULL::text AS name, NULL::text AS source, count(*)::int AS count
     FROM "Task" WHERE "projectId" = ${projectId}
     UNION ALL
@@ -415,7 +443,58 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
     UNION ALL
     SELECT 'option', 'rating:' || rating, source, sum(n)::int
     FROM (SELECT DISTINCT id, source, n, rating #>> '{}' AS rating FROM ratings) given
-    GROUP BY rating, source`;
+    GROUP BY rating, source
+    ${asks ? ATTRIBUTE_COUNTS : Prisma.empty}`;
+}
+
+/**
+ * What is asked about a box or an entity, as values and not read out of the
+ * stored schema in here: the planner takes every list in a JSON value for a
+ * long one, and three of them in each other made it compile the statement for
+ * seconds.
+ */
+const attributeTables = (asks: AttributeAsks) => Prisma.sql`,
+    asked (label, key, type) AS (
+      VALUES ${Prisma.join(
+        asks.list.map((a) => Prisma.sql`(${a.label}::text, ${a.key}::text, ${a.type}::text)`),
+      )}
+    ),
+    said AS (
+      SELECT DISTINCT a.id, a.source, a.n, k.label, k.key, k.type,
+        o.value->'attributes'->>k.key AS value
+      FROM answers a
+      CROSS JOIN LATERAL jsonb_array_elements(
+        ${arrayAt(Prisma.sql`a.answer->${asks.objects}::text`)}
+      ) o
+      JOIN asked k ON k.label = o.value->>'label'
+    )`;
+
+const ATTRIBUTE_COUNTS = Prisma.sql`
+    UNION ALL
+    -- the parts of a name as a list, since a label can hold any character
+    SELECT 'attribute', jsonb_build_array(label, key)::text, source, sum(n)::int
+    FROM (SELECT DISTINCT id, source, n, label, key FROM said WHERE value IS NOT NULL) used
+    GROUP BY label, key, source
+    UNION ALL
+    SELECT 'attribute', jsonb_build_array(label, key, value)::text, source, sum(n)::int
+    FROM said WHERE value IS NOT NULL AND type <> 'short_text'
+    GROUP BY label, key, value, source
+    UNION ALL
+    SELECT 'attributeGap', jsonb_build_array(label, key)::text, source, sum(n)::int
+    FROM said WHERE value IS NULL
+    GROUP BY label, key, source`;
+
+/** The attributes a schema asks for and where its answers keep the objects; null without any. */
+type AttributeAsks = {
+  objects: 'spans' | 'boxes';
+  list: Array<{ label: string; key: string; type: string }>;
+};
+
+function attributeAsks(schema: TaskSchema): AttributeAsks | null {
+  const list = labelsWithAttributes(schema).flatMap(({ label, attributes }) =>
+    attributes.map(({ key, type }) => ({ label, key, type })),
+  );
+  return list.length > 0 ? { objects: schema.kind === 'ner' ? 'spans' : 'boxes', list } : null;
 }
 
 export type UpdateProjectResult =

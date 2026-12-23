@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { EMPTY_PROJECT, ProjectForm } from '~/components/project-form';
 import { formSchema } from '~/domain/form-schema';
-import { NO_USAGE, type SchemaUsage } from '~/domain/schema-diff';
+import { attributeUse, NO_USAGE, type SchemaUsage } from '~/domain/schema-diff';
 import { parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
 
 import { expectAccessible } from './axe';
@@ -288,6 +288,94 @@ describe('the kinds with a fixed page', () => {
     expect(schema().kind).toBe('bbox');
     await user.click(screen.getAllByRole('button', { name: 'Undo' })[0]);
     expect(schema().labels[0]).toBe('positives');
+  });
+});
+
+describe('questions about boxes and entities', () => {
+  const questions = (label: string) =>
+    screen.getByText(
+      (_, element) =>
+        element?.tagName === 'SUMMARY' &&
+        (element.textContent ?? '').startsWith(`Questions about each ${label} (`),
+    );
+
+  it('are added under a label and tried out in the preview', async () => {
+    const { user } = await open(
+      existing({ kind: 'ner', textField: 'text', entities: [{ name: 'PERSON' }, { name: 'ORG' }] }),
+    );
+    expect(schema().entities).toEqual([{ name: 'PERSON' }, { name: 'ORG' }]);
+    await user.click(questions('PERSON'));
+    await user.click(screen.getAllByRole('button', { name: '+ Add a question' })[0]);
+    expect(focused()).toBe(screen.getByLabelText('Question 1 about PERSON'));
+    await user.keyboard('Role');
+    await user.selectOptions(screen.getByLabelText('Answer to Role'), 'One of several');
+    await user.type(screen.getByLabelText('Choices of Role'), 'author{Enter}subject{Enter}');
+    await user.tab();
+    await user.click(screen.getByLabelText('Has to be answered'));
+    expect(schema().entities).toEqual([
+      {
+        name: 'PERSON',
+        attributes: [
+          {
+            key: 'role',
+            label: 'Role',
+            type: 'single_choice',
+            choices: ['author', 'subject'],
+            required: true,
+          },
+        ],
+      },
+      { name: 'ORG' },
+    ]);
+    await expectAccessible();
+    // and gone without a trace
+    await user.click(screen.getByRole('button', { name: 'Remove Role' }));
+    expect(schema().entities[0]).toEqual({ name: 'PERSON' });
+  });
+
+  it('follow a box label that is renamed, and say what is wrong with them', async () => {
+    const { user } = await open(
+      existing({
+        kind: 'bbox',
+        imageField: 'image',
+        labels: ['car', 'person'],
+        minBoxSize: 4,
+        attributes: { car: [{ key: 'hidden', label: 'Hidden', type: 'yes_no', required: false }] },
+      }),
+    );
+    await user.type(screen.getByLabelText('Label 1'), 's');
+    expect(schema()).toMatchObject({ labels: ['cars', 'person'] });
+    expect(Object.keys(schema().attributes)).toEqual(['cars']);
+    await user.click(questions('cars'));
+    await user.selectOptions(screen.getByLabelText('Answer to Hidden'), 'One of several');
+    expect(questions('cars').textContent).toMatch(/\(1\): ./);
+  });
+
+  it('keep the key that answers use and name the edit that would break them', async () => {
+    const plate = { key: 'plate', label: 'Plate', type: 'short_text', required: false } as const;
+    const { user } = await open(
+      existing(
+        {
+          kind: 'bbox',
+          imageField: 'image',
+          labels: ['car'],
+          minBoxSize: 4,
+          attributes: { car: [plate] },
+        },
+        {
+          tasks: 2,
+          answers: { submission: 2 },
+          names: new Map([['car', { submission: 2 }]]),
+          attributes: new Map([[attributeUse('car', 'plate'), { submission: 2 }]]),
+        },
+      ),
+    );
+    await user.click(questions('car'));
+    await user.type(screen.getByLabelText('Question 1 about car'), ' number');
+    expect(schema().attributes.car[0]).toEqual({ ...plate, label: 'Plate number' });
+    expect(screen.queryByText(/^This edit cannot be saved/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove Plate number' }));
+    screen.getByText(/^This edit cannot be saved/);
   });
 });
 

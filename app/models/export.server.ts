@@ -121,6 +121,7 @@ function exportPage(
       status: true,
       consensus: true,
       adjudicatedAt: true,
+      importedFrom: true,
       agreement: true,
       suggestion: true,
       suggestionSource: true,

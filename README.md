@@ -21,11 +21,12 @@ or fix the work.
 - **Visual task builder**: put the page annotators work on together without
   JSON. For custom forms a palette, a page and the properties of each part,
   by drag and drop, buttons or keys; for the other kinds lists of labels,
-  entity types with colours, rubric dimensions and what to ask about a
-  conversation. A preview beside it can be tried out on an example or on a
+  entity types with colours, their attributes, rubric dimensions and what to
+  ask about a conversation. A tree of labels is written as indented lines or
+  comes from a CSV. A preview beside it can be tried out on an example or on a
   task of the project, with undo and redo and the JSON one tab away
 - **Project templates**: save a project's setup (task page, instructions,
-  settings, checks, review stages and rate) and start the next one from it. Nine come with
+  settings, checks, review stages and rate) and start the next one from it. Ten come with
   the app, from chat response rating to objects in street scenes, each with
   instructions and an example to try. Picking one fills the form of a new
   project and creates nothing yet. Templates go to another organisation as a
@@ -36,6 +37,12 @@ or fix the work.
   with a rubric (A vs B preference, 1-5 scores per dimension for both sides,
   written rationale), bounding boxes on images, rated conversations and custom
   forms
+- **Labels in a tree** for text and image classification: up to 2,000 labels in
+  8 levels. Annotators see one level at a time, the keys 1 to 9 pick what is on
+  the screen, and a search finds a label on any level. A project can let an
+  answer stop at a branch. The right branch with the wrong label counts in
+  part in agreement and gold scores, with the exact match next to it, and the
+  export has the whole path
 - **Rated conversations**: chats with a model, with system prompts, tool calls
   and code. Every answer of the assistant gets ratings and tags and can be
   rewritten; the chat as a whole gets the turn where it went wrong and ratings
@@ -54,10 +61,21 @@ or fix the work.
   right) and wide. A project has a default and can lock it; annotators choose
   their own per labeling kind, with text size and spacing, and it follows
   their account. Switching keeps the answer, its undo history and the zoom
+- **Attributes on boxes and entities**: a label can ask for more about each of
+  its objects, with yes/no, one of several or a short text: half hidden, seen
+  from the front, the number on the plate. They are asked beside the object,
+  right after drawing when an answer is required, and all of it works from the
+  keyboard. Consensus takes the most given value, and agreement and gold count
+  them apart from the places. COCO, Pascal VOC, JSON Lines and CSV carry them
 - **Undo and redo** for entity spans and boxes (Ctrl+Z, Ctrl+Shift+Z)
 - **Box editing**: move and resize boxes by dragging or with the arrow keys,
   zoom and pan the image, undo and redo. Reviewers and managers get the same
   zoomable picture without the editing
+- **Search and a command menu**: Ctrl+K (Cmd+K on a Mac) or the button in the
+  header opens one field on every page. It goes to pages, projects, batches,
+  templates and people, to a task by its number or id and to a submission by
+  the reference an annotator quotes, and offers what can be done here, such as
+  "Next task" or "Pause this project". Everybody finds only what they may open
 - **Accessible**: every labeling action works from the keyboard, entity spans
   included; radio groups are real radio groups; focus moves to the next task
   and changes are said aloud for screen readers; text meets 4.5:1 contrast.
@@ -67,6 +85,10 @@ or fix the work.
   files and gold answers in a `_gold` column. Rows that are in the project
   already, or in the file twice, are noticed, and you choose: leave them out,
   take them in or stop
+- **Moving over**: finished work from Label Studio, COCO, YOLO, CoNLL or a
+  data set from Hugging Face. The page makes the schema from the file, shows
+  what comes over and lists what does not, line by line. The answers count as
+  results and for nobody's pay or scores ([docs/moving-over.md](docs/moving-over.md))
 - **Private pictures**: with a folder or an S3-compatible bucket set up, an
   import can bring its pictures in a zip. Only people who may see a task get
   its picture, at an address that runs out after minutes, and the pictures go
@@ -213,6 +235,15 @@ or fix the work.
   Nothing done afterwards changes a version. Each task has a fixed part,
   train, validation or test, in every version of its project, and two versions
   can be compared task by task with the answers side by side
+- **Model runs**: upload what a model answered to labeled tasks and see how
+  often it is right, with a range, precision, recall and F1 per label and what
+  it takes for what. Each number leads to its tasks, and from there to a batch.
+  Up to four runs stand side by side on the tasks all of them answered. Only
+  managers see them; they never reach the people who label or review
+- **Exports on a schedule**: a project writes its labels to the folder or bucket
+  of the server by itself, daily, weekly, monthly or when an automation says
+  so: everything, or only what is new since the last file, with a second file
+  that names tasks that were opened again or deleted
 - **Notifications** inside the app: send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
   on, a claim a manager released, changed instructions, a forecast past the
@@ -235,14 +266,19 @@ or fix the work.
   suggestions, people with their numbers, label export, versions of the
   dataset and task lookup. Writes take an `Idempotency-Key`, and an OpenAPI
   description is served at `/api/v1/openapi.json`. See [docs/api.md](docs/api.md)
+- **Python client and command** in `python/`: import rows, files or data
+  frames, wait for a batch, read results as rows or data frames and download
+  exports, from Python 3.10 on or with `labeling import`, `status` and
+  `export`. A broken upload is tried again and never imported twice. See
+  [docs/python.md](docs/python.md)
 - **Webhooks** per project: a signed request to an address of yours when a
   task is complete, is opened again or a batch is done, tried again for a day
   when it does not arrive, with every attempt on a page. Public addresses only
 - **Automations** per project, each a sentence: "When a batch is done, then
   tell the managers". They start with a finished batch, a task in
   adjudication, a submission sent back, a gold accuracy under a value, a queue
-  that is nearly empty or a time of day, and tell people, call a webhook, pause
-  a batch or change its priority. What is about a person (review all of their
+  that is nearly empty or a time of day, and tell people, call a webhook, write
+  a scheduled export, pause a batch or change its priority. What is about a person (review all of their
   work, give them no new tasks) is only proposed: a manager sees the numbers
   and decides
 - **Signs of careless work**: a daily job compares what each person hands in
@@ -260,7 +296,19 @@ or fix the work.
   person on People. A new password, set by an admin or by the person, signs
   out every other browser too. API tokens keep working and are listed with a
   way to revoke them
+- **A first start without the demo**: the first page asks for your organisation
+  and its admin, and for a code from the server's log. A short list on the
+  dashboard then leads to the first people, project and import
+- **Public demo**, for whoever wants to show the app: strangers get an
+  organisation of their own with the demo data for a day, and change between
+  the roles with one click. See [Public demo](#public-demo)
 - Needs-attention list for managers, demo data
+- **For whoever runs it**: a page for admins says how the server is doing and
+  what to do about it (jobs that stand still, mail that does not go out, late
+  backups, slow pages), `/metrics` has the numbers for Prometheus, and the log
+  is one JSON line per request with an id that is on the error page too. No log
+  or number holds a name, an address or a text. See
+  [docs/monitoring.md](docs/monitoring.md)
 
 Ideas for what could come next are in [ROADMAP.md](ROADMAP.md).
 
@@ -276,18 +324,23 @@ Ideas for what could come next are in [ROADMAP.md](ROADMAP.md).
 
 ## Quick start with Docker
 
+There are two ways to start. This section is the **demo**, to look around: made-up
+people and projects, and a password that everybody knows. To work with your
+own data, see [Start for real](#start-for-real).
+
 ```bash
 docker compose up --build
 ```
 
 Open http://localhost:4421. On first start the database is migrated and a demo
-organisation, _Harbor Data Labs_, is created with twelve projects. Seven are
+organisation, _Harbor Data Labs_, is created with thirteen projects. Seven are
 there for the labeling kinds, one each, with a few weeks of reviewed work,
 gold tasks and a qualification test. The others show one thing each:
 
 - _Support ticket topics_: the middle of a run, for the Progress tab
 - _Incident report severity_: two review stages
 - _Four assistants compared_: results by model
+- _Product categories_: labels in a tree, with half-right answers
 - _Reasons for returns_: a sign of careless work to look at
 - _Travel support messages_: a client who accepts batches
 
@@ -309,6 +362,31 @@ on 127.0.0.1 only; to serve it to others, put a proxy in front and set
 `db-data` volume; `docker compose down -v` starts fresh. For daily dumps of
 that volume see [Backup and restore](#backup-and-restore).
 
+## Start for real
+
+An empty portal of your own, on this machine:
+
+```bash
+echo SEED_DEMO=false >> .env
+docker compose up --build -d
+docker compose logs app        # look for the line with [setup]
+```
+
+Open http://localhost:4421. Every page leads to `/setup`, which asks for the code
+from the log, the name of your organisation, and the name, email and password of
+its first admin. The code is there so that a stranger who finds the address
+before you do gets nothing. Once the organisation is made, the page is gone and
+you are signed in; the dashboard lists what to do next.
+
+If you have tried the demo in the same folder, `docker compose down -v` removes
+it first, with everything in it. The demo data is only ever added to an empty
+database, so leaving `SEED_DEMO` on by mistake adds nothing to a portal in use.
+
+For a server that others reach, with a name, a proxy and a certificate, see
+[docs/server.md](docs/server.md). Each version after 1.0.0 is published as an
+image for x86 and ARM, `ghcr.io/sorin-work/labeling-portal`, so a server
+need not build it.
+
 ## Local development
 
 You need Node 22 and PostgreSQL 15+. The dev compose file starts just the
@@ -323,6 +401,9 @@ npm run db:seed
 npm run dev              # http://localhost:4421
 ```
 
+Without `npm run db:seed` the portal starts empty, and the terminal shows the code
+for `/setup`.
+
 ## Configuration
 
 | Variable                 | Default               | Purpose                                                                 |
@@ -330,14 +411,15 @@ npm run dev              # http://localhost:4421
 | `DATABASE_URL`           | (required)            | PostgreSQL connection string                                            |
 | `SESSION_SECRET`         | dev-only value        | Signs the session cookie; 16+ characters in production (see below)      |
 | `COOKIE_SECURE`          | `true` in production  | Set `false` when serving over plain http                                |
-| `SEED_DEMO`              | `false`               | Docker only: create the demo organisation on start                      |
-| `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page                              |
+| `SEED_DEMO`              | `false`               | Docker only: put the demo in an empty database; compose sets `true`     |
+| `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page; compose: as `SEED_DEMO`     |
+| `PUBLIC_DEMO`            | `false`               | `true` makes this a demo for strangers, see [Public demo](#public-demo) |
 | `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
 | `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
 | `E2E_DATABASE_URL`       | local `labeling_e2e`  | Database for the browser tests (it is emptied at every run)             |
 | `WEB_PORT`               | `4421`                | Host port for the compose setup                                         |
 | `TOTP_KEY`               | dev-only value        | Encrypts two-step and webhook secrets; both need it (16+) in production |
-| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
+| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` and `-Proto` are believed      |
 | `JOBS_IN_WEB`            | `true`                | `false` leaves the background jobs to the `worker` service              |
 | `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model features; empty: nothing is sent  |
 | `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks and mails         |
@@ -345,8 +427,11 @@ npm run dev              # http://localhost:4421
 | `MAIL_FROM`              | (empty)               | The address mails come from, or `Name <address>`                        |
 | `SMTP_ALLOW_PLAIN`       | `false`               | `true` lets mail go to a server that offers no encryption               |
 | `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
-| `FILES_DIR`              | (empty)               | Folder for pictures the app keeps itself; empty: off                    |
+| `FILES_DIR`              | (empty)               | Folder for pictures and scheduled exports; empty: off                   |
 | `S3_ENDPOINT`, `S3_...`  | (empty)               | Or a bucket for them, see [docs/files.md](docs/files.md)                |
+| `METRICS_TOKEN`          | (empty)               | Opens `/metrics` for Prometheus (16+ characters); empty: off            |
+| `METRICS_PORT`           | `9464`                | Where the `worker` service answers `/metrics`                           |
+| `LOG_FORMAT`             | `json` in production  | `text` writes the log for people to read                                |
 
 ## Product site
 
@@ -355,11 +440,20 @@ page of plain files, apart from the app, with the app's own labeling
 interfaces to try. `npm run site:dev` shows it on http://localhost:4422. How
 to change and publish it is in [docs/site.md](docs/site.md).
 
+## Public demo
+
+`PUBLIC_DEMO=true` turns an installation into a demo that anyone can try: each
+visitor gets an organisation of their own with the demo data for a day, without
+an account. It needs a database that holds nothing else, and mail, webhooks,
+API tokens, the language model, uploads and large imports are off. How to run
+one is in [docs/public-demo.md](docs/public-demo.md).
+
 ## Background jobs
 
 Work that runs after a request, today the suggestion rule or the language
 model over a batch, the language model check of a submission, the webhooks, the
-automations, the mails and making a version of a dataset, is a row in
+automations, the mails, making a version of a dataset, comparing a model
+run and the exports on a schedule, is a row in
 the `Job` table, so a restart does not lose it and several processes can share
 it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
@@ -372,6 +466,10 @@ Both can run at once too: a job is only ever taken by one of them at a time.
 A job that fails is tried again later, with a longer wait each time, and
 after its last attempt it stays in the table with the error. On a stop the
 loop takes no more jobs and lets the one it runs finish.
+
+Whether they are done on time is on the page "How the server is doing", which
+admins open from the dashboard, and in the numbers of `/metrics`
+([docs/monitoring.md](docs/monitoring.md)).
 
 ## Language model
 
@@ -474,8 +572,8 @@ PUBLIC_URL=https://labels.example.com
   an install with demo data (`SEED_DEMO`), or their mails bounce.
 - The `worker` service sends the mails when it runs the jobs, so it needs the
   same settings as the app. The compose file passes them to both.
-- The access log of the app hides the token in a link. If a proxy in front
-  logs addresses, leave the query of `/set-password` out there too.
+- The log of the app holds no addresses, so no token of a link either. If a
+  proxy in front logs them, leave out the query of `/set-password` there.
 
 ## Backup and restore
 
@@ -600,9 +698,9 @@ Good to know:
   points. Pictures the portal keeps itself in a folder (`FILES_DIR`) are copied
   after each dump to `files/` next to the dumps, once each, with a list per
   dump, and a restore puts back what is missing. Those in a bucket are not
-  copied. More in [docs/files.md](docs/files.md#backups).
-- With `SEED_DEMO` left on, the app adds the demo organisation on start when
-  the restored data does not have it.
+  copied. The files of scheduled exports are not copied from either: the next
+  one can be written again from the database. More in
+  [docs/files.md](docs/files.md#backups).
 - `docker-compose.dev.yml` is only a database for local development and has
   no backup service.
 
@@ -613,6 +711,7 @@ npm test                 # unit + integration (needs TEST_DATABASE_URL)
 npm run test:unit        # domain logic only, no database
 npm run test:dom         # components and pages in jsdom, with axe
 npm run test:browser     # builds, then the main path and every page in Chromium
+npm run test:python      # builds, then the Python client against the running app
 npm run check            # lint, format, typecheck and tests without a browser, like CI
 npm run build
 ```
@@ -634,11 +733,18 @@ browser once. They empty their database at every run, so they have one of their
 own, `labeling_e2e` or what `E2E_DATABASE_URL` names, and refuse any other. See
 [docs/browser-tests.md](docs/browser-tests.md).
 
-CI runs them in a job of their own. It also proves that a backup restores: it
-puts the demo data into the test database, dumps it with `docker/backup.sh`,
+The Python client has its own checks and tests, which run against the
+production build and need a virtual environment
+([docs/python.md](docs/python.md#working-on-it)).
+
+CI runs these two in jobs of their own. It also proves that a backup restores:
+it puts the demo data into the test database, dumps it with `docker/backup.sh`,
 restores the dump into a scratch database and compares the row count of every
 table (`docker/check-backup.sh`). The same script runs the daily loop and the
-pruning against made-up clocks first (`docker/check-backup-loop.sh`).
+pruning against made-up clocks first (`docker/check-backup-loop.sh`). A third
+job builds the image, starts it on an empty database and sets up an
+organisation with the code from the log (`docker/check-first-start.sh`, which
+needs only Docker and the name of an image).
 
 ## Project layout
 
@@ -656,14 +762,21 @@ tests/unit/      domain tests
 tests/integration/  loader/action tests against PostgreSQL
 tests/dom/       components and pages in jsdom, with axe
 tests/browser/   the main path and every page in a real browser
+tests/python/    starts the app for the tests of the Python client
+python/          the Python client and the command `labeling`
 docs/            architecture, routes, import/export formats, quality metrics,
-                 browser tests
+                 a server of your own, monitoring, browser tests
 ```
 
 More detail: [architecture](docs/architecture.md),
 [routes and permissions](docs/routes.md),
 [import and export formats](docs/import-export.md),
+[moving over from another tool](docs/moving-over.md),
 [pictures the portal keeps](docs/files.md),
+[a server of your own](docs/server.md),
+[public demo](docs/public-demo.md),
+[watching the server](docs/monitoring.md),
+[the Python client](docs/python.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).
 
@@ -682,6 +795,10 @@ More detail: [architecture](docs/architecture.md),
 - **Integration tests fail with "database does not exist"**: create the test
   database (`createdb labeling_test`) or use `docker-compose.dev.yml`, which
   creates it on first start, and point `TEST_DATABASE_URL` at it.
+- **Drafts, comments or uploads answer 403 (`cross_origin`) behind HTTPS**: the
+  server takes the request for plain HTTP and so for one from another site.
+  Set `TRUST_PROXY=true`, and have the proxy send `X-Forwarded-Proto` and the
+  `Host` the browser used. Caddy does both by itself.
 - **"Too many attempts" on sign-in**: ten wrong passwords lock that email
   from that client address for fifteen minutes (three while the email is
   being guessed at from many places), and the right password from another
@@ -699,9 +816,13 @@ More detail: [architecture](docs/architecture.md),
 
 - **No mail comes**: look at the Mail card on People. Mails for a forgotten
   password belong to no organisation, so their errors are only in the log of the
-  app (`job ... (mail-reset) gave up`). At most three go to one address per
+  app: lines with `"kind":"mail-reset"` and `"what":"a job gave up"`, with the
+  reason. At most three go to one address per
   hour, and the page does not say so when they are used up. To clear that, run the
   command above with `'forgot', 'forgot-email'` as the names.
+- **"Something went wrong" with a number**: search the log of the app for that
+  number. One line says which route it was, another where in the code it broke:
+  `docker compose logs app | grep 7f3a09bc11de`.
 - **A task is stuck as claimed**: claims expire after the project's time limit
   and are released the next time anyone asks for work in that project. An
   admin or project manager can release a claim at once from "Claims" on the
@@ -714,12 +835,21 @@ More detail: [architecture](docs/architecture.md),
   were signed out (the next click leads to the sign-in page). "Draft not saved
   yet" is different: one save did not reach the server and is tried again by
   itself.
+- **No draft is ever saved, or every upload fails, behind a proxy with https**:
+  the app takes these requests for ones from another site. Set
+  `TRUST_PROXY=true` and let the proxy send `X-Forwarded-Proto`
+  ([docs/server.md](docs/server.md#with-a-proxy-you-have-already)).
 - **A submission says another reviewer is on it**: "Start reviewing" reserves
   a submission for 15 minutes and keeps it reserved while that reviewer works
   on it. If they walked away, it frees up by itself 15 minutes later.
 - **The demo data did not appear**: the seed only runs when `SEED_DEMO=true`
-  and skips itself if the demo organisation already exists. Remove the volume
+  and skips itself if there is an organisation already. Remove the volume
   with `docker compose down -v` to start over.
+- **No code for `/setup` in the log**: it is written at every start while there
+  is no organisation, by the app and not by the `worker` service, so
+  `docker compose restart app` brings it back. "The portal is set up already"
+  means that there is an organisation: if you did not make it, somebody with
+  the code did.
 
 ## License
 

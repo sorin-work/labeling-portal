@@ -13,6 +13,8 @@ export default tseslint.config(
       'coverage/**',
       'test-results/**',
       'playwright-report/**',
+      // has tools of its own, and what a virtual environment brings along
+      'python/**',
     ],
   },
   js.configs.recommended,
@@ -31,5 +33,11 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true },
       ],
     },
+  },
+  {
+    // what the app prints goes through one place, which keeps out what people entered
+    files: ['app/**/*.{ts,tsx}'],
+    ignores: ['app/lib/log.server.ts'],
+    rules: { 'no-console': 'error' },
   },
 );

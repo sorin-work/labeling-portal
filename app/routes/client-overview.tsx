@@ -26,7 +26,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     ...progress,
     // the writers stay on the server
     formats: project.clientsMayExport
-      ? clientFormatsFor(projectSchema(project).kind).map(({ name, label, hint }) => ({
+      ? clientFormatsFor(projectSchema(project)).map(({ name, label, hint }) => ({
           name,
           label,
           hint,

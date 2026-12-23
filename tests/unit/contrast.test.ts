@@ -73,6 +73,12 @@ const ON_PARENT: Array<{ file: string; text: string; on: string[]; where: string
     where: 'the key cap on a chosen label',
   },
   {
+    file: 'app/components/labeling/tree-choices.tsx',
+    text: 'indigo-100',
+    on: ['indigo-600'],
+    where: 'the key cap and the path on a chosen label',
+  },
+  {
     file: 'app/components/labeling/form.tsx',
     text: 'indigo-100',
     on: ['indigo-600'],
@@ -95,6 +101,18 @@ const ON_PARENT: Array<{ file: string; text: string; on: string[]; where: string
     text: 'white',
     on: ['slate-900'],
     where: 'the same button when hovered',
+  },
+  {
+    file: 'app/components/demo.tsx',
+    text: 'slate-100',
+    on: ['slate-900'],
+    where: 'the bar of the demo and what can be pressed in it',
+  },
+  {
+    file: 'app/components/demo.tsx',
+    text: 'slate-300',
+    on: ['slate-900'],
+    where: 'what stands before the roles in the same bar',
   },
 ];
 
@@ -167,6 +185,10 @@ describe('colour contrast', () => {
     for (const bg of [...SURFACES, 'slate-100']) {
       expect(contrastRatio(color('indigo-600'), color(bg))).toBeGreaterThanOrEqual(AA_NON_TEXT);
     }
+    // on the bar of the demo it is not, so the ring there is white
+    expect(contrastRatio(color('indigo-600'), color('slate-900'))).toBeLessThan(AA_NON_TEXT);
+    const bar = readFileSync('app/components/demo.tsx', 'utf8');
+    expect(bar.match(/<button/g)).toHaveLength(bar.match(/\bRING,/g)!.length);
   });
 
   it('keeps entity text readable on the default entity colours', () => {

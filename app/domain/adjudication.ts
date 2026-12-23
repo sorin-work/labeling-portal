@@ -1,3 +1,5 @@
+import { hasAttributes } from './attributes';
+import { isTree } from './label-tree';
 import type { TaskSchema } from './task-schema';
 
 export const MAX_EXTRA_ANNOTATORS = 3;
@@ -89,21 +91,31 @@ export function parseMaxExtraAnnotators(raw: unknown): Parsed<number> {
   return { ok: true, value };
 }
 
+const attributesApart = (schema: TaskSchema) =>
+  hasAttributes(schema)
+    ? ' What annotators say about them is not in it: that has numbers of its own on the quality page, and an attribute without a most given answer stays open in the result.'
+    : '';
+
 /** What the agreement number means for a kind of project, for the settings form. */
 export function agreementExplained(schema: TaskSchema | null): string {
   if (!schema) return 'How much the accepted answers of a task agree, from 0% to 100%.';
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
+      if (isTree(schema.labels)) {
+        return schema.multiple
+          ? 'For each label that anyone chose, and each branch such a label is in, the share of annotators who are behind it, averaged over these.'
+          : 'How much each answer has in common with the result, averaged. The right branch with another label counts in part: two different labels right under one branch are 75%, two with nothing in common 50%.';
+      }
       return schema.multiple
         ? 'For each label that anyone chose, the share of annotators who chose it, averaged over those labels. "a, b" against "a" is 75%.'
         : 'The share of annotators behind the most chosen label: 50% for one against one, 67% for two against one, 33% for three different labels.';
     case 'pairwise':
       return 'The share of annotators behind the most chosen preference: 50% for one against one, 67% for two against one.';
     case 'ner':
-      return 'Span F1 (same start, end and type) averaged over every pair of annotators.';
+      return `Span F1 (same start, end and type) averaged over every pair of annotators.${attributesApart(schema)}`;
     case 'bbox':
-      return 'Box F1 (same label and an overlap of at least 0.5) averaged over every pair of annotators.';
+      return `Box F1 (same label and an overlap of at least 0.5) averaged over every pair of annotators.${attributesApart(schema)}`;
     case 'form':
       return 'Averaged over the questions that at least two annotators were asked, free text left out: the share behind the most given answer, for a multiple choice the share behind each chosen answer, and for a rating how close the ratings are (4 and 5 out of 5 are 75% alike).';
     case 'conversation':
@@ -111,16 +123,24 @@ export function agreementExplained(schema: TaskSchema | null): string {
   }
 }
 
-/** Where a task's consensus came from, as the export and the quality page say it. */
+/** `imported`: it was given in another tool (`domain/moving`). */
+export type ConsensusSource = 'majority' | 'adjudicated' | 'imported';
+
+/**
+ * Where a task's consensus came from, as the export and the quality page say
+ * it. An answer from another tool that a reviewer here has settled is theirs.
+ */
 export function consensusSource(task: {
   status: string;
   consensus: unknown;
   adjudicatedAt: Date | string | null;
-}): 'adjudicated' | 'majority' | null {
+  importedFrom?: string | null;
+}): ConsensusSource | null {
   if (task.status !== 'COMPLETE' || task.consensus === null || task.consensus === undefined) {
     return null;
   }
-  return task.adjudicatedAt ? 'adjudicated' : 'majority';
+  if (task.adjudicatedAt) return 'adjudicated';
+  return task.importedFrom ? 'imported' : 'majority';
 }
 
 export function parseAdjudicationNote(raw: unknown): Parsed<string> {

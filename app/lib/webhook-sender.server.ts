@@ -14,6 +14,7 @@ import {
 } from '~/domain/webhooks';
 
 import { webhookInternalHosts } from './env.server';
+import { offInDemo } from './public-demo.server';
 
 /**
  * Sends one request to an address a manager typed. This is the only place
@@ -93,6 +94,7 @@ export async function sendWebhook(
     ms: ms(),
   });
 
+  if (offInDemo('webhooks')) return failed('url');
   const checked = checkWebhookUrl(input.url, webhookInternalHosts());
   if (!checked.ok) return failed('url');
   const { url, internal } = checked;

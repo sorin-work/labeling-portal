@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -5,7 +6,7 @@ import { signedAddress, signedHeaders } from '~/domain/s3-signature';
 
 /**
  * As much of an S3 service as the app uses, in memory: PUT, GET with a range,
- * HEAD and DELETE under `/bucket/key`. It works every signature out again from
+ * HEAD and DELETE under `/bucket/key`, and files that are sent in parts. It works every signature out again from
  * the request as it arrived, and answers 403 for one that does not fit, for an
  * address that ran out and for a body of another length than was signed. It is
  * no real service: what one does beyond this is not tested here.
@@ -14,6 +15,9 @@ export async function startS3() {
   const key = { accessKeyId: 'test-key', secretAccessKey: 'test-secret', region: 'eu-test-1' };
   const objects = new Map<string, { bytes: Buffer; type: string }>();
   const log: string[] = [];
+  /** files being sent in parts: nobody sees them until they are put together */
+  const uploads = new Map<string, { path: string; type: string; parts: Map<number, Buffer> }>();
+  const tagOf = (bytes: Buffer) => `"${createHash('md5').update(bytes).digest('hex')}"`;
 
   const refusal = (request: IncomingMessage, url: URL, body: Buffer): string | null => {
     const query = url.searchParams;
@@ -73,6 +77,46 @@ export async function startS3() {
         response.writeHead(403, { 'Content-Type': 'application/xml' });
         return response.end(`<Error><Code>${code}</Code></Error>`);
       }
+      const uploadId = url.searchParams.get('uploadId');
+      if (request.method === 'POST' && url.searchParams.has('uploads')) {
+        // with characters that have to be escaped, on the way in and in the address
+        const id = `upload+${uploads.size + 1}/&=`;
+        const type = String(request.headers['content-type'] ?? '');
+        uploads.set(id, { path: url.pathname, type, parts: new Map() });
+        const escaped = id.replace('&', '&amp;');
+        return response
+          .writeHead(200)
+          .end(
+            `<InitiateMultipartUploadResult><UploadId>${escaped}</UploadId></InitiateMultipartUploadResult>`,
+          );
+      }
+      if (uploadId !== null) {
+        const upload = uploads.get(uploadId);
+        if (upload?.path !== url.pathname) {
+          return response.writeHead(404).end('<Error><Code>NoSuchUpload</Code></Error>');
+        }
+        if (request.method === 'PUT') {
+          upload.parts.set(Number(url.searchParams.get('partNumber')), body);
+          return response.writeHead(200, { ETag: tagOf(body) }).end();
+        }
+        uploads.delete(uploadId);
+        if (request.method === 'DELETE') return response.writeHead(204).end();
+        const asked = [
+          ...body.toString().matchAll(/<PartNumber>(\d+)<\/PartNumber><ETag>([^<]+)<\/ETag>/g),
+        ].map(([, number, tag]) => ({ bytes: upload.parts.get(Number(number)), tag }));
+        const whole = asked.map(({ bytes }) => bytes ?? Buffer.alloc(0));
+        const wrong = asked.some(
+          ({ bytes, tag }, i) =>
+            !bytes || tagOf(bytes) !== tag || (i < asked.length - 1 && bytes.length < 5 << 20),
+        );
+        // as the real one: the status is out before it knows
+        response.writeHead(200);
+        if (wrong || asked.length === 0) {
+          return response.end('<Error><Code>InvalidPart</Code></Error>');
+        }
+        objects.set(url.pathname, { bytes: Buffer.concat(whole), type: upload.type });
+        return response.end('<CompleteMultipartUploadResult/>');
+      }
       if (request.method === 'PUT') {
         const type = String(request.headers['content-type'] ?? '');
         objects.set(url.pathname, { bytes: body, type });
@@ -96,6 +140,7 @@ export async function startS3() {
   const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
     objects,
+    uploads,
     log,
     env: {
       S3_ENDPOINT: endpoint,

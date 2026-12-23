@@ -9,9 +9,12 @@ import { LlmCheckPanel } from '~/components/llm-check-panel';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
 import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
+import { likenessFor } from '~/domain/agreement';
 import { parseAnswerJson, type Answer } from '~/domain/answers';
 import { pickedLabels } from '~/domain/error-categories';
-import { formatGoldScore, parseGoldReason } from '~/domain/gold';
+import { tallyTotal } from '~/domain/attributes';
+import { exactMatches, formatGoldScore, parseGoldReason, scoreAttributes } from '~/domain/gold';
+import { toolName } from '~/domain/moving/common';
 import { finalAnswer, isAccepted, isWaitingForReview, standingFix } from '~/domain/outcome';
 import { withoutModels } from '~/domain/model-columns';
 import { assignmentRef } from '~/domain/reference';
@@ -102,6 +105,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
             .filter((a) => a.status === 'SUBMITTED' && isAccepted(a.reviewStatus))
             .map((a) => ({ assignmentId: a.id, annotator: a.user.name })),
           hasConsensus: task.majority !== null,
+          importedFrom: task.importedFrom,
           refusal: !can(role, 'review')
             ? 'Reviewers settle tasks in adjudication.'
             : labeled
@@ -115,10 +119,22 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     canManage && task.status !== 'ADJUDICATION' ? row : withoutModels(project, row);
   const checks = await checksOf(project.id, task, task.assignments, current.user.id);
   const errorCategories = projectCategories(project);
+  const schema = projectSchema(project);
+  const result = task.consensus ?? task.majority;
 
   return {
     projectId: project.id,
-    schema: projectSchema(project),
+    schema,
+    // labels in a tree agree in part, so how many gave exactly the result is said too
+    exactly:
+      result !== null && likenessFor(schema)
+        ? exactMatches(
+            result,
+            task.assignments
+              .filter((a) => a.status === 'SUBMITTED' && isAccepted(a.reviewStatus) && a.answer)
+              .map((a) => finalAnswer<Answer>(a.answer, a.reviews)),
+          )
+        : null,
     gold,
     // a client sent it back and nobody has looked at it since
     clientReturn: can(role, 'review') ? await openReturnOf(project.id, task.id) : null,
@@ -151,6 +167,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       agreement: task.agreement,
       extraSlots: task.extraSlots,
       source: consensusSource(task),
+      importedFrom: task.importedFrom,
       adjudicated: task.adjudicatedAt
         ? {
             by: task.adjudicatedBy?.name ?? 'Someone',
@@ -179,6 +196,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       activeSeconds: a.activeSeconds,
       llmCheck: checks.get(a.id) ?? null,
       goldScore: task.isGold ? a.goldScore : null,
+      // what was said about the boxes or entities, apart from the score for the places
+      goldAttributes:
+        task.isGold && a.goldScore !== null && a.answer && task.goldAnswer
+          ? tallyTotal(
+              scoreAttributes(
+                projectSchema(project),
+                a.answer as unknown as Answer,
+                task.goldAnswer as unknown as Answer,
+              ),
+            )
+          : null,
       skipReason: a.skipReason,
       // a manager can take a claim back; the question says what the annotator loses
       release:
@@ -422,6 +450,7 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
     canOpenBatch,
     adjudication,
     canEscalate,
+    exactly,
   } = loaderData;
   const navigation = useNavigation();
   const busy = navigation.state !== 'idle';
@@ -463,13 +492,22 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                 <Badge tone="sky">Adjudicated</Badge>
               </span>
             )}
+            {task.importedFrom && (
+              <span className="ml-1">
+                <Badge tone="sky">From {toolName(task.importedFrom)}</Badge>
+              </span>
+            )}
             {task.isGold && (
               <span className="ml-1">
                 <Badge tone="amber">{task.goldRetired ? 'Gold, retired' : 'Gold'}</Badge>
               </span>
             )}
             {task.agreement !== null && (
-              <span> · agreement {Math.round(task.agreement * 100)}%</span>
+              <span>
+                {' '}
+                · agreement {Math.round(task.agreement * 100)}%
+                {exactly && ` (${exactly.same} of ${exactly.of} exactly the result)`}
+              </span>
             )}
           </span>
         }
@@ -573,7 +611,11 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
       {(task.consensus ?? task.majority) && (
         <Card>
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-            {task.consensus ? 'Consensus' : 'What the majority says (not a result yet)'}
+            {task.importedFrom && !task.adjudicated
+              ? `Answer from ${toolName(task.importedFrom)}${task.consensus ? '' : ' (not a result yet)'}`
+              : task.consensus
+                ? 'Consensus'
+                : 'What the majority says (not a result yet)'}
           </h2>
           {task.adjudicated && (
             <p className="mb-3 text-sm text-slate-600">
@@ -596,7 +638,15 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
           Submissions
         </h2>
-        {submitted.length === 0 && <EmptyState title="Nobody has submitted this task yet" />}
+        {submitted.length === 0 && (
+          <EmptyState
+            title={
+              task.importedFrom
+                ? `Nobody worked on this task here: it was labeled in ${toolName(task.importedFrom)}`
+                : 'Nobody has submitted this task yet'
+            }
+          />
+        )}
         {submitted.map((a) => {
           const badge = a.reviewStatus ? REVIEW_BADGES[a.reviewStatus] : null;
           return (
@@ -615,6 +665,11 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                 {a.goldScore !== null && (
                   <Badge tone={a.goldScore >= 0.8 ? 'emerald' : 'rose'}>
                     Gold {formatGoldScore(a.goldScore)}
+                  </Badge>
+                )}
+                {a.goldAttributes && (
+                  <Badge tone="slate">
+                    Attributes {a.goldAttributes.same} of {a.goldAttributes.total}
                   </Badge>
                 )}
                 <span className="text-slate-500">
@@ -694,7 +749,8 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
       )}
 
       <CommentPanel
-        key={task.id}
+        // not the key of the gold or adjudication panel above: React keeps one of them twice
+        key={`comments-${task.id}`}
         place={{ taskId: task.id }}
         schema={schema}
         data={task.data}

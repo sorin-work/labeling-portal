@@ -1,14 +1,29 @@
 /**
  * Demo data: one organisation with a user for every role. Safe to run more
- * than once; it does nothing when the demo organisation already exists.
+ * than once; it does nothing when there is an organisation already. The demo
+ * accounts have a password that everybody knows, so they never join a portal
+ * that is used for real.
  *
  *   npm run db:seed
+ *
+ * The public demo fills an organisation for each visitor with the same data,
+ * through `seedOrganisation` (app/models/public-demo.server.ts).
  */
-import { PrismaClient, type Prisma, type Role, type TaskKind } from '@prisma/client';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import {
+  PrismaClient,
+  type Organization,
+  type Prisma,
+  type Role,
+  type TaskKind,
+} from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 import { seedClients } from './seed-clients';
 import { seedInstructionVersions } from './seed-instructions';
+import { seedLabelTree } from './seed-label-tree';
 import { seedLayouts } from './seed-layouts';
 import {
   seedBoxActivity,
@@ -17,9 +32,11 @@ import {
   seedSentimentActivity,
 } from './seed-activity';
 import { seedReviewRounds } from './seed-review';
+import { seedStreetGold, STREET_ATTRIBUTES } from './seed-attributes';
 import { seedAutomations } from './seed-automations';
 import { seedChecks } from './seed-checks';
 import { seedDatasetVersions } from './seed-dataset-versions';
+import { seedModelRuns } from './seed-model-runs';
 import { seedLlmCheck } from './seed-llm-check';
 import { seedLlmSuggest } from './seed-llm-suggest';
 import { seedProgressProject } from './seed-progress';
@@ -48,24 +65,26 @@ import {
 } from './seed-data';
 import { seedModelResults } from './seed-model-results';
 import { seedPay } from './seed-pay';
+import { seedScheduledExports } from './seed-scheduled-exports';
 import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
 import { seedTeams } from './seed-teams';
 import { seedTemplates } from './seed-templates';
 import { seedWorkSigns } from './seed-work-signs';
 
-const prisma = new PrismaClient();
-
 export const DEMO_PASSWORD = 'labeling-demo';
 
+const DEMO_DOMAIN = 'example.com';
+
+/** An address starts with what comes before the @; the organisation says what comes after it. */
 const PEOPLE: Array<{ email: string; name: string; role: Role }> = [
-  { email: 'admin@example.com', name: 'Alex Morgan', role: 'ADMIN' },
-  { email: 'pm@example.com', name: 'Priya Natarajan', role: 'PROJECT_MANAGER' },
-  { email: 'reviewer@example.com', name: 'Rafael Costa', role: 'REVIEWER' },
-  { email: 'annotator@example.com', name: 'Ana Lindqvist', role: 'ANNOTATOR' },
-  { email: 'annotator2@example.com', name: 'Ben Okafor', role: 'ANNOTATOR' },
-  { email: 'annotator3@example.com', name: 'Chen Wei', role: 'ANNOTATOR' },
-  { email: 'client@example.com', name: 'Carla Menezes', role: 'CLIENT' },
+  { email: 'admin', name: 'Alex Morgan', role: 'ADMIN' },
+  { email: 'pm', name: 'Priya Natarajan', role: 'PROJECT_MANAGER' },
+  { email: 'reviewer', name: 'Rafael Costa', role: 'REVIEWER' },
+  { email: 'annotator', name: 'Ana Lindqvist', role: 'ANNOTATOR' },
+  { email: 'annotator2', name: 'Ben Okafor', role: 'ANNOTATOR' },
+  { email: 'annotator3', name: 'Chen Wei', role: 'ANNOTATOR' },
+  { email: 'client', name: 'Carla Menezes', role: 'CLIENT' },
 ];
 
 /** The projects as the lists show them, apart from two that are older. */
@@ -82,24 +101,25 @@ const NEWEST_FIRST = [
   'Product review sentiment',
 ];
 
-async function main() {
-  const existing = await prisma.organization.findUnique({ where: { slug: 'harbor-data' } });
-  if (existing) {
-    console.log('demo organisation already exists, skipping seed');
-    return;
-  }
-
-  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
-  const org = await prisma.organization.create({
-    data: { name: 'Harbor Data Labs', slug: 'harbor-data' },
-  });
-
+/** Fills an empty organisation with the demo people, projects and work. */
+export async function seedOrganisation(
+  prisma: PrismaClient,
+  org: Pick<Organization, 'id' | 'createdAt'>,
+  {
+    emailDomain,
+    passwordHash,
+  }: {
+    /** what the addresses of its people end with: an address exists once in a database */
+    emailDomain: string;
+    passwordHash: string;
+  },
+) {
   const users = [];
   for (const person of PEOPLE) {
     users.push(
       await prisma.user.create({
         data: {
-          email: person.email,
+          email: `${person.email}@${emailDomain}`,
           name: person.name,
           passwordHash,
           memberships: { create: { orgId: org.id, role: person.role } },
@@ -196,7 +216,13 @@ async function main() {
       description: 'Draw boxes around cars and people in street images.',
       instructions: INSTRUCTIONS.boxes,
       kind: 'BBOX',
-      schema: { kind: 'bbox', imageField: 'image_url', labels: ['car', 'person'], minBoxSize: 6 },
+      schema: {
+        kind: 'bbox',
+        imageField: 'image_url',
+        labels: ['car', 'person'],
+        minBoxSize: 6,
+        attributes: STREET_ATTRIBUTES,
+      },
       overlap: 1,
       timeLimitMinutes: 15,
       payMode: 'PER_TASK',
@@ -317,6 +343,7 @@ async function main() {
     if (spec.kind === 'FORM') await seedFormActivity(prisma, project.id, ids);
     if (spec.kind === 'CONVERSATION') await seedConversationActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
+    if (spec.kind === 'BBOX') await seedStreetGold(prisma, project.id, ids.annotators);
     await seedReviewRounds(prisma, project.id, spec.kind, ids);
     await seedErrorCategories(prisma, project.id, spec.kind);
     await seedComments(prisma, project.id, {
@@ -326,6 +353,8 @@ async function main() {
     if (spec.kind === 'TEXT_CLASSIFICATION') {
       const manager = users.find((_, i) => PEOPLE[i].role === 'PROJECT_MANAGER')!;
       await seedDatasetVersions(prisma, project.id, manager);
+      await seedModelRuns(prisma, project.id, manager);
+      await seedScheduledExports(prisma, project.id, manager);
     }
   }
 
@@ -353,6 +382,9 @@ async function main() {
   await seedStages(prisma, org.id, {
     manager: users[PEOPLE.findIndex((p) => p.role === 'PROJECT_MANAGER')].id,
     reviewer: users[PEOPLE.findIndex((p) => p.role === 'REVIEWER')].id,
+    annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
+  });
+  await seedLabelTree(prisma, org.id, {
     annotators: users.filter((_, i) => PEOPLE[i].role === 'ANNOTATOR').map((u) => u.id),
   });
   await seedClients(prisma, org.id, {
@@ -384,15 +416,34 @@ async function main() {
       data: { createdAt: new Date(org.createdAt.getTime() - i * 1000) },
     });
   }
-
-  console.log(
-    `seeded ${org.name}: ${PEOPLE.length} users, ${await prisma.project.count()} projects (password: ${DEMO_PASSWORD})`,
-  );
 }
 
-main()
-  .catch((error) => {
+async function main() {
+  const prisma = new PrismaClient();
+  try {
+    const existing = await prisma.organization.findFirst({ select: { id: true } });
+    if (existing) {
+      console.log('there is an organisation already, no demo data is added');
+      return;
+    }
+    const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+    const org = await prisma.organization.create({
+      data: { name: 'Harbor Data Labs', slug: 'harbor-data' },
+    });
+    await seedOrganisation(prisma, org, { emailDomain: DEMO_DOMAIN, passwordHash });
+    console.log(
+      `seeded ${org.name}: ${PEOPLE.length} users, ${await prisma.project.count()} projects (password: ${DEMO_PASSWORD})`,
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+// only as a script: the app imports this file too
+const script = process.argv[1];
+if (script && realpathSync(script) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
     console.error(error);
     process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+  });
+}

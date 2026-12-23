@@ -8,11 +8,20 @@
  * function that answers at once and for nothing, and a model is neither. What
  * comes out is the same thing, a suggestion that a person takes or not.
  */
-import { validateAnswer, type Answer } from './answers';
+import { validateAnswer, type Answer, type Span } from './answers';
+import {
+  attributesOf,
+  fitAttributes,
+  labelsWithAttributes,
+  MAX_ATTRIBUTE_TEXT,
+  withAttributes,
+  type AttributeValues,
+} from './attributes';
 import { formFields, formInputs, readNumber, type FormValues } from './form-answer';
 import { readOptionalNumber } from './form-fields';
 import type { FormInput, FormSchema } from './form-schema';
 import { withoutImportId } from './import';
+import { findLabel, isTree, outline, type LabelNode } from './label-tree';
 import {
   DEFAULT_LLM_MODEL,
   isLlmModel,
@@ -225,20 +234,60 @@ function spelled(names: readonly string[], value: unknown): unknown {
 }
 
 function classification(schema: ClassificationSchema & { kind: 'text_classification' }): Suggester {
+  if (isTree(schema.labels)) return treeClassification(schema, schema.labels);
+  const names = schema.labels;
   return {
     guide: [
-      `Sort the text in the field "${schema.textField}" into these labels: ${schema.labels.map((l) => JSON.stringify(l)).join(', ')}.`,
+      `Sort the text in the field "${schema.textField}" into these labels: ${names.map((l) => JSON.stringify(l)).join(', ')}.`,
       schema.multiple
         ? 'Give every label that fits, at least one.'
         : 'Give exactly one label, the one that fits best.',
       'Give an empty list only when the text and the instructions do not let you decide.',
     ].join('\n'),
-    reply: closed({ labels: { type: 'array', items: oneOf(schema.labels) } }),
+    reply: closed({ labels: { type: 'array', items: oneOf(names) } }),
     read(_data, reply) {
       const labels = field(reply, 'labels');
       if (!Array.isArray(labels)) return { reason: NOT_AS_ASKED };
       if (labels.length === 0) return { reason: UNDECIDED };
-      return { answer: { labels: labels.map((label) => spelled(schema.labels, label)) } };
+      return { answer: { labels: labels.map((label) => spelled(names, label)) } };
+    },
+    usualOutput: 300,
+  };
+}
+
+/**
+ * Labels in a tree are listed with their ids, and the ids are asked for. They
+ * are not an `enum` of the reply: there can be thousands, more than a service
+ * takes there. What comes back is looked up like a label in an import.
+ */
+function treeClassification(
+  schema: ClassificationSchema & { kind: 'text_classification' },
+  labels: LabelNode[],
+): Suggester {
+  return {
+    guide: [
+      `Sort the text in the field "${schema.textField}" into the labels below. They are a tree: a label is indented under the one it belongs to, and its id stands after it in square brackets.`,
+      schema.multiple
+        ? 'Give the id of every label that fits, at least one.'
+        : 'Give exactly one id, that of the label that fits best.',
+      schema.stopAtBranch
+        ? 'Go as deep as the text allows. Where it does not say which label under a branch is right, give the id of the branch.'
+        : 'A label that has others under it is no answer: give one of those.',
+      'Give an empty list only when the text and the instructions do not let you decide.',
+      outline(labels),
+    ].join('\n'),
+    reply: closed({ labels: { type: 'array', items: text } }),
+    read(_data, reply) {
+      const given = field(reply, 'labels');
+      if (!Array.isArray(given)) return { reason: NOT_AS_ASKED };
+      if (given.length === 0) return { reason: UNDECIDED };
+      const ids: string[] = [];
+      for (const label of given) {
+        const found = findLabel(labels, String(label).replace(/^\[(.*)\]$/, '$1'));
+        if (!found.ok) return { reason: found.error };
+        ids.push(found.id);
+      }
+      return { answer: { labels: ids } };
     },
     usualOutput: 300,
   };
@@ -264,7 +313,12 @@ function placesOf(source: string, quote: string): number[] {
 /** More places of one quote than this are not told apart, and more entities are not read. */
 const MAX_PLACES = 1000;
 
-export type Quote = { before: string; text: string; type: string };
+export type Quote = {
+  before: string;
+  text: string;
+  type: string;
+  attributes?: AttributeValues;
+};
 
 /**
  * Finds the passages a model named in the text itself. A model counts
@@ -278,10 +332,8 @@ export type Quote = { before: string; text: string; type: string };
 export function placeQuotes(
   source: string,
   quotes: readonly Quote[],
-):
-  | { ok: true; spans: Array<{ start: number; end: number; label: string }> }
-  | { ok: false; reason: string } {
-  const spans: Array<{ start: number; end: number; label: string }> = [];
+): { ok: true; spans: Span[] } | { ok: false; reason: string } {
+  const spans: Span[] = [];
   const taken = new Set<string>();
   const named = new Map<string, number>();
   const found = new Map<string, number[]>();
@@ -290,7 +342,7 @@ export function placeQuotes(
   for (const { text: quote } of cleaned) named.set(quote, (named.get(quote) ?? 0) + 1);
   const free = (quote: string, at: number) => !taken.has(`${at}:${quote}`);
 
-  for (const { before, text: quote, type } of cleaned) {
+  for (const { before, text: quote, type, attributes } of cleaned) {
     if (quote === '') return { ok: false, reason: NOT_AS_ASKED };
     const places = found.get(quote) ?? placesOf(source, quote);
     found.set(quote, places);
@@ -316,22 +368,79 @@ export function placeQuotes(
       return { ok: false, reason: UNCLEAR_PLACE };
     }
     taken.add(`${at}:${quote}`);
-    spans.push({ start: at, end: at + quote.length, label: type });
+    spans.push(
+      withAttributes({ start: at, end: at + quote.length, label: type }, attributes ?? {}),
+    );
   }
   return { ok: true, spans: spans.sort((a, b) => a.start - b.start) };
 }
 
+/** What is asked about an entity of each type, in words. */
+function attributeGuide(schema: NerSchema): string[] {
+  const asked = labelsWithAttributes(schema);
+  if (asked.length === 0) return [];
+  return [
+    'Some types also have attributes. "attributes" lists what you can say about the entity, each with the "name" of the attribute and its "value"; leave out what the text and the instructions do not let you decide. It is empty for a type without attributes. The attributes are:',
+    ...asked.flatMap(({ label, attributes }) =>
+      attributes.map((a) => {
+        const what = a.key === a.label ? '' : ` (${a.label})`;
+        const values =
+          a.type === 'short_text'
+            ? `a text of at most ${MAX_ATTRIBUTE_TEXT} characters`
+            : (a.type === 'yes_no' ? ['yes', 'no'] : a.choices)
+                .map((c) => JSON.stringify(c))
+                .join(' or ');
+        return `- for ${JSON.stringify(label)}: ${JSON.stringify(a.key)}${what}, ${values}`;
+      }),
+    ),
+  ];
+}
+
+/**
+ * The attributes a reply gives for an entity. A value that does not fit is
+ * left out and not a reason to lose the entity: the annotator fills in the rest.
+ */
+function readAttributeReply(schema: NerSchema, type: string, reply: unknown): AttributeValues {
+  const given: Record<string, unknown> = {};
+  for (const item of Array.isArray(reply) ? reply : []) {
+    const attribute = attributesOf(schema, type).find(
+      (a) => a.key === spelled([a.key], field(item, 'name')),
+    );
+    const value = field(item, 'value');
+    if (!attribute || typeof value !== 'string') continue;
+    if (attribute.type === 'yes_no') {
+      const said = value.trim().toLowerCase();
+      if (said === 'yes' || said === 'no') given[attribute.key] = said === 'yes';
+    } else {
+      const choices = attribute.type === 'single_choice' ? attribute.choices : [];
+      given[attribute.key] = spelled(choices, value.trim());
+    }
+  }
+  return fitAttributes(schema, type, given).values;
+}
+
 function entities(schema: NerSchema): Suggester {
   const names = schema.entities.map((e) => e.name);
+  const keys = [
+    ...new Set(labelsWithAttributes(schema).flatMap((l) => l.attributes.map((a) => a.key))),
+  ];
+  const attributes: Record<string, JsonSchema> =
+    keys.length > 0
+      ? { attributes: { type: 'array', items: closed({ name: oneOf(keys), value: text }) } }
+      : {};
   return {
     guide: [
       `Mark the entities in the text in the field "${schema.textField}". The types are: ${names.map((n) => JSON.stringify(n)).join(', ')}.`,
       'List every place an entity stands in the text, in the order of the text, also when the same words come again. Entities never overlap.',
       'For each give "before", the up to 30 characters right before it, "text", its own characters, and "type". Copy both from the text character by character and change nothing. "before" is empty for an entity at the very start.',
       'Give an empty list when the text has no entity of these types.',
+      ...attributeGuide(schema),
     ].join('\n'),
     reply: closed({
-      entities: { type: 'array', items: closed({ before: text, text, type: oneOf(names) }) },
+      entities: {
+        type: 'array',
+        items: closed({ before: text, text, type: oneOf(names), ...attributes }),
+      },
     }),
     read(data, reply) {
       const list = field(reply, 'entities');
@@ -343,7 +452,12 @@ function entities(schema: NerSchema): Suggester {
         if (typeof before !== 'string' || typeof quote !== 'string' || typeof type !== 'string') {
           return { reason: NOT_AS_ASKED };
         }
-        quotes.push({ before, text: quote, type });
+        quotes.push({
+          before,
+          text: quote,
+          type,
+          attributes: readAttributeReply(schema, type, field(item, 'attributes')),
+        });
       }
       const placed = placeQuotes(String(data[schema.textField] ?? ''), quotes);
       return placed.ok ? { answer: { spans: placed.spans } } : { reason: placed.reason };
@@ -566,7 +680,8 @@ export function readSuggestion(schema: TaskSchema, data: Data, reply: unknown): 
   if (!how.ok) return { ok: false, reason: how.why };
   const read = how.suggester.read(data, reply);
   if ('reason' in read) return { ok: false, reason: read.reason };
-  const checked = validateAnswer(schema, data, read.answer);
+  // what is said about an entity may be left open: the annotator still sees it
+  const checked = validateAnswer(schema, data, read.answer, { allowOpen: true });
   return checked.ok
     ? { ok: true, answer: checked.answer }
     : { ok: false, reason: `The answer does not hold: ${checked.error}`.slice(0, MAX_REASON) };

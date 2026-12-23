@@ -4,6 +4,7 @@ node_modules
 build
 .react-router
 site
+python
 coverage
 test-results
 playwright-report

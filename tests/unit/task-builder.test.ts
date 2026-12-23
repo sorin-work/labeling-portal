@@ -4,6 +4,7 @@ import { formSchema, MAX_CHOICES, MAX_COMPONENTS } from '~/domain/form-schema';
 import {
   addChoices,
   addComponent,
+  boxLabels,
   canMoveSection,
   changeType,
   componentName,
@@ -38,6 +39,9 @@ import {
   setLabel,
   setMainInput,
   updateComponent,
+  writeBoxLabels,
+  type BoxLabel,
+  type DraftOf,
   valueFrom,
   writeDraft,
   type DraftComponent,
@@ -543,4 +547,67 @@ it('no edit changes the draft it was given', () => {
   setCondition(draft, 3, 'tone');
   setMainInput(draft, null);
   expect(draft).toEqual(form());
+});
+
+describe('box labels with their attributes', () => {
+  const hidden = { key: 'hidden', label: 'Hidden', type: 'yes_no' } as const;
+  const plate = { key: 'plate', label: 'Plate', type: 'short_text' } as const;
+  const draft: DraftOf<'bbox'> = {
+    kind: 'bbox',
+    imageField: 'image',
+    labels: ['car', 'person'],
+    attributes: { car: [hidden, plate], person: [hidden] },
+  };
+  const write = (rows: BoxLabel[], from = draft) => ({ ...from, ...writeBoxLabels(from, rows) });
+  const rename = (from: DraftOf<'bbox'>, index: number, name: string) =>
+    write(
+      boxLabels(from).map((row, i) => (i === index ? { ...row, name } : row)),
+      from,
+    );
+
+  it('go where their label goes', () => {
+    expect(rename(draft, 0, 'cars').attributes).toEqual({
+      cars: [hidden, plate],
+      person: [hidden],
+    });
+    const moved = write(moveItem(boxLabels(draft), 0, 1));
+    expect(moved.labels).toEqual(['person', 'car']);
+    expect(moved.attributes).toEqual(draft.attributes);
+    expect(write(boxLabels(draft).slice(1)).attributes).toEqual({ person: [hidden] });
+  });
+
+  it('are not mixed up while a new name passes through one that exists', () => {
+    // "person" typed on the way to "personnel"
+    let typed = draft;
+    for (const name of ['person', 'personn', 'personnel']) typed = rename(typed, 0, name);
+    expect(typed.labels).toEqual(['personnel', 'person']);
+    expect(typed.attributes).toEqual({ personnel: [hidden, plate], person: [hidden] });
+    // the same the other way round, and for a label that has none
+    typed = rename(rename(draft, 1, 'car'), 1, 'cart');
+    expect(typed.attributes).toEqual({ car: [hidden, plate], cart: [hidden] });
+    typed = { ...draft, attributes: { person: [hidden] } };
+    typed = rename(rename(typed, 0, 'person'), 0, 'persona');
+    expect(typed.attributes).toEqual({ person: [hidden] });
+  });
+
+  it('leave no property behind when there are none', () => {
+    expect(write([{ name: 'car' }, { name: 'person', attributes: [] }]).attributes).toBeUndefined();
+  });
+
+  it('of a label that is not there are kept for the problem to be seen', () => {
+    const odd = { ...draft, attributes: { ...draft.attributes, bus: [hidden] } };
+    expect(rename(odd, 0, 'cars').attributes).toEqual({
+      cars: [hidden, plate],
+      person: [hidden],
+      bus: [hidden],
+    });
+  });
+
+  it('of an unknown type keep the builder shut', () => {
+    const read = (attributes: unknown) =>
+      readDraft(JSON.stringify({ kind: 'bbox', labels: ['car'], attributes }));
+    expect(read({ car: [hidden] }).ok).toBe(true);
+    expect(read({ car: [{ ...hidden, type: 'colour' }] }).ok).toBe(false);
+    expect(read({ car: 'hidden' }).ok).toBe(false);
+  });
 });

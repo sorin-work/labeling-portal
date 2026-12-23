@@ -8,6 +8,10 @@ may see their task.
 This is off until a storage is set up. Without one the import page says nothing
 about files, and a row that names one is refused as before.
 
+The same storage takes the files of
+[exports on a schedule](import-export.md#exports-on-a-schedule), in a part of its
+own. What is said here about who gets a picture is not about them.
+
 ## Setting it up
 
 One of the two. The app and the `worker` service need the same settings, and the
@@ -46,11 +50,16 @@ An address for an upload works for 15 minutes, also after the import has removed
 the upload. What is sent then is never shown and no row knows it, so give the
 bucket a lifecycle rule that deletes everything under `incoming/` after two days.
 
+A long export is sent in parts. When the server stops in the middle, the parts
+stay in the bucket, where no list shows them. Add the rule that most services
+have for this: abort incomplete multipart uploads after two days.
+
 Pictures are read through the portal, never from the bucket directly, so
 annotators do not need to reach it.
 
-The keys are the same in a folder and in a bucket (`files/<project>/<id>`), so
-an installation moves from one to the other by copying everything and changing
+The keys are the same in a folder and in a bucket (`files/<project>/<id>` for
+pictures, `exports/<project>/<export>/<name>` for scheduled exports), so an
+installation moves from one to the other by copying everything and changing
 the settings.
 
 ## Importing
@@ -141,5 +150,11 @@ not the pictures.
 - **A bucket** is not copied. Use what the service has for that (versions, or a
   copy to another bucket), and keep deleted objects for at least as long as the
   dumps: a restored dump knows pictures that were deleted since.
+- **The files of scheduled exports** (`exports/`) are copied from neither. They
+  are made from the database, hold customers' data and are kept only as long as
+  their export says; in a backup they would outlive that. After a restore the
+  dump knows what the files up to its time have said, so the next "only what is
+  new" file tells what came after it again. Files written after the dump are
+  still in the storage and on no list: remove them by hand.
 - `SESSION_SECRET` signs the addresses. When it changes, open pages have to be
   loaded again and nothing is lost.

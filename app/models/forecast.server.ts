@@ -136,7 +136,10 @@ async function workLeft(
     tasks: number;
     complete: number;
     adjudication: number;
-    /** tasks that have had their first full set of answers, and the extras they got */
+    /**
+     * tasks that have had their first full set of answers, and the extras they
+     * got; work from another tool was never compared here and says nothing
+     */
     judged: number;
     extras: number;
     /** open tasks that have not */
@@ -148,7 +151,8 @@ async function workLeft(
       SELECT count(*)::int AS tasks,
              count(*) FILTER (WHERE status = 'COMPLETE')::int AS complete,
              count(*) FILTER (WHERE status = 'ADJUDICATION')::int AS adjudication,
-             count(*) FILTER (WHERE status <> 'OPEN' OR "extraSlots" > 0)::int AS judged,
+             count(*) FILTER (WHERE (status <> 'OPEN' OR "extraSlots" > 0)
+                                AND "importedFrom" IS NULL)::int AS judged,
              COALESCE(sum("extraSlots"), 0)::int AS extras,
              count(*) FILTER (WHERE status = 'OPEN' AND "extraSlots" = 0)::int AS fresh
       FROM "Task"

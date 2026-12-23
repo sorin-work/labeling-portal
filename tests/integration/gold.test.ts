@@ -619,7 +619,12 @@ describe('making gold tasks from completed tasks', () => {
       s.project.id,
       Array.from({ length: 4 }, (_, i) => ({ id: `w2-${i}`, text: `second week ${i}` })),
     );
-    const [week1, week2] = await prisma.batch.findMany({ orderBy: { createdAt: 'asc' } });
+    // by what is in them: a clock that was set back in between would swap them
+    const [week1, week2] = await Promise.all(
+      [s.regular[0], open[0]].map(({ batchId }) =>
+        prisma.batch.findUniqueOrThrow({ where: { id: batchId } }),
+      ),
+    );
     await prisma.batch.update({ where: { id: week1.id }, data: { name: 'week 1' } });
     await prisma.batch.update({ where: { id: week2.id }, data: { name: 'week 2' } });
     return { ...s, ann, done: s.regular, open, week1, week2 };

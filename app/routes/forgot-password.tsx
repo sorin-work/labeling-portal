@@ -9,6 +9,7 @@ import { notFound } from '~/lib/http';
 import { mailOn } from '~/lib/mail.server';
 import { forgotAddressLimiter, forgotEmailLimiter, forgotLimiter } from '~/lib/rate-limit.server';
 import { askForReset } from '~/models/mail.server';
+import { setupOpen } from '~/models/setup.server';
 
 import type { Route } from './+types/forgot-password';
 
@@ -20,6 +21,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   // without mail this page does not exist
   if (!mailOn()) throw notFound();
   if (await getCurrentUser(request)) throw redirect('/');
+  if (await setupOpen()) throw redirect('/setup');
   return null;
 }
 

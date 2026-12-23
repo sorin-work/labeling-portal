@@ -29,6 +29,7 @@ export const NOTIFICATION_KINDS = {
   'automation.proposal': 'Proposal from an automation',
   'automation.turned_off': 'Automation turned itself off',
   'webhook.off': 'Webhook turned off',
+  'export.failed': 'Scheduled export failed',
   'client.accepted': 'Batch accepted by the client',
   'client.sent_back': 'Batch sent back by the client',
   'client.batch_ready': 'Batch ready for the client',
@@ -135,6 +136,8 @@ export function describeNotification(kind: string, detail: unknown): string {
       return `The automation “${String(d.name)}” in ${project} failed several times in a row and turned itself off.`;
     case 'webhook.off':
       return `The webhook to ${String(d.host)} in ${project} was turned off: nothing reached it for a day.`;
+    case 'export.failed':
+      return `The scheduled export “${String(d.name)}” in ${project} failed twice in a row. Its page says why.`;
     case 'client.accepted':
       return `${who} accepted ${batch} in ${project}.`;
     case 'client.sent_back':

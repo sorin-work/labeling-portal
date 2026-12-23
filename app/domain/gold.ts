@@ -10,7 +10,8 @@ import {
   type NerAnswer,
   type PairwiseAnswer,
 } from './answers';
-import { boxF1, spanF1 } from './consensus';
+import { compareAttributes } from './attributes';
+import { boxF1, matchedObjects, spanF1 } from './consensus';
 import {
   asked,
   describeConversation,
@@ -35,6 +36,7 @@ import {
 } from './form-answer';
 import type { FormAnswer, FormSchema } from './form-schema';
 import { round } from './geometry';
+import { findLabel, isTree, labelText, sharedPart, type LabelNode } from './label-tree';
 import type { TaskSchema } from './task-schema';
 
 function decode(raw: unknown): unknown {
@@ -101,10 +103,34 @@ export function parseConversationAnswer(
 }
 
 /**
+ * The labels of an expected answer or a suggestion, for a tree: a file has
+ * ids where it comes from an export, and paths or names where a person wrote
+ * it. What has another form is left for the validator to refuse.
+ */
+function readTreeLabels(
+  labels: LabelNode[],
+  value: unknown,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const written = (value as { labels?: unknown } | null)?.labels;
+  if (!Array.isArray(written)) return { ok: true, value };
+  const ids: unknown[] = [];
+  for (const label of written) {
+    if (typeof label !== 'string') return { ok: true, value };
+    const found = findLabel(labels, label);
+    if (!found.ok) return found;
+    ids.push(found.id);
+  }
+  return { ok: true, value: { labels: ids } };
+}
+
+/**
  * Reads a gold answer from an import row. Besides full answer objects, short
- * forms are accepted: "label" or "a|b" for classification, "A", "B" or "tie"
+ * forms are accepted: "label" or "a|b" for classification, with the path or
+ * the id of a label where the labels are a tree, "A", "B" or "tie"
  * for pairwise preferences, the main question's answer for a form, and the
- * turn where it went wrong, or "none", for a conversation.
+ * turn where it went wrong, or "none", for a conversation. The attributes of
+ * a box or an entity may be left open, required ones too: what is open is
+ * then not scored.
  */
 export function parseGold(
   schema: TaskSchema,
@@ -114,13 +140,15 @@ export function parseGold(
   const value = decode(raw);
   switch (schema.kind) {
     case 'text_classification':
-    case 'image_classification':
-      return validateClassification(
-        schema,
-        typeof value === 'string' ? { labels: value.split('|').map((l) => l.trim()) } : value,
-      );
+    case 'image_classification': {
+      const written =
+        typeof value === 'string' ? { labels: value.split('|').map((l) => l.trim()) } : value;
+      if (!isTree(schema.labels)) return validateClassification(schema, written);
+      const read = readTreeLabels(schema.labels, written);
+      return read.ok ? validateClassification(schema, read.value) : read;
+    }
     case 'ner':
-      return validateNer(schema, data, value);
+      return validateNer(schema, data, value, true);
     case 'pairwise': {
       const preference =
         typeof value === 'string' ? value : (value as { preference?: unknown } | null)?.preference;
@@ -135,11 +163,15 @@ export function parseGold(
     }
     case 'bbox': {
       const box = (value ?? {}) as Record<string, unknown>;
-      return validateBbox(schema, {
-        imageWidth: Number(data.width) || undefined,
-        imageHeight: Number(data.height) || undefined,
-        ...box,
-      });
+      return validateBbox(
+        schema,
+        {
+          imageWidth: Number(data.width) || undefined,
+          imageHeight: Number(data.height) || undefined,
+          ...box,
+        },
+        true,
+      );
     }
     case 'form':
       return parseFormAnswer(schema, value, 'gold');
@@ -281,17 +313,27 @@ function scoreConversation(
 
 /**
  * How well an answer matches the gold answer, from 0 to 1.
- * - classification: 1 for the same label set, otherwise label-set overlap (Jaccard)
+ * - classification: 1 for the same label set, otherwise label-set overlap (Jaccard);
+ *   in a tree what both share of the ways to their labels (`sharedPart`), so the
+ *   right branch with the wrong leaf is half right
  * - entities: span F1 on exact boundaries and type
  * - pairwise: 1 for the same preference; half credit when one side said "tie"
  * - boxes: F1 of boxes matched by label and IoU >= 0.5
  * - forms: the share of scored inputs that match (`scoreForm`)
  * - conversations: turn by turn, then averaged (`scoreConversation`)
+ *
+ * The attributes of boxes and entities are not in it. They have a count of
+ * their own (`scoreAttributes`), or one missed box would be wrong once for
+ * its place and once more for everything that is said about it.
  */
 export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answer): number {
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
+      if (isTree(schema.labels)) {
+        const [given, right] = [answer as ClassificationAnswer, gold as ClassificationAnswer];
+        return round(sharedPart(schema.labels, given.labels, right.labels), 4);
+      }
       return round(
         jaccard((answer as ClassificationAnswer).labels, (gold as ClassificationAnswer).labels),
         4,
@@ -313,6 +355,14 @@ export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answe
   }
 }
 
+/**
+ * How the attributes compare with those of the gold answer, on the boxes or
+ * entities both have. What the gold answer leaves open is not counted.
+ */
+export function scoreAttributes(schema: TaskSchema, answer: Answer, gold: Answer) {
+  return compareAttributes(schema, matchedObjects(schema, gold, answer), { expected: true });
+}
+
 /** True when two stored answers are the same, whatever order their keys are in. */
 export function sameAnswer(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -324,6 +374,14 @@ export function sameAnswer(a: unknown, b: unknown): boolean {
   return keysA.every((key) =>
     sameAnswer((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
   );
+}
+
+/** How many of these answers are the result and not only close to it. */
+export function exactMatches(
+  result: unknown,
+  answers: readonly unknown[],
+): { same: number; of: number } {
+  return { same: answers.filter((a) => sameAnswer(a, result)).length, of: answers.length };
 }
 
 function tally(names: string[]): string {
@@ -339,7 +397,9 @@ export function describeGoldAnswer(schema: TaskSchema, answer: unknown): string 
     case 'text_classification':
     case 'image_classification': {
       const labels = (answer as Partial<ClassificationAnswer>).labels ?? [];
-      return labels.length ? labels.join(', ') : 'nothing';
+      return labels.length
+        ? labels.map((label) => labelText(schema.labels, label)).join(', ')
+        : 'nothing';
     }
     case 'ner': {
       const spans = (answer as Partial<NerAnswer>).spans ?? [];

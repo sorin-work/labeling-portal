@@ -11,6 +11,16 @@ coverage/
 /test-results/
 /playwright-report/
 
+# the Python client
+/python/.venv/
+/python/build/
+/python/dist/
+*.egg-info/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
 # misc
 .DS_Store
 *.tsbuildinfo

@@ -1,5 +1,6 @@
-import { Prisma, type Batch } from '@prisma/client';
+import { Prisma, type Batch, type ImportFormat, type TaskStatus } from '@prisma/client';
 
+import type { Answer } from '~/domain/answers';
 import type { AudienceChoice } from '~/domain/audience';
 import { contentHasher } from '~/domain/content-hash';
 import {
@@ -10,7 +11,8 @@ import {
   type DuplicateChoice,
   type DuplicateReport,
 } from '~/domain/duplicates';
-import type { ImportFormat, ImportRow } from '~/domain/import';
+import type { ImportRow } from '~/domain/import';
+import type { MoveReport, Tool } from '~/domain/moving/common';
 import { taskPreview } from '~/domain/preview';
 import { diffSchema } from '~/domain/schema-diff';
 import { parseTaskSchema, type TaskSchema } from '~/domain/task-schema';
@@ -54,7 +56,8 @@ export type CreateBatchResult =
   | { ok: false; error: 'audience'; message: string };
 
 /** What a line number of a file in this format counts. */
-const lineUnit = (format: ImportFormat) => (format === 'JSON' ? 'item' : 'line');
+const lineUnit = (format: ImportFormat) =>
+  format === 'JSON' || format === 'YOLO' ? 'item' : 'line';
 
 /**
  * The batch an earlier upload with this key made, as its first result said,
@@ -133,11 +136,24 @@ export async function createBatch(
     duplicates?: DuplicateChoice;
     /** the files of this installation that the rows name; they get their names here */
     files?: BatchFile[];
+    /**
+     * Work from another tool. A row with a `result` is finished, or waits in
+     * adjudication when somebody is to look at it first. It gets no Assignment:
+     * nobody here did it, so nothing that counts submissions, pay or time may
+     * see it (docs/architecture.md, "Work from another tool").
+     */
+    moved?: {
+      tool: Tool;
+      review: boolean;
+      report: Pick<MoveReport, 'as' | 'leftOut' | 'unit' | 'problems' | 'more'>;
+    };
   },
+  /** a transaction to write in, when the project is made in the same one */
+  outer?: Prisma.TransactionClient,
 ): Promise<CreateBatchResult> {
   const key = input.idempotencyKey ?? null;
   try {
-    return await writeBatch(projectId, input, key);
+    return await writeBatch(projectId, input, key, outer);
   } catch (error) {
     // two uploads with the same key at once: the second one's insert breaks
     // the unique key, and it answers with the first one's batch
@@ -150,11 +166,26 @@ export async function createBatch(
   }
 }
 
+/** The columns of a task that was answered in another tool. */
+function resultFrom(tool: Tool, answer: Answer, review: boolean, now: Date) {
+  const value = answer as Prisma.InputJsonValue;
+  return review
+    ? {
+        importedFrom: tool,
+        status: 'ADJUDICATION' as const,
+        majority: value,
+        escalatedAt: now,
+      }
+    : { importedFrom: tool, status: 'COMPLETE' as const, consensus: value, completedAt: now };
+}
+
 async function writeBatch(
   projectId: string,
   input: Parameters<typeof createBatch>[1],
   key: string | null,
+  outer?: Prisma.TransactionClient,
 ): Promise<CreateBatchResult> {
+  const { moved } = input;
   const hasher = contentHasher(input.schema);
   // Made before any lock is taken. A gold row repeats another one on purpose
   // and a test question is not work, so neither has one: it is not compared
@@ -205,6 +236,11 @@ async function writeBatch(
       }
     }
 
+    const now = new Date();
+    const answered = kept.filter(
+      ({ row }) =>
+        row.result !== undefined || row.suggestion !== undefined || row.gold !== undefined,
+    ).length;
     const last = await tx.task.aggregate({ where: { projectId }, _max: { position: true } });
     const start = (last._max.position ?? 0) + 1;
     const batch = await tx.batch.create({
@@ -212,6 +248,8 @@ async function writeBatch(
         projectId,
         name: input.name,
         format: input.format,
+        importedFrom: moved?.tool,
+        importReport: moved && { ...moved.report, answered, open: kept.length - answered },
         idempotencyKey: key,
         idempotencyHash: key ? (input.idempotencyHash ?? null) : null,
         // the project's rule runs over the batch after the import, off the request
@@ -241,6 +279,9 @@ async function writeBatch(
         suggestion:
           row.suggestion === undefined ? undefined : (row.suggestion as Prisma.InputJsonValue),
         suggestionSource: row.suggestion === undefined ? undefined : 'file',
+        ...(moved && row.result !== undefined
+          ? resultFrom(moved.tool, row.result, moved.review, now)
+          : {}),
       })),
     });
     if (choice) await writeAudience(tx, batch.id, choice);
@@ -258,6 +299,14 @@ async function writeBatch(
         format: input.format,
         tasks: kept.length,
         qualification: input.qualification ?? false,
+        ...(moved
+          ? {
+              from: moved.tool,
+              finished: moved.review
+                ? 0
+                : kept.filter(({ row }) => row.result !== undefined).length,
+            }
+          : {}),
         ...(report && report.leftOut > 0
           ? { leftOut: report.leftOut }
           : report && duplicatesIn(report) > 0
@@ -270,6 +319,7 @@ async function writeBatch(
     await queueMoved(tx, projectId);
     return { ok: true, batch, tasks: kept.length, repeated: false, duplicates: report };
   };
+  if (outer) return write(outer);
   // room for waiting behind other imports into the project
   return prisma.$transaction(write, { maxWait: 10_000, timeout: 60_000 });
 }
@@ -282,7 +332,12 @@ async function writeBatch(
  */
 export async function listBatches(projectId: string) {
   const [batches, counts] = await Promise.all([
-    prisma.batch.findMany({ where: { projectId }, orderBy: { createdAt: 'desc' } }),
+    prisma.batch.findMany({
+      where: { projectId },
+      orderBy: { createdAt: 'desc' },
+      // up to 500 lines, which only the page of the batch shows
+      omit: { importReport: true },
+    }),
     prisma.task.groupBy({
       by: ['batchId', 'status', 'isGold', 'isQualification'],
       where: { projectId },
@@ -308,6 +363,30 @@ export async function listBatches(projectId: string) {
       coverage: coverage.get(batch.id) ?? null,
     };
   });
+}
+
+/** How far one batch is, counted as in `listBatches`; null when the project has no such batch. */
+export async function batchProgress(projectId: string, batchId: string) {
+  const [batch, counts] = await Promise.all([
+    prisma.batch.findFirst({
+      where: { id: batchId, projectId },
+      select: { id: true, name: true },
+    }),
+    prisma.task.groupBy({
+      by: ['status'],
+      where: { projectId, batchId, isGold: false, isQualification: false },
+      _count: { _all: true },
+    }),
+  ]);
+  if (!batch) return null;
+  const count = (status: TaskStatus) =>
+    counts.find((row) => row.status === status)?._count._all ?? 0;
+  return {
+    ...batch,
+    tasks: counts.reduce((n, row) => n + row._count._all, 0),
+    complete: count('COMPLETE'),
+    adjudication: count('ADJUDICATION'),
+  };
 }
 
 type QueueChange = { ok: true } | { ok: false; error: 'not_found' | 'unchanged' };
@@ -481,6 +560,16 @@ export async function deleteBatch(
     });
     if (worked > 0) {
       return { ok: false, error: 'Tasks in this batch already have work on them.' };
+    }
+    // answers from another tool have no assignment, but there is what came after them
+    if ((await tx.clientVerdict.count({ where: { batchId } })) > 0) {
+      return { ok: false, error: 'A client has decided on this batch already.' };
+    }
+    const settled = await tx.task.count({
+      where: { batchId, importedFrom: { not: null }, adjudicatedAt: { not: null } },
+    });
+    if (settled > 0) {
+      return { ok: false, error: 'Reviewers have settled tasks of this batch already.' };
     }
     const tasks = await tx.task.count({ where: { batchId } });
     await tx.batch.delete({ where: { id: batchId } });

@@ -13,13 +13,112 @@ write the same schema.
 
 | `kind`                 | Fields it reads                                   | Other settings                                                      |
 | ---------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
-| `text_classification`  | `textField`                                       | `labels` (2-30), `multiple`                                         |
-| `image_classification` | `imageField` (http(s) URL or `/path`)             | `labels` (2-30), `multiple`                                         |
-| `ner`                  | `textField`                                       | `entities` (`name`, optional `color`)                               |
+| `text_classification`  | `textField`                                       | `labels` (2-30, or a tree, see below), `multiple`                   |
+| `image_classification` | `imageField` (http(s) URL or `/path`)             | `labels` (2-30, or a tree, see below), `multiple`                   |
+| `ner`                  | `textField`                                       | `entities` (`name`, optional `color` and `attributes`, see below)   |
 | `pairwise`             | `promptField`, `responseAField`, `responseBField` | `dimensions` (rubric, scored 1-5), `allowTie`, `minRationaleLength` |
-| `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels)                                     |
+| `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels), `attributes` (see below)           |
 | `form`                 | the `field` of every `field` component            | `components`, `mainInput` (see below)                               |
 | `conversation`         | `turnsField` (a list of turns)                    | what to ask, see below                                              |
+
+### Attributes of boxes and entities
+
+A label can have questions of its own: is this car half hidden, what does its
+plate say. A `bbox` schema lists them under the label's name, a `ner` schema
+in the entity:
+
+```json
+{
+  "kind": "bbox",
+  "imageField": "image_url",
+  "labels": ["car", "person"],
+  "attributes": {
+    "car": [
+      { "key": "half_hidden", "label": "Half hidden", "type": "yes_no" },
+      {
+        "key": "paint",
+        "label": "Paint",
+        "type": "single_choice",
+        "choices": ["blue", "red"],
+        "required": true
+      },
+      { "key": "plate", "label": "Plate", "type": "short_text" }
+    ]
+  }
+}
+```
+
+| `type`          | The answer                         | Settings         |
+| --------------- | ---------------------------------- | ---------------- |
+| `yes_no`        | `true` or `false`                  |                  |
+| `single_choice` | one of `choices`, as it is written | `choices` (2-20) |
+| `short_text`    | a text of at most 200 characters   |                  |
+
+A label has at most 10. `key` starts with a letter and holds letters, digits,
+`_` and `-`; exports use it. `required` is `false` when it is left out: a
+required one has to be answered on every such box before the task can be
+handed in.
+
+In an answer the values are with the object, by key. What was left open is
+not there, and an object about which nothing was said has no `attributes`:
+
+```json
+{ "x": 10, "y": 20, "w": 50, "h": 40, "label": "car", "attributes": { "paint": "red" } }
+```
+
+`_gold` and `_prediction` take the same shape. Both may leave required
+attributes open: in a gold answer they are then not scored, and in a
+suggestion the annotator is asked for them. A value of the wrong type, a
+choice that is not in the list or a key the label does not have fails the
+line.
+
+### Labels in a tree
+
+`labels` of a classification is a list of names, or a tree of labels with an
+`id`, a `name` and `children`:
+
+```json
+{
+  "kind": "text_classification",
+  "textField": "title",
+  "labels": [
+    {
+      "id": "shoes",
+      "name": "Shoes",
+      "children": [
+        { "id": "boots", "name": "Boots" },
+        { "id": "shoes_other", "name": "Other" }
+      ]
+    },
+    { "id": "bags", "name": "Bags" }
+  ],
+  "multiple": false,
+  "stopAtBranch": true
+}
+```
+
+- An answer holds ids: `{"labels": ["shoes_other"]}`. An id is unique in the
+  tree, whatever its capitals, and has up to 64 characters without `>`, `|`,
+  `[` and `]`. A name is unique among the labels next to it and has no `>` or
+  `|`.
+- A tree has up to 2,000 labels on up to 8 levels.
+- Only a label with nothing under it can be an answer. With `stopAtBranch` a
+  branch can be one too.
+- With `multiple` an answer never has a label and the branch it is in: the
+  deeper one says both.
+
+The builder reads a tree from indented lines or from a CSV with a header
+line, and shows what it understood before anything is used. The CSV has one of
+these forms, with commas, semicolons or tabs:
+
+| Columns             | A row                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| one for each level  | `Shoes,Boots`. An empty cell in front takes the branch of the row above                              |
+| `path`              | `Shoes > Boots`                                                                                      |
+| `name` and `parent` | `Boots,Shoes`. The parent is an id or a name only one label has, and is empty for a label at the top |
+
+A column `id` is optional in all three. Without it a label keeps the id it has
+at the same place in the tree, and a new one gets an id made from its name.
 
 ### Custom forms
 
@@ -260,7 +359,9 @@ way; a prediction the schema refuses fails the line. A gold row (one with
 imported already can be handed in through the [API](api.md). It is stored on the task
 apart from every answer and shown to annotators as a suggestion (see
 "Suggested answers" in `docs/architecture.md`). A qualification test takes no
-`_prediction`. The JSON Lines export writes each task's `suggestion` (its
+`_prediction`. To see how good a model is on tasks that are labeled already,
+upload its answers as a [model run](quality.md#model-runs) instead: nobody who
+labels sees those. The JSON Lines export writes each task's `suggestion` (its
 answer and where it came from: `file`, the name of the rule, or `llm` for a
 language model) and, for each annotation, `from_suggestion`
 and `suggestion_unchanged`.
@@ -275,6 +376,10 @@ and `suggestion_unchanged`.
 | Boxes          |                      | `{"boxes": [{"x": 10, "y": 20, "w": 50, "h": 40, "label": "car"}]}` |
 | Custom form    | the main answer      | `{"values": {"verdict": "fix", "polite": 4}}`                       |
 | Conversation   | `7` or `none`        | `{"turns": [{"turn": 7, "ratings": {"helpfulness": 2}}]}`           |
+
+For labels in a tree both forms take the id, the path (`Shoes > Boots`) or the
+name, where only one label has it. A name that several labels have fails the
+line, and the error names their paths.
 
 The short form of a custom form is the answer to its main question: the value
 of a choice, or `yes` or `no`. The full form may leave questions out, and they
@@ -432,6 +537,66 @@ could move from train to test. They can be chosen again only when every version
 of the project has been deleted. The shares are met approximately, better the
 more tasks there are.
 
+### Exports on a schedule
+
+Where the server has a [storage for files](files.md#setting-it-up), a project can
+write exports there by itself. The Export tab lists them;
+`/projects/:id/export/schedules/new` makes one, and so does the export dialog of
+the task table with the filter it shows. Whoever may export labels may do this.
+What is in a file, and how annotators are named in it, is the same as when
+somebody downloads the export with the same choices.
+
+**When.** Every day, Monday to Friday, one day of the week or one day of the
+month, at a full hour in UTC. A month without a 31st has it on its last day. When
+the server was off at the time, the file is written once after it is back, not
+once for every time that was missed. A draft or an archived project writes
+nothing. Any export can also be started by hand or by an
+automation ("When a batch is done, then write the scheduled export"), and one
+that is only started that way needs no days.
+
+**Where.** `exports/<project>/<export>/` in the folder or the bucket, under a name
+with the project, the date, the time in UTC and the format:
+
+```
+exports/cm5…/cm7…/street-signs-2026-12-28-0600.csv
+exports/cm5…/cm8…/street-signs-2026-12-28-0600-new.jsonl
+exports/cm5…/cm8…/street-signs-2026-12-28-0600-new.jsonl.taken-back.csv
+```
+
+A file is there completely or not at all. The page of the export lists them with
+size and tasks, and gives them to who may export labels
+(`GET /projects/:id/export/files/:fileId`, with `?part=taken-back` for the second
+file). Each download is in the audit trail. Files are removed after the number of
+days the export says, 90 unless changed, and with the export itself. Who takes
+them from the storage directly is up to the storage: give a program that
+collects them a key of its own that can only read `exports/`.
+
+**Only what is new.** The first file holds every finished task. Each later one
+holds
+
+- the tasks that were finished since, and
+- those whose result is another one than the files have said so far: another
+  label, a settled disagreement, a corrected answer, a new review.
+
+A task is there as a whole, as in a full export, so whoever collects the files
+replaces what they have under its `task_id`. A second file,
+`<name>.taken-back.csv`, names the tasks of earlier files that no longer count,
+with `task_id`, `external_id` and `reason`: `opened again`, `deleted`, or `no
+longer in the filter`. Apply it as well: remove these rows. A task that is
+finished again later is in a file again. When nothing is new no file is written,
+and the list says so.
+
+What is new is found by comparing the results with what the files said, not by
+dates. So a change that is saved at the very moment a file is written is in this
+file or in the next one, never in both and never in neither. A new name for a
+batch is no change of a result. "Start over" lets the next file hold everything
+again.
+
+**When it fails.** A file that cannot be written is tried twice more within a few
+minutes. Then the list says why, and nothing counts as told: the next file has it.
+After two failures in a row the admins and project managers get a notice, once
+until a file was written again. The export stays on.
+
 ### JSON Lines
 
 One object per task:
@@ -446,13 +611,22 @@ One object per task:
 | `consensus`        | The merged answer, or `null`                                 |
 | `agreement`        | 0 to 1, or `null`                                            |
 | `annotations`      | List of accepted annotations, oldest first (see below)       |
-| `consensus_source` | `majority`, `adjudicated` (settled by a reviewer), or `null` |
+| `consensus_source` | `majority`, `adjudicated`, `imported` (see below), or `null` |
+
+`consensus_source` says how the task was settled: merged from the accepted
+answers, by a reviewer, or [in another tool](moving-over.md), and then it has
+no annotations.
 
 Each annotation has `annotator`, `answer`, `review_status` (`approved`,
 `fixed` or `not_required`), `qa_score` (1 to 5 or `null`), `active_seconds`
 and `submitted_at`. An answer has the shape of a gold answer above; entity
-spans also carry the covered `text`, and a pairwise answer has `scores` and
-`rationale`.
+spans also carry the covered `text`, boxes and spans the `attributes` they
+have, and a pairwise answer has `scores` and `rationale`. Where the labels are
+a tree, an answer has `paths` and `names` beside `labels`, in the same order:
+
+```json
+{ "labels": ["shoes_other"], "paths": [["Shoes", "Other"]], "names": ["Other"] }
+```
 
 With `versions=yes` each annotation also has `claimed_under_version`, the
 version of the instructions when the annotator took the task, and
@@ -475,11 +649,16 @@ version is not known and on the consensus row.
 | Kind           | Answer columns                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------ |
 | Classification | `labels` (joined with `\|`)                                                                      |
+| The same, tree | `labels` (the ids), `label_paths` (`Shoes > Other`) and `label_names`, joined with `\|`          |
 | Entities       | `entities` (`TYPE:text; TYPE:text`)                                                              |
 | Pairwise       | `preference`, `a_<dimension>` and `b_<dimension>` per rubric, `rationale`                        |
 | Boxes          | `boxes` (JSON list)                                                                              |
 | Custom form    | `input_<id>` per question, in page order                                                         |
 | Conversation   | `turn_<key>` per rating of a turn, `turn_tags`, `rewritten_turns`, `wrong_turn`, `overall_<key>` |
+
+With attributes the `entities` column says them in brackets,
+`PERSON:Ada (Role: author)`, by their names and in the order of the schema;
+`boxes` has them by key.
 
 In the columns of a custom form a multiple choice is joined with `|`, yes/no
 is `yes` or `no`, choices are their `value`, and an empty cell is a question
@@ -505,7 +684,8 @@ the same way.
 `info`, `categories` (in schema order, ids from 1), `images` (`id`,
 `file_name` with the image address or the name of the file, `width`, `height`, `task_id`) and
 `annotations` (`bbox` as `[x, y, width, height]` in pixels, `area`,
-`category_id`, `image_id`).
+`category_id`, `image_id`). A box with attributes has them in `attributes`, an
+object by key, which is where other tools put them too.
 
 ### YOLO
 
@@ -515,6 +695,9 @@ A zip with:
   from 0, is the class index.
 - `labels/<name>.txt`: one line per box, `class cx cy w h`, where the centre
   and the size are shares of the image width and height.
+- The format has no place for attributes. They are left out, and the export
+  page says so for a project that has some; take COCO, Pascal VOC or JSON
+  Lines to keep them.
 - `manifest.csv`: `file`, `task_id`, `external_id`, `image`, `width`,
   `height`, `boxes` for every exported task. `file` is empty for a task
   without a label.
@@ -527,7 +710,8 @@ The images are not in the zip. The manifest has their addresses, or for
 The same zip with `annotations/<name>.xml` in place of the label files:
 `filename`, `path` (the image address), `size` and one `object` with `name`
 and `bndbox` (`xmin`, `ymin`, `xmax`, `ymax`) per box. Corners are whole
-pixels counted from 0 at the top left.
+pixels counted from 0 at the top left. An object with attributes has them in
+`attributes`, one `attribute` with `name` (the key) and `value` each.
 
 ### File names in a zip
 
@@ -551,12 +735,19 @@ met O
 Tags are BIO: `B-TYPE` on the first token of an entity, `I-TYPE` on the rest
 of it, `O` elsewhere. A word (letters, digits, an apostrophe inside it) is a
 token and so is every other character that is not white space. White space in
-an entity type becomes `_`.
+an entity type becomes `_`. A tag has no place for attributes: they are left
+out.
 
 Spans are character offsets and need not end where a token ends: an
 annotator can select half a word. Every token a span touches gets its tag,
 which widens such a span to whole tokens. The export page counts the spans
 that do not line up when asked ("Count the spans that do not line up").
+
+## Finished work from another tool
+
+Label Studio, COCO, YOLO, CoNLL and data sets from Hugging Face have a page of
+their own, which makes the schema from the file and takes the labels in as
+results: see [moving over](moving-over.md).
 
 ## Importing an export again
 

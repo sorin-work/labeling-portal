@@ -1,0 +1,6 @@
+# The proxy of docker-compose.server.yml. Caddy gets the certificate for this
+# name by itself, renews it, and sends http on to https. It tells the app who
+# the client is and that it came by https, and it keeps no log of addresses.
+{$PORTAL_HOST} {
+	reverse_proxy app:3000
+}

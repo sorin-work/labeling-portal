@@ -2,6 +2,14 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { NerAnswer, Span } from '~/domain/answers';
 import {
+  attributesOf,
+  hasAttributes,
+  openAttributes,
+  relabelled,
+  setAttribute,
+  type AttributeValue,
+} from '~/domain/attributes';
+import {
   amend,
   canRedo,
   canUndo,
@@ -18,7 +26,6 @@ import {
   cursorRange,
   describeSpanStep,
   moveCursor,
-  relabelSpan,
   removeSpan,
   segmentText,
   spanText,
@@ -32,9 +39,10 @@ import type { NerSchema } from '~/domain/task-schema';
 
 import { cx } from '../ui';
 
+import { AttributePanel, AttributeSummary, OpenNote } from './attribute-panel';
 import type { LabelingProps } from './index';
 import { TaskAnswer, TaskPanes, TaskSource, TaskTools } from './panes';
-import { focusTarget, useInterfaceHotkeys } from './use-hotkeys';
+import { focusTarget, inAttributes, useInterfaceHotkeys } from './use-hotkeys';
 import { useRemembered } from './use-remembered';
 
 type Picked = Pick<Span, 'start' | 'end'>;
@@ -113,16 +121,58 @@ export function NerSpans({
     onChange({ spans: to.present.spans });
     return true;
   };
-  const edit = (next: Span[], nextPicked: Picked | null) =>
-    apply(commit(history, { spans: next, picked: nextPicked }));
+  const edit = (next: Span[], nextPicked: Picked | null, tag: string | null = null) =>
+    apply(commit(history, { spans: next, picked: nextPicked }, tag));
   /** Undo and redo; the live region says what came back or went. */
   const stepTo = (to: History<Editing>, what: 'Undone' | 'Redone') => {
     const before = history.present.spans;
+    const inPanel = inAttributes(document.activeElement);
     if (!apply(to)) return false;
+    // the questions stay open while their span is there
+    const now = to.present.spans.find((span) => same(span, asking));
+    if (inPanel && (!now || attributesOf(schema, now.label).length === 0)) stopAsking();
     setSaid(describeSpanStep(text, before, to.present.spans, what));
     return true;
   };
   const undoKey = interfaceShortcut(schema, ['undo']);
+
+  // ---------- the questions about a span ----------
+
+  /** The span that was marked last: the key for the questions asks about it when none is picked. */
+  const [latest, setLatest] = useState<Picked | null>(null);
+  /**
+   * The span that is asked about. It is not picked by that, or the next key
+   * would change its type instead of choosing one for the next span. `back` is
+   * the button in the list it was opened from.
+   */
+  const [asking, setAsking] = useState<
+    (Picked & { back: HTMLElement | null; turn: number }) | null
+  >(null);
+  const turns = useRef(0);
+  const asked = readOnly ? undefined : spans.find((span) => same(span, asking));
+  const ask = ({ start, end }: Picked, back: HTMLElement | null = null) => {
+    turns.current += 1;
+    setAsking({ start, end, back, turn: turns.current });
+  };
+  const stopAsking = () => {
+    setAsking(null);
+    const target = asking?.back?.isConnected ? asking.back : container.current;
+    target?.focus({ preventScroll: true });
+  };
+  const askIfNeeded = (span: Span) => {
+    if (openAttributes(schema, span).length > 0) ask(span);
+  };
+  const setValue = (span: Span, key: string, value: AttributeValue | undefined) => {
+    const type = attributesOf(schema, span.label).find((a) => a.key === key)?.type;
+    // a word that is typed is one step, not one for every letter
+    const tag = type === 'short_text' ? `attribute:${span.start}:${key}` : null;
+    const next = setAttribute(schema, span, key, value);
+    edit(
+      spans.map((s) => (s === span ? next : s)),
+      picked,
+      tag,
+    );
+  };
 
   const remove = (target: Picked) => {
     const span = spans.find((s) => same(s, target));
@@ -135,6 +185,7 @@ export function NerSpans({
   // key meant for the text (a reviewer writing feedback) cannot hit the span.
   useEffect(() => {
     const onFocus = (event: FocusEvent) => {
+      if (inAttributes(event.target)) return;
       if (isTextEntry(focusTarget(event.target))) setPicked(null);
     };
     document.addEventListener('focusin', onFocus);
@@ -165,11 +216,20 @@ export function NerSpans({
     return true;
   };
 
+  /** Marks a passage. Marking one again is another type for it: what still fits is kept. */
+  const markRange = ({ start, end }: Picked) => {
+    const before = spans.find((span) => same(span, { start, end }));
+    const next = before ? relabelled(schema, before, active) : { start, end, label: active };
+    edit(addSpan(spans, next), null);
+    setLatest({ start, end });
+    setSaid(`Marked ${active} “${text.slice(start, end)}”.`);
+    askIfNeeded(next);
+  };
+
   const mark = () => {
     if (!textHasFocus() || !selection) return false;
-    edit(addSpan(spans, { ...selection, label: active }), null);
+    markRange(selection);
     setCursor((c) => (c ? { anchor: c.focus, focus: c.focus } : c));
-    setSaid(`Marked ${active} “${spanText(text, selection)}”.`);
     return true;
   };
 
@@ -184,11 +244,26 @@ export function NerSpans({
       remove(selected);
       return true;
     }
+    if (hit.action === 'attributes') {
+      const target = selected ?? spans.find((span) => same(span, latest));
+      if (!target || attributesOf(schema, target.label).length === 0) return false;
+      ask(target);
+      return true;
+    }
     if (hit.action === 'label') {
       const { name } = schema.entities[hit.index];
       if (selected && selected.label !== name) {
-        edit(relabelSpan(spans, selected, name), selected);
-        setSaid(`“${spanText(text, selected)}” is now ${name}.`);
+        const now = relabelled(schema, selected, name);
+        edit(
+          spans.map((s) => (s === selected ? now : s)),
+          selected,
+        );
+        const count = (span: Span) => Object.keys(span.attributes ?? {}).length;
+        const gone = count(selected) - count(now);
+        setSaid(
+          `“${spanText(text, selected)}” is now ${name}.${gone > 0 ? ` ${gone === 1 ? 'One answer' : `${gone} answers`} about it went with the old type. ${undoKey} puts ${gone === 1 ? 'it' : 'them'} back.` : ''}`,
+        );
+        askIfNeeded(now);
       } else if (!selected) setActive(name);
       return true;
     }
@@ -212,11 +287,10 @@ export function NerSpans({
     if (a === null || b === null) return;
     const [start, end] = trimSelection(text, a, b);
     if (start >= end) return;
-    edit(addSpan(spans, { start, end, label: active }), null);
-    setSaid(`Marked ${active} “${text.slice(start, end)}”.`);
+    markRange({ start, end });
   };
 
-  const keyHint = `With the keyboard: Tab to the text, ${interfaceShortcut(schema, ['cursor'])} go from word to word, ${interfaceShortcut(schema, ['extend'])} select more, ${interfaceShortcut(schema, ['mark'])} marks the selection as the entity type.`;
+  const keyHint = `With the keyboard: Tab to the text, ${interfaceShortcut(schema, ['cursor'])} go from word to word, ${interfaceShortcut(schema, ['extend'])} select more, ${interfaceShortcut(schema, ['mark'])} marks the selection as the entity type.${hasAttributes(schema) ? ` “${interfaceShortcut(schema, ['attributes'])}” goes to the questions about the span you marked last.` : ''}`;
 
   return (
     <TaskPanes className="[--pane-gap:1rem] [--split:minmax(0,2fr)_minmax(0,1fr)]" {...inUse}>
@@ -250,57 +324,79 @@ export function NerSpans({
         </TaskTools>
       )}
       <TaskSource label="Text">
-        <div
-          ref={container}
-          onMouseUp={onMouseUp}
-          role={readOnly ? undefined : 'group'}
-          aria-label={readOnly ? undefined : 'Text to label'}
-          aria-describedby={readOnly ? undefined : hintId}
-          tabIndex={readOnly ? undefined : 0}
-          onFocus={(event) => {
-            if (event.target !== event.currentTarget) return;
-            setTextFocused(true);
-            // the cursor starts on the first word, or where it was
-            if (!cursor && words.length > 0) {
-              const at = wordAt(words, picked?.start ?? 0);
-              setCursor({ anchor: at, focus: at });
-              setSaid(spanText(text, words[at]));
-            }
-          }}
-          onBlur={() => setTextFocused(false)}
-          className="task-text rounded-md bg-slate-50 p-4 text-base [--task-leading:2] [--task-pad:1rem]"
-        >
-          {splitAtRange(segmentText(text, spans), textFocused ? selection : null).map((segment) =>
-            segment.span ? (
-              <mark
-                key={segment.start}
-                data-start={segment.start}
-                onClick={() => !readOnly && setPicked(same(segment, picked) ? null : segment)}
-                title={readOnly ? segment.span.label : `${segment.span.label} (click to select)`}
-                className={cx(
-                  'rounded px-0.5 text-slate-900',
-                  !readOnly && 'cursor-pointer',
-                  same(segment, picked) && 'ring-2 ring-slate-800',
-                  segment.inRange && 'outline-2 outline-offset-1 outline-indigo-600',
-                )}
-                style={{ backgroundColor: `${colorFor(schema, segment.span.label)}${ENTITY_TINT}` }}
-              >
-                {segment.text}
-                <sup className="ml-0.5 select-none text-[0.625em] font-semibold uppercase text-slate-600">
-                  {segment.span.label}
-                </sup>
-              </mark>
-            ) : (
-              <span
-                key={segment.start}
-                data-start={segment.start}
-                className={cx(
-                  segment.inRange && 'rounded-sm bg-indigo-100 outline-2 outline-indigo-600',
-                )}
-              >
-                {segment.text}
-              </span>
-            ),
+        {/* the questions about a span are placed in here, beside the span */}
+        <div className="relative">
+          <div
+            ref={container}
+            onMouseUp={onMouseUp}
+            role={readOnly ? undefined : 'group'}
+            aria-label={readOnly ? undefined : 'Text to label'}
+            aria-describedby={readOnly ? undefined : hintId}
+            tabIndex={readOnly ? undefined : 0}
+            onFocus={(event) => {
+              if (event.target !== event.currentTarget) return;
+              setAsking(null);
+              setTextFocused(true);
+              // the cursor starts on the first word, or where it was
+              if (!cursor && words.length > 0) {
+                const at = wordAt(words, picked?.start ?? 0);
+                setCursor({ anchor: at, focus: at });
+                setSaid(spanText(text, words[at]));
+              }
+            }}
+            onBlur={() => setTextFocused(false)}
+            className="task-text rounded-md bg-slate-50 p-4 text-base [--task-leading:2] [--task-pad:1rem]"
+          >
+            {splitAtRange(segmentText(text, spans), textFocused ? selection : null).map(
+              (segment) =>
+                segment.span ? (
+                  <mark
+                    key={segment.start}
+                    data-start={segment.start}
+                    onClick={() => !readOnly && setPicked(same(segment, picked) ? null : segment)}
+                    title={
+                      readOnly ? segment.span.label : `${segment.span.label} (click to select)`
+                    }
+                    className={cx(
+                      'rounded px-0.5 text-slate-900',
+                      !readOnly && 'cursor-pointer',
+                      (same(segment, picked) || same(segment, asking)) && 'ring-2 ring-slate-800',
+                      segment.inRange && 'outline-2 outline-offset-1 outline-indigo-600',
+                    )}
+                    style={{
+                      backgroundColor: `${colorFor(schema, segment.span.label)}${ENTITY_TINT}`,
+                    }}
+                  >
+                    {segment.text}
+                    <sup className="ml-0.5 select-none text-[0.625em] font-semibold uppercase text-slate-600">
+                      {segment.span.label}
+                    </sup>
+                  </mark>
+                ) : (
+                  <span
+                    key={segment.start}
+                    data-start={segment.start}
+                    className={cx(
+                      segment.inRange && 'rounded-sm bg-indigo-100 outline-2 outline-indigo-600',
+                    )}
+                  >
+                    {segment.text}
+                  </span>
+                ),
+            )}
+          </div>
+          {asked && asking && attributesOf(schema, asked.label).length > 0 && (
+            <AttributePanel
+              key={asking.turn}
+              schema={schema}
+              object={asked}
+              what={`${asked.label} “${spanText(text, asked)}”`}
+              anchor={() =>
+                container.current?.querySelector(`mark[data-start="${asked.start}"]`) ?? null
+              }
+              onValue={(key, value) => setValue(asked, key, value)}
+              onLeave={stopAsking}
+            />
           )}
         </div>
       </TaskSource>
@@ -348,6 +444,7 @@ export function NerSpans({
                     : 'Click a span to select it.'}
                 </p>
               )}
+              {!readOnly && <OpenNote schema={schema} objects={spans} one="span" many="spans" />}
               <ul className="flex flex-wrap gap-2 text-sm">
                 {spans.map((span) => (
                   <li
@@ -366,6 +463,12 @@ export function NerSpans({
                       <span className="font-medium">{span.label}</span>{' '}
                       <span className="text-slate-600">“{spanText(text, span)}”</span>
                     </button>
+                    <AttributeSummary
+                      schema={schema}
+                      object={span}
+                      what={`${span.label} “${spanText(text, span)}”`}
+                      onOpen={readOnly ? undefined : (button) => ask(span, button)}
+                    />
                     {!readOnly && (
                       <button
                         type="button"

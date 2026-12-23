@@ -12,8 +12,10 @@ import {
   type DatasetChange,
   type SideBySide,
 } from '~/domain/dataset-versions';
+import { labelsOfBoth } from '~/domain/label-tree';
 import { taskPreview } from '~/domain/preview';
 import { describeSchemaChange } from '~/domain/schema-diff';
+import { isClassification } from '~/domain/task-schema';
 import { requireUser } from '~/lib/auth.server';
 import { formatDateTime } from '~/lib/format';
 import { badRequest } from '~/lib/http';
@@ -60,7 +62,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const page = paginate(counts.changes[show], readPage(url), PAGE_SIZE);
   const rows = page.total > 0 ? await listDifferences(from, to, show, page) : [];
   // a label can be gone from the newer schema, but what is there is named by it
-  const schema = projectSchema(from.number > to.number ? from : to);
+  const [newer, older] = [from, to]
+    .sort((a, b) => b.number - a.number)
+    .map((version) => projectSchema(version));
+  const schema =
+    isClassification(newer) && isClassification(older)
+      ? { ...newer, labels: labelsOfBoth(newer.labels, older.labels) }
+      : newer;
   const about = (version: typeof from) => ({
     number: version.number,
     name: version.name,

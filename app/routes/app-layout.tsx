@@ -1,10 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { data, Form, Link, NavLink, Outlet, useLocation } from 'react-router';
 
+import { CommandMenu } from '~/components/command-menu';
+import { DemoBar } from '~/components/demo';
 import { Flash } from '~/components/flash';
 
 import { cx } from '~/components/ui';
 import { beforeSignOut } from '~/components/use-draft-save';
+import { appPages } from '~/domain/pages';
+import { timeLeft } from '~/domain/public-demo';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { consumeFlash } from '~/lib/flash.server';
@@ -14,7 +18,7 @@ import { unreadCount } from '~/models/notifications.server';
 import type { Route } from './+types/app-layout';
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { user, membership } = await requireUser(request, { clients: true });
+  const { user, membership, demo } = await requireUser(request, { clients: true });
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: membership.orgId },
     select: { name: true },
@@ -23,24 +27,23 @@ export async function loader({ request }: Route.LoaderArgs) {
   // one indexed count per page, for the signed-in organisation
   const unread = await unreadCount(user.id, membership.orgId, membership.role);
   return data(
-    { user, role: membership.role, orgName: org.name, flash: flash.message, unread },
+    {
+      user,
+      role: membership.role,
+      orgName: org.name,
+      flash: flash.message,
+      unread,
+      demo: demo ? { endsAt: demo.endsAt, left: timeLeft(demo.endsAt, new Date()) } : null,
+    },
     { headers: flash.headers },
   );
 }
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
-  const { user, role, orgName, flash, unread } = loaderData;
-  const links = [
-    { to: '/client', label: 'Projects', show: can(role, 'followProjects') },
-    { to: '/', label: 'Dashboard', show: role !== 'CLIENT' },
-    { to: '/projects', label: 'Projects', show: role !== 'CLIENT' },
-    { to: '/my-work', label: 'My work', show: can(role, 'annotate') },
-    { to: '/earnings', label: 'Earnings', show: can(role, 'viewEarnings') },
-    { to: '/payouts', label: 'Payouts', show: can(role, 'viewPayouts') },
-    { to: '/people', label: 'People', show: can(role, 'manageUsers') },
-    { to: '/teams', label: 'Teams', show: can(role, 'manageTeams') },
-    { to: '/audit', label: 'Audit', show: can(role, 'viewAudit') },
-  ].filter((link) => link.show);
+  const { user, role, orgName, flash, unread, demo } = loaderData;
+  const links = appPages((capability) => can(role, capability), role === 'CLIENT').filter(
+    (page) => page.header,
+  );
 
   // A new page puts focus at the start of its content, as a page load would,
   // unless the page has put it somewhere itself (the work page puts it on the
@@ -65,9 +68,10 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
       >
         Skip to content
       </a>
+      {demo && <DemoBar role={role} {...demo} />}
       <header className="border-b border-slate-200 bg-white">
-        <div className="page-width mx-auto flex max-w-6xl items-center gap-2 px-4 py-3 sm:gap-6">
-          <details className="relative sm:hidden">
+        <div className="page-width mx-auto flex max-w-6xl items-center gap-2 px-4 py-3 sm:gap-4">
+          <details className="relative lg:hidden">
             <summary className="cursor-pointer list-none rounded-md p-1.5 text-slate-600 hover:bg-slate-100">
               <span className="sr-only">Menu</span>
               <svg viewBox="0 0 20 20" className="h-5 w-5" fill="currentColor" aria-hidden>
@@ -91,7 +95,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
             <div className="text-sm font-semibold text-indigo-700">Labeling Portal</div>
             <div className="text-xs text-slate-500">{orgName}</div>
           </div>
-          <nav className="hidden flex-1 gap-1 sm:flex" aria-label="Main">
+          <nav className="hidden flex-1 gap-1 lg:flex" aria-label="Main">
             {links.map((link) => (
               <NavLink
                 key={link.to}
@@ -108,12 +112,17 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
               </NavLink>
             ))}
           </nav>
+          <CommandMenu user={user.id} />
           <Link
             to="/notifications"
-            className="ml-auto rounded-md px-2 py-1 text-sm text-slate-600 hover:bg-slate-100 sm:ml-0"
+            className="flex shrink-0 items-center rounded-md p-1.5 text-sm text-slate-600 hover:bg-slate-100"
             aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
           >
-            Notifications
+            <span className="hidden xl:inline">Notifications</span>
+            {/* the word does not fit beside the rest of the header */}
+            <svg viewBox="0 0 20 20" className="h-5 w-5 xl:hidden" fill="currentColor" aria-hidden>
+              <path d="M10 2a5 5 0 0 0-5 5v3.5L3.5 13v1h13v-1L15 10.5V7a5 5 0 0 0-5-5zM8 15.5a2 2 0 0 0 4 0z" />
+            </svg>
             {unread > 0 && (
               <span
                 aria-hidden
@@ -128,9 +137,11 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
             <div className="text-xs text-slate-500">{ROLE_LABELS[role]}</div>
           </Link>
           {/* saves the open task, then empties what this tab keeps for it */}
-          <Form method="post" action="/logout" onSubmit={beforeSignOut}>
-            <button className="text-sm text-slate-500 hover:text-slate-800">Sign out</button>
-          </Form>
+          {!demo && (
+            <Form method="post" action="/logout" onSubmit={beforeSignOut}>
+              <button className="text-sm text-slate-500 hover:text-slate-800">Sign out</button>
+            </Form>
+          )}
         </div>
       </header>
       <main

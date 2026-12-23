@@ -1,3 +1,4 @@
+import { log, logCrashes } from '~/lib/log.server';
 import { processDueJobs, startJobLoop, type JobHandlers, type JobLoop } from '~/lib/jobs.server';
 
 import {
@@ -23,6 +24,13 @@ import {
   filesCleanupJob,
   filesUnusedJob,
 } from './files.server';
+import { exportDayJob, exportRunJob } from './export-files.server';
+import {
+  EXPORT_DAY_JOB,
+  EXPORT_RUN_JOB,
+  EXPORT_TIME_JOB,
+  exportTimeJob,
+} from './scheduled-exports.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
 import {
   MAIL_DAY_JOB,
@@ -33,7 +41,10 @@ import {
   mailOrgDayJob,
 } from './mail-notices.server';
 import { MAIL_INVITE_JOB, MAIL_RESET_JOB, mailInviteJob, mailResetJob } from './mail.server';
+import { serveWorkerMetrics } from './metrics.server';
+import { MODEL_RUN_JOB, modelRunJob } from './model-runs.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
+import { DEMO_DAY_JOB, DEMO_TEND_JOB, demoDayJob, demoTendJob } from './public-demo.server';
 import { WEBHOOK_CLEANUP_JOB, WEBHOOK_JOB, webhookCleanupJob, webhookJob } from './webhooks.server';
 import {
   WORK_SIGNS_DAY_JOB,
@@ -65,6 +76,12 @@ export const JOB_HANDLERS: JobHandlers = {
   [WORK_SIGNS_JOB]: workSignsJob,
   [FILES_UNUSED_JOB]: filesUnusedJob,
   [FILES_CLEANUP_JOB]: filesCleanupJob,
+  [DEMO_TEND_JOB]: demoTendJob,
+  [DEMO_DAY_JOB]: demoDayJob,
+  [MODEL_RUN_JOB]: modelRunJob,
+  [EXPORT_TIME_JOB]: exportTimeJob,
+  [EXPORT_RUN_JOB]: exportRunJob,
+  [EXPORT_DAY_JOB]: exportDayJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */
@@ -91,16 +108,19 @@ export function jobsInWeb(): boolean {
  * lease to run out, and another process takes the job.
  */
 export async function runJobWorker(): Promise<void> {
+  logCrashes();
+  const metrics = serveWorkerMetrics();
   const loop = startJobs();
   // the loop's timer does not hold the process; this does, until a signal
   const alive = setInterval(() => {}, 1 << 30);
-  console.log('job worker started');
+  log('info', 'worker started');
   await new Promise<void>((resolve) => {
     for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => resolve());
   });
-  console.log('job worker stopping');
+  log('info', 'worker stopping');
   clearInterval(alive);
   await loop.stop();
+  await metrics?.close();
   const { prisma } = await import('~/lib/db.server');
   await prisma.$disconnect();
 }

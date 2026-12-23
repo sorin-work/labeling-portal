@@ -4,7 +4,7 @@ All pages are server-rendered React Router routes. Pages that change data post
 a form back to the same URL (the route's `action`). Scripts use the JSON API
 under `/api/v1/` with a token instead, described in [api](api.md); pages take
 no token and the API takes no cookie. The draft autosave of the labeling
-pages and their comment panel, described at the end, and `/layout-choice` are the other routes that
+pages and their comment panel, described at the end, `/layout-choice` and `/search` are the other routes that
 answer JSON. The table
 lists who can open each page. "Signed in" means the people who do the work:
 a client is refused (403, or 404 for a project) everywhere but on the pages
@@ -14,11 +14,14 @@ that name clients.
 | ----------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | `/login`, `/logout`                 | Sign in and out                          | everyone                                     |
 | `/login/two-step`                   | The code after the password              | a sign-in that has passed the password       |
+| `/setup`                            | The first organisation; 404 once it is   | whoever has the code from the server's log   |
 | `/forgot-password`                  | Ask for a link; 404 without mail         | everyone                                     |
 | `/set-password?token=`              | Set a password; 404 without mail         | whoever has a link from a mail               |
+| `/try`                              | Start a demo; 404 without `PUBLIC_DEMO`  | everyone                                     |
 | `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
+| `/projects/move?project=`           | Move work over from another tool         | admin, project manager                       |
 | `/templates`                        | Templates: rename, remove, import        | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
 | `/projects/:id/instructions`        | What changed, the text; confirm it       | the same (confirm: annotators, admins)       |
@@ -50,6 +53,13 @@ that name clients.
 | `.../export/versions/new`           | Make a version of the dataset            | admin, project manager                       |
 | `.../export/versions/:number`       | A version: download, rename, delete      | the same (delete: admins, whoever made it)   |
 | `.../export/compare?from=&to=`      | What changed between two versions        | admin, project manager                       |
+| `.../quality/runs`                  | Model runs, and which to compare         | admin, project manager                       |
+| `.../quality/runs/new`              | Upload the answers of a model            | admin, project manager                       |
+| `.../quality/runs/:modelRunId`      | A run: numbers, rename, delete           | admin, project manager                       |
+| `.../quality/runs/:id/tasks?of=`    | The tasks behind a number                | admin, project manager                       |
+| `.../quality/runs/compare?run=`     | Two to four runs side by side            | admin, project manager                       |
+| `.../export/schedules/new`          | Let the project write exports by itself  | admin, project manager                       |
+| `.../export/schedules/:id`          | One of them: files, settings, write now  | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
@@ -67,9 +77,11 @@ that name clients.
 | `/people`                           | Members, roles, passwords, invitations   | admin                                        |
 | `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
+| `/server`                           | How the server is doing, what to do      | admin                                        |
 | `/account`                          | Password, sessions, tokens, teams, mail  | signed in, clients too (without tokens)      |
 | `/notifications`                    | Your notifications; POST marks them read | signed in, clients too                       |
 | `/files/:sealed`                    | A picture the portal keeps               | the person it was made for, with the task    |
+| `/search?q=&at=`                    | What the search in the header shows      | signed in, clients too; each finds their own |
 | `/client`                           | The projects of a client                 | clients                                      |
 | `/client/projects/:id`              | Progress by batch, download              | clients added to the project                 |
 | `.../batches/:batchId`              | Finished tasks; accept or send back      | the same                                     |
@@ -99,6 +111,12 @@ never signs anybody in. With mail on, `/people` also takes `intent=add` with
 `how=invite` and no password, `intent=invite` with a `userId`, and
 `intent=mail-hour` with `hour`; `/account` takes `intent=mail` with a
 `mail:<kind>` (`now`, `daily` or `off`) per kind of notification.
+
+`/try` takes `intent=start`, `switch` with a `role` (`PROJECT_MANAGER`,
+`ANNOTATOR`, `REVIEWER` or `CLIENT`, within the visitor's own organisation) and
+`end`. A start answers 429 past the limit of the client address, and 503 when
+as many run as it holds or none is ready. In a demo `/login` leads there, and
+what is off answers 403. See [public-demo](public-demo.md).
 
 The project's rule checks are saved on the settings page by a form of their
 own (`intent=checks`, the list as JSON in `checks`), which answers 400 with
@@ -148,6 +166,25 @@ meanwhile with other shares. `/projects/:id/export/versions/:number` takes
 `intent=rename`, `delete` and `retry` (409 unless it failed). A deleted version
 answers 410 with who deleted it, on every address. The comparison takes
 `show=changed`, `added`, `gone` or `details`, and `page`.
+
+`/projects/:id/quality/runs/new` takes `name`, `note`, `target` (`project`,
+`batch:<id>` or `version:<id>`), `requestKey` and the `file`; `?batch=` and
+`?version=` in the address choose the target. It answers 400 for a file that
+cannot be read, 409 for a name that is taken and 413 above 20 MB. A run takes
+`intent=rename`, `delete` and `retry` (409 unless it failed). `of` is a slice as
+in `domain/model-run-slices.ts`, `["wrong"]` when left out. In the task table
+`intent=plan-move` and `move` take `target=new` with `newBatch`, the name of a
+batch to make.
+
+`/projects/:id/export/schedules/new` takes the filter of the task table in its
+address, and in the form as one field, `filter`, next to `batch`, `name`,
+`format`, `content` (`complete`, `new` or `all`), `annotators`, `versions`,
+`days` (`every`, `workdays`, `1` to `7`, `month` or `never`), `dayOfMonth`,
+`hour`, `keepDays` and `requestKey`. The page of one takes the same with
+`intent=save` and the `version` it was opened with (409 when somebody changed it
+meanwhile), and `intent=write` with a `requestKey`, `switch` with `on=yes` or
+`no`, `start-over` and `remove`. Without a storage for files, making one, writing
+and turning on answer 409.
 
 The review stages are saved with `intent=stages`: `stages` (how many),
 `base` (the list the form started from, as the loader gave it), and per stage
@@ -271,9 +308,11 @@ These are resource routes that return files or JSON instead of pages.
 | Path                                                                     | Returns                                                                  |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                 |
+| `GET /metrics`                                                           | Numbers for Prometheus; needs `METRICS_TOKEN`, 404 without the setting   |
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
 | `GET /client/projects/:id/download?format=&batch=`                       | Finished labels for a client, where the project allows it, or 403        |
+| `GET /projects/:id/export/files/:fileId?part=`                           | A file a scheduled export wrote (admins, project managers); 410 if gone  |
 | `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
 | `GET /projects/:id/results.csv?table=models\|pairs`                      | Results by model, with the filter of the page (admins, project managers) |
 | `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |

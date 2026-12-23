@@ -27,7 +27,8 @@ fi
 echo "applying database migrations"
 node_modules/.bin/prisma migrate deploy
 
-if [ "${SEED_DEMO:-false}" = "true" ]; then
+# a public demo makes its organisations itself and runs beside no other one
+if [ "${SEED_DEMO:-false}" = "true" ] && [ "${PUBLIC_DEMO:-false}" != "true" ]; then
   node_modules/.bin/tsx prisma/seed.ts
 fi
 

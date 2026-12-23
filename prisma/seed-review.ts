@@ -29,10 +29,18 @@ type Piece = {
   fromSuggestion?: boolean;
 };
 
-const boxes = (...list: Array<[number, number, number, number, string]>): Answer => ({
+/** The paint is what the street project asks about every car. */
+const boxes = (...list: Array<[number, number, number, number, string, string?]>): Answer => ({
   imageWidth: 640,
   imageHeight: 400,
-  boxes: list.map(([x, y, w, h, label]) => ({ x, y, w, h, label })),
+  boxes: list.map(([x, y, w, h, label, paint]) => ({
+    x,
+    y,
+    w,
+    h,
+    label,
+    ...(paint ? { attributes: { paint } } : {}),
+  })),
 });
 
 const WORK: Record<TaskKind, Piece[]> = {
@@ -156,20 +164,20 @@ const WORK: Record<TaskKind, Piece[]> = {
       seconds: 95,
       hoursAgo: 8,
       answer: boxes(
-        [58, 296, 112, 74, 'car'],
-        [193, 292, 112, 74, 'car'],
-        [323, 279, 112, 74, 'car'],
+        [58, 296, 112, 74, 'car', 'green'],
+        [193, 292, 112, 74, 'car', 'green'],
+        [323, 279, 112, 74, 'car', 'orange'],
         [114, 220, 22, 73, 'person'],
       ),
       before: {
         answer: boxes(
-          [58, 296, 112, 74, 'car'],
-          [230, 292, 80, 60, 'car'],
-          [114, 220, 22, 73, 'car'],
-          [490, 150, 125, 100, 'car'],
+          [58, 296, 112, 74, 'car', 'blue'],
+          [230, 292, 80, 60, 'car', 'green'],
+          [114, 220, 22, 73, 'car', 'blue'],
+          [490, 150, 125, 100, 'car', 'red'],
         ),
         feedback:
-          'The box in the middle cuts the car in half, one car has none, and the person is not a car.',
+          'The box in the middle cuts the car in half, one car has none, the person is not a car, and the car on the left is green.',
         qaScore: 2,
       },
     },
@@ -178,7 +186,7 @@ const WORK: Record<TaskKind, Piece[]> = {
       who: 1,
       seconds: 70,
       hoursAgo: 3,
-      answer: boxes([287, 279, 112, 74, 'car'], [392, 276, 112, 74, 'car']),
+      answer: boxes([287, 279, 112, 74, 'car', 'green'], [392, 276, 112, 74, 'car', 'green']),
     },
   ],
   IMAGE_CLASSIFICATION: [
