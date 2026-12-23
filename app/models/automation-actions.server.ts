@@ -19,6 +19,7 @@ import { logActivity } from './activity.server';
 import { HOLD_COLUMN } from './annotator-holds.server';
 import { changeBatchPaused, changeBatchPriority } from './batches.server';
 import { managersOf, notify } from './notifications.server';
+import { lockExport, startRun } from './scheduled-exports.server';
 import { queueWebhook } from './webhooks.server';
 
 /**
@@ -201,6 +202,7 @@ export const ACTION_RUNNERS: { [K in ActionKind]: Runner<K> } = {
     const to = describeRecipients(action.to, {
       batches: {},
       webhooks: {},
+      exports: {},
       people: Object.fromEntries(people.map((p) => [p.userId, p.name])),
     });
     if (people.length === 0) {
@@ -289,6 +291,38 @@ export const ACTION_RUNNERS: { [K in ActionKind]: Runner<K> } = {
       createdAt: now,
     });
     return { ok: true, text: `Called the webhook to ${host}; its page says whether it arrived` };
+  },
+
+  // also one whose schedule is off: the automation is what starts it then
+  async export(ctx, action) {
+    const { tx, project, automation, run, facts, now } = ctx;
+    const schedule = await lockExport(tx, action.schedule);
+    if (schedule?.projectId !== project.id) {
+      return { ok: false, text: 'The scheduled export is not there any more' };
+    }
+    const started = await startRun(
+      tx,
+      schedule,
+      project,
+      { cause: 'automation', causeName: automation.name, eventKey: `automation:${run.id}` },
+      now,
+    );
+    const name = `“${schedule.name}”`;
+    if (started !== 'started') return { ok: true, text: `${name} was about to be written already` };
+    await logActivity(tx, {
+      orgId: project.orgId,
+      projectId: project.id,
+      ...actorOf(automation),
+      action: 'scheduled_export.started',
+      detail: {
+        automationId: automation.id,
+        exportId: schedule.id,
+        name: schedule.name,
+        what: describeEvent(run.trigger, facts),
+      },
+      createdAt: now,
+    });
+    return { ok: true, text: `Started ${name}; its page says whether the file was written` };
   },
 
   review_all: propose,

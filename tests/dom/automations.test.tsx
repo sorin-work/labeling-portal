@@ -19,11 +19,13 @@ const choices = {
   annotators: [{ id: 'u2', name: 'Ann Annotator' }],
   recipients: [{ id: 'u1', name: 'Ada Admin' }],
   webhooks: [{ id: 'w1', name: 'https://hooks.example.test/in' }],
+  exports: [{ id: 'e1', name: 'Monday file' }],
 };
 const names = {
   batches: { b1: 'March' },
   people: { u1: 'Ada Admin', u2: 'Ann Annotator' },
   webhooks: { w1: 'hooks.example.test' },
+  exports: { e1: 'Monday file' },
 };
 
 const list: Data<typeof listLoader> = {

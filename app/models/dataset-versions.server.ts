@@ -104,8 +104,12 @@ function contentKey(value: unknown): string {
 
 // Making one ------------------------------------------------------------------
 
-/** The filter in words, with the names as they are now. Finished tasks are a given. */
-async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): Promise<string> {
+/** The filter in words, with the names as they are now. Finished tasks are a given, unless asked. */
+export async function filterInWords(
+  project: Pick<Project, 'id'>,
+  filter: TaskFilter,
+  { withStatus = false } = {},
+): Promise<string> {
   const [batches, people] = await Promise.all([
     prisma.batch.findMany({
       where: { projectId: project.id, id: { in: filter.batches } },
@@ -121,15 +125,12 @@ async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): 
   ]);
   const nameIn = (list: Array<{ id: string; name: string }>) => (id: string) =>
     list.find((entry) => entry.id === id)?.name ?? 'one that is not in this project';
-  return filterParts(
-    { ...filter, status: [] },
-    {
-      batch: nameIn(batches),
-      annotator: nameIn(people),
-      status: (status) => TASK_STATUS_BADGES[status].label,
-      review: (status) => REVIEW_BADGES[status].label,
-    },
-  )
+  return filterParts(withStatus ? filter : { ...filter, status: [] }, {
+    batch: nameIn(batches),
+    annotator: nameIn(people),
+    status: (status) => TASK_STATUS_BADGES[status].label,
+    review: (status) => REVIEW_BADGES[status].label,
+  })
     .map((part) => part.label)
     .join('; ');
 }

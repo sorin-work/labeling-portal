@@ -36,11 +36,13 @@ const known: Known = {
   annotators: new Set(['u1']),
   recipients: new Set(['m1']),
   webhooks: new Set(['w1']),
+  exports: new Set(['e1']),
 };
 const names = {
   batches: { b1: 'March' },
   people: { u1: 'Ann', m1: 'Max' },
   webhooks: { w1: 'hooks.example.test' },
+  exports: { e1: 'Monday file' },
 };
 
 const tell = { kind: 'notify', to: 'managers', message: '' };
@@ -175,6 +177,8 @@ describe('reading a rule', () => {
     ],
     ['a batch of another project', rule({ actions: [{ kind: 'batch_pause', batch: 'b2' }] })],
     ['a webhook of another project', rule({ actions: [{ kind: 'webhook', webhook: 'w2' }] })],
+    ['an export of another project', rule({ actions: [{ kind: 'export', schedule: 'e2' }] })],
+    ['no export', rule({ actions: [{ kind: 'export', schedule: '' }] })],
     [
       'a webhook about gold accuracy',
       rule({
@@ -299,6 +303,20 @@ describe('sentences', () => {
     expect(parsed.ok && describeRule(parsed.rule, names)).toBe(
       'When someone’s gold accuracy drops under 70%, with at least 5 gold tasks scored, if the annotator is not Ann and the number of submissions waiting for review is at most 1,500, then propose to review all of their work, and tell Max.',
     );
+  });
+
+  it('names the scheduled export it writes, also when that is gone', () => {
+    const said = (schedule: string) =>
+      describeRule(
+        {
+          trigger: { kind: 'batch.completed' },
+          conditions: [],
+          actions: [{ kind: 'export', schedule }],
+        },
+        names,
+      );
+    expect(said('e1')).toBe('When a batch is done, then write the scheduled export “Monday file”.');
+    expect(said('e2')).toBe('When a batch is done, then write a scheduled export that is gone.');
   });
 
   it('an event names no measured number, and the numbers are apart', () => {

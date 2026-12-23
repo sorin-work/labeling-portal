@@ -23,6 +23,13 @@ import {
   filesCleanupJob,
   filesUnusedJob,
 } from './files.server';
+import { exportDayJob, exportRunJob } from './export-files.server';
+import {
+  EXPORT_DAY_JOB,
+  EXPORT_RUN_JOB,
+  EXPORT_TIME_JOB,
+  exportTimeJob,
+} from './scheduled-exports.server';
 import { FORECAST_JOB, forecastJob } from './forecast.server';
 import {
   MAIL_DAY_JOB,
@@ -65,6 +72,9 @@ export const JOB_HANDLERS: JobHandlers = {
   [WORK_SIGNS_JOB]: workSignsJob,
   [FILES_UNUSED_JOB]: filesUnusedJob,
   [FILES_CLEANUP_JOB]: filesCleanupJob,
+  [EXPORT_TIME_JOB]: exportTimeJob,
+  [EXPORT_RUN_JOB]: exportRunJob,
+  [EXPORT_DAY_JOB]: exportDayJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

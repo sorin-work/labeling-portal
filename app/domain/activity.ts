@@ -94,6 +94,14 @@ export const ACTIVITY_ACTIONS = {
   'dataset.renamed': 'Version of the dataset renamed',
   'dataset.deleted': 'Version of the dataset deleted',
   'export.labels': 'Labels downloaded',
+  'export.scheduled_file': 'File of a scheduled export downloaded',
+  'scheduled_export.created': 'Scheduled export made',
+  'scheduled_export.changed': 'Scheduled export changed',
+  'scheduled_export.switched': 'Scheduled export turned on or off',
+  'scheduled_export.started_over': 'Scheduled export starts over',
+  'scheduled_export.started': 'Scheduled export started by hand or by an automation',
+  'scheduled_export.written': 'Scheduled export wrote a file',
+  'scheduled_export.removed': 'Scheduled export removed',
   'export.quality': 'Quality table downloaded',
   'export.model_results': 'Results by model downloaded',
   'export.payouts': 'Pay report downloaded',
@@ -618,6 +626,33 @@ function sentenceOf(action: string, d: Detail): string {
           ? `, ${d.items - d.audited} not audited`
           : ''
       }`;
+    case 'export.scheduled_file':
+      return `downloaded the file ${String(d.file)}${
+        d.part === 'taken-back' ? ' (what was taken back)' : ''
+      } of the scheduled export “${String(d.name)}”`;
+    // what is in it and when, as the sentence its page shows
+    case 'scheduled_export.created':
+      return `made the scheduled export “${String(d.name)}”: ${String(d.rule)}`;
+    case 'scheduled_export.changed':
+      return `changed the scheduled export “${String(d.name)}”${
+        typeof d.from === 'string' ? `, which was called “${d.from}”` : ''
+      }: ${String(d.rule)}`;
+    case 'scheduled_export.switched':
+      return `turned the scheduled export “${String(d.name)}” ${d.on === false ? 'off' : 'on'}`;
+    case 'scheduled_export.started_over':
+      return `let the next file of the scheduled export “${String(d.name)}” hold everything again`;
+    case 'scheduled_export.started':
+      return `started the scheduled export “${String(d.name)}”${
+        typeof d.what === 'string' ? `, since ${d.what}` : ''
+      }`;
+    case 'scheduled_export.written':
+      return `wrote ${plural(d.tasks, 'task')} to the file storage${
+        typeof d.takenBack === 'number' && d.takenBack > 0
+          ? ` and named ${plural(d.takenBack, 'task')} that no longer ${d.takenBack === 1 ? 'counts' : 'count'}`
+          : ''
+      }${d.annotators === 'email' ? ', with the email addresses of the annotators' : ''}`;
+    case 'scheduled_export.removed':
+      return `removed the scheduled export “${String(d.name)}” and its files`;
     case 'export.quality_audit':
       return `downloaded the results of the quality audit “${String(d.name)}”${d.open === true ? ' while it was open' : ''}`;
     // the rule is kept as its sentence, with the names as they were
