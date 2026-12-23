@@ -27,6 +27,9 @@ export function OffInDemo({ what, children }: { what: DemoOff | DemoOff[]; child
   );
 }
 
+/** The ring of app.css is too dark for the bar. */
+const RING = 'focus-visible:outline-white!';
+
 /** The bar above every page of a demo: whose eyes to see it with, and when it goes away. */
 export function DemoBar({ role, endsAt, left }: { role: string; endsAt: Date; left: string }) {
   return (
@@ -54,6 +57,7 @@ export function DemoBar({ role, endsAt, left }: { role: string; endsAt: Date; le
                 aria-pressed={one === role}
                 className={cx(
                   'rounded-md px-2 py-1 font-medium',
+                  RING,
                   one === role ? 'bg-white text-slate-900' : 'text-slate-100 hover:bg-slate-700',
                 )}
               >
@@ -73,7 +77,10 @@ export function DemoBar({ role, endsAt, left }: { role: string; endsAt: Date; le
           <button
             name="intent"
             value="end"
-            className="rounded-md px-2 py-1 text-slate-100 underline underline-offset-2 hover:bg-slate-700"
+            className={cx(
+              RING,
+              'rounded-md px-2 py-1 text-slate-100 underline underline-offset-2 hover:bg-slate-700',
+            )}
           >
             End the demo
           </button>

@@ -91,6 +91,10 @@ test('two visitors, each with a demo of their own', async ({ browser }) => {
 
   await expect(as(page, 'Project manager')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+  // the ring that app.css gives everything cannot be seen on the dark bar
+  await as(page, 'Annotator').press('Shift+Tab');
+  await expect(as(page, 'Project manager')).toBeFocused();
+  await expect(as(page, 'Project manager')).toHaveCSS('outline-color', /rgb\(255, 255, 255\)|#fff/);
   await expectNoSidewaysScrolling(page);
 
   // the pictures of the demo data are from this site, so its rules let them in
