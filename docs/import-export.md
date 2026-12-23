@@ -408,6 +408,33 @@ refused if the schema changed between reading the file and storing it.
 
 The import page has links to an example CSV and JSONL file for the project.
 
+### Practice tasks
+
+A file of practice tasks is imported on a page of its own (Settings, "Practice
+tasks"), not on the import page of the batches. It has the fields of any other
+file and in every row:
+
+- `_answer`: the right answer, written like a gold answer (see above).
+- `_explanation`: why it is right, in Markdown, at most 5,000 characters. People
+  read it after they have answered.
+
+```json
+{
+  "text": "Great, it broke again.",
+  "_answer": "negative",
+  "_explanation": "The customer means the **opposite** of \"great\"."
+}
+```
+
+Neither `_gold` nor `_prediction` can be in such a row. All of the file is taken
+or nothing. A row is refused when its content is a gold task, a test question or
+a practice task already, compared like the rows that are there already. The
+other way round, a `_gold` row or a test question is refused when its content is
+a practice task. A project can have 200 practice tasks.
+
+An import of tasks leaves the two columns out, and practice tasks are in no
+export.
+
 ## Exports
 
 Only accepted work is exported (approved, fixed by a reviewer, or accepted

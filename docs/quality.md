@@ -248,6 +248,10 @@ any more. The refusal says when it is a gold task's history that holds the
 name. The way out is the one for any redesign: "Duplicate project", which
 starts without tasks and without history.
 
+- **Never a practice task.** A task whose content is a
+  [practice task](#practice-tasks) cannot become gold, and the other way
+  round: people have seen the answer.
+
 ### What annotators see
 
 While working, nothing tells an annotator that a task is gold. The work page
@@ -274,6 +278,34 @@ move right after a gold task. Retired gold tasks are never shown as gold.
 New projects start with gold feedback on. Projects that existed when this was
 installed start with it off, because it would show annotators the expected
 answer of every gold task they ever submitted; their managers can turn it on.
+
+## Practice tasks
+
+Practice tasks are examples to learn from: a task, its right answer and an
+explanation. Annotators find them on the overview of the project and next to
+the qualification test; reviewers can open the page too. After each answer they see what was right,
+what was not and why, and can try again. There is no pass mark, and nothing of
+it is in gold accuracy, agreement, the signs of careless work or any other
+number on this page.
+
+Managers make them from the project settings, "Practice tasks":
+
+- **Import** a file with `_answer` and `_explanation` columns, see
+  [import and export](import-export.md#practice-tasks).
+- **Use a finished task**, from its page or for several in the task table. A
+  copy is made with the result as the right answer, and the task stays where
+  it is. People get the copy once somebody has written the explanation.
+- **Write one by hand.**
+
+The same page and the members page say who practised and which tasks most
+people get wrong at the first try, with the version of the instructions the
+answers were given under. A task is called out from three people on, when more
+than half of them were wrong. That is mostly a sign that the instructions leave
+something open. If the right answer itself was wrong, correct it: earlier
+answers are then held against the new one.
+
+Practice is unpaid unless the project says that the first try is paid. How that
+is counted is in [architecture](architecture.md#pay-for-practice).
 
 ## Agreement
 

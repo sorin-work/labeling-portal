@@ -112,7 +112,8 @@ The page that shows a task gives the browser an address that
 - is checked again at every request by the rules of the task itself: managers,
   reviewers who can open the project, a client of the project once the task is
   finished, and an annotator while they hold the task or once they have handed
-  it in. Giving a task back, leaving the project or
+  it in. The picture of a practice task is for everybody on the project, but
+  never for a client. Giving a task back, leaving the project or
   the organisation ends it at once.
 
 Lists that show the start of a task, such as an annotator's own work, show the
