@@ -6,6 +6,7 @@ export default [
   route('forgot-password', 'routes/forgot-password.tsx'),
   route('set-password', 'routes/set-password.tsx'),
   route('logout', 'routes/logout.tsx'),
+  route('setup', 'routes/setup.tsx'),
   route('healthz', 'routes/healthz.ts'),
   route('payouts/export', 'routes/payouts-export.ts'),
   route('payouts/runs/:runId/export', 'routes/payouts-run-export.ts'),

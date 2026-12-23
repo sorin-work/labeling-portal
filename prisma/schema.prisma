@@ -235,6 +235,8 @@ model Organization {
   mailHour        Int                @default(6)
   /// a pay line of more than this many cents, either way, needs a second admin; empty: none does
   payLineLimitCents Int?             @default(10000)
+  /// the first steps are on the dashboard of its admins, until one of them puts the list away
+  startList       Boolean            @default(false)
   createdAt       DateTime           @default(now())
   memberships     Membership[]
   projects        Project[]

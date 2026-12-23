@@ -10,6 +10,7 @@ import { BUSY_EMAIL_TRIES, loginEmailLimiter, loginLimiter } from '~/lib/rate-li
 import { safeRedirect } from '~/lib/redirect';
 import { createUserSession, startPendingSignIn } from '~/lib/session.server';
 import { logActivity } from '~/models/activity.server';
+import { setupOpen } from '~/models/setup.server';
 
 import type { Route } from './+types/login';
 
@@ -19,6 +20,8 @@ export function meta() {
 
 export async function loader({ request }: Route.LoaderArgs) {
   if (await getCurrentUser(request)) throw redirect('/');
+  // every page sends whoever is not signed in here, and nobody can be yet
+  if (await setupOpen()) throw redirect('/setup');
   return { showDemoLogins: process.env.SHOW_DEMO_LOGINS === 'true', mail: mailOn() };
 }
 
