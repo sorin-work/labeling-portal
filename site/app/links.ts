@@ -7,3 +7,10 @@ export const doc = (path: string) => `${REPO}/blob/main/${path}`;
  * `VITE_SITE_URL` when building; without it both are left out.
  */
 export const SITE_URL: string = (import.meta.env.VITE_SITE_URL ?? '').replace(/\/+$/, '');
+
+/**
+ * Where somebody can try the app without installing it: an installation that
+ * runs with `PUBLIC_DEMO=true`. Set `VITE_DEMO_URL` when building; without it
+ * the page says nothing about one.
+ */
+export const DEMO_URL: string = (import.meta.env.VITE_DEMO_URL ?? '').replace(/\/+$/, '');
