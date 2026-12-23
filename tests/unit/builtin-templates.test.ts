@@ -15,6 +15,7 @@ describe('the templates that come with the app', () => {
       'Chat response rating',
       'Conversations with an assistant',
       'Comparison of two models',
+      'Ranking of several responses',
       'Content moderation',
       'Fields of an invoice',
       'Image quality',

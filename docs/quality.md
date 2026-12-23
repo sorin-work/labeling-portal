@@ -627,10 +627,10 @@ handed in, for the first time or after a revision:
 | Rule                         | Looks at                                                      | Kinds                |
 | ---------------------------- | ------------------------------------------------------------- | -------------------- |
 | Working time too short       | the working time of the page, at most half the time limit     | all                  |
-| Text too short or too long   | the characters of a text                                      | pairwise             |
-| Words that must not be used  | whole words and phrases from a list, capitals not minded      | pairwise             |
-| Repeated text                | the share of words that came up before within fifty words     | pairwise             |
-| Same text as their last ones | up to 20 of the annotator's own last answers in the project   | pairwise             |
+| Text too short or too long   | the characters of a text                                      | pairwise, ranking    |
+| Words that must not be used  | whole words and phrases from a list, capitals not minded      | pairwise, ranking    |
+| Repeated text                | the share of words that came up before within fifty words     | pairwise, ranking    |
+| Same text as their last ones | up to 20 of the annotator's own last answers in the project   | pairwise, ranking    |
 | A label that needs something | another label, or a text of some length, when a label is used | all but single-label |
 | Too many or too few marks    | the number of entities or boxes, all or of one type           | entities, boxes      |
 

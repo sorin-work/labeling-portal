@@ -307,11 +307,13 @@ describe('the table of formats', () => {
       'yolo',
       'voc',
       'conll',
+      'pairs',
     ]);
     const names = (kind: SchemaKind) => exportFormatsFor(kind).map((f) => f.name);
     expect(names('text_classification')).toEqual(['jsonl', 'csv']);
     expect(names('image_classification')).toEqual(['jsonl', 'csv']);
     expect(names('pairwise')).toEqual(['jsonl', 'csv']);
+    expect(names('ranking')).toEqual(['jsonl', 'csv', 'pairs']);
     expect(names('ner')).toEqual(['jsonl', 'csv', 'conll']);
     expect(names('bbox')).toEqual(['jsonl', 'csv', 'coco', 'yolo', 'voc']);
     expect(findExportFormat('xlsx')).toBeNull();

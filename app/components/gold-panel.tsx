@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Form, Link } from 'react-router';
 
-import type { Answer, Preference } from '~/domain/answers';
+import type { Answer, Preference, RankingAnswer } from '~/domain/answers';
 import { formatGoldScore, MAX_GOLD_REASON, type GoldImpact } from '~/domain/gold';
 import type { TaskSchema } from '~/domain/task-schema';
 import { formatDateTime } from '~/lib/format';
 
 import { LabelingInterface } from './labeling';
+import { ResponseRanking } from './labeling/ranking';
 import { Badge, Button, Card, Input } from './ui';
 
 export type GoldPanelData = {
@@ -160,6 +161,14 @@ export function GoldPanel({
               </label>
             ))}
           </fieldset>
+        ) : schema.kind === 'ranking' ? (
+          <ResponseRanking
+            schema={schema}
+            data={data}
+            value={answer as RankingAnswer | null}
+            onChange={setAnswer}
+            orderOnly
+          />
         ) : (
           <LabelingInterface schema={schema} data={data} value={answer} onChange={setAnswer} />
         )}

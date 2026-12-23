@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import { LabelingInterface } from '~/components/labeling';
+import { ResponseRanking } from '~/components/labeling/ranking';
 import type { Answer } from '~/domain/answers';
 import type { RankingAnswer, RankingSchema } from '~/domain/ranking-schema';
 
@@ -178,6 +179,21 @@ describe('ranking responses', () => {
     ]);
     expect(screen.queryByRole('button', { name: /^Place/ })).toBeNull();
     await expectAccessible(container);
+  });
+
+  it('asks for the order alone where the expected answer is set', () => {
+    render(
+      <ResponseRanking
+        schema={schema as RankingSchema}
+        data={plain}
+        value={null}
+        onChange={() => {}}
+        orderOnly
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Place r2' })).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByLabelText('Rationale')).toBeNull();
   });
 
   it('is accessible with an order in it', async () => {

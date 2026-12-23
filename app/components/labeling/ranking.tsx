@@ -46,12 +46,18 @@ const shortName = ({ letter, name }: ShownResponse) => letter ?? name;
  * and by dragging.
  */
 export function ResponseRanking({
-  schema,
+  schema: whole,
   data,
   value,
   onChange,
   readOnly,
-}: LabelingProps<RankingSchema, RankingAnswer>) {
+  orderOnly = false,
+}: LabelingProps<RankingSchema, RankingAnswer> & {
+  /** leaves out the scores and the reason, which a gold answer does not have */
+  orderOnly?: boolean;
+}) {
+  // without scores there are no keys for them either
+  const schema = orderOnly ? { ...whole, dimensions: [] } : whole;
   const draft = value ?? EMPTY;
   const { ranking } = draft;
   const responses = shownResponses(schema, data, value);
@@ -300,7 +306,8 @@ export function ResponseRanking({
 
   return (
     <TaskPanes ref={root} {...inUse}>
-      <TaskTools className="ranking-order">
+      {/* not in a low or zoomed window, where it would leave nothing to read */}
+      <TaskTools className="ranking-order [@media(min-height:32rem)]:sticky [@media(min-height:32rem)]:top-0 [@media(min-height:32rem)]:z-10">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h3 id={`${id}-order`} className={HEADING}>
             {readOnly ? 'Order, best first' : 'Your order, best first'}
@@ -377,7 +384,7 @@ export function ResponseRanking({
               reorder(chosen!, takeOut(ranking, chosen!)),
             )}
             <span id={`${id}-keys`} className="hidden text-xs text-slate-500 md:inline">
-              Keys: {interfaceShortcut(schema, ['pick'])} place A, B, …; then the arrows move it
+              Keys: {interfaceShortcut(schema, ['pick'])} place a response; then the arrows move it
               {schema.allowTies && `, ${interfaceShortcut(schema, ['tie'])} ties`}, Delete takes it
               out
             </span>
@@ -481,59 +488,61 @@ export function ResponseRanking({
           })}
         </div>
       </TaskSource>
-      <TaskAnswer>
-        <div className="task-stack">
-          {schema.dimensions.length > 0 && (
-            <div data-scores className="space-y-4">
-              <h3 className={HEADING}>
-                Scores, 1 to 5
-                {!readOnly && (
-                  <span className="ml-2 normal-case">
-                    (key {interfaceShortcut(schema, ['scores'])} goes here and back)
-                  </span>
-                )}
-              </h3>
-              {schema.dimensions.map((dim) => (
-                <div key={dim.key}>
-                  <div className="text-sm font-medium">{dim.label}</div>
-                  {dim.description && (
-                    <div className="text-xs text-slate-500">{dim.description}</div>
+      {!orderOnly && (
+        <TaskAnswer>
+          <div className="task-stack">
+            {schema.dimensions.length > 0 && (
+              <div data-scores className="space-y-4">
+                <h3 className={HEADING}>
+                  Scores, 1 to 5
+                  {!readOnly && (
+                    <span className="ml-2 normal-case">
+                      (key {interfaceShortcut(schema, ['scores'])} goes here and back)
+                    </span>
                   )}
-                  <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-x-4 gap-y-2">
-                    {responses.map((response) => (
-                      <div key={response.field} className="flex items-center gap-2">
-                        <span
-                          className="min-w-5 max-w-24 truncate text-sm"
-                          title={response.field === response.name ? response.field : undefined}
-                          aria-hidden
-                        >
-                          {shortName(response)}
-                        </span>
-                        <ScoreButtons
-                          name={`${id}-${response.field}-${dim.key}`}
-                          label={`${dim.label} for ${nameOf(response.field)}`}
-                          group={`${response.field}:${dim.key}`}
-                          value={scoreOf(draft, response.field, dim.key)}
-                          onPick={(n) => setScore(response.field, dim.key, n)}
-                          readOnly={readOnly}
-                        />
-                      </div>
-                    ))}
+                </h3>
+                {schema.dimensions.map((dim) => (
+                  <div key={dim.key}>
+                    <div className="text-sm font-medium">{dim.label}</div>
+                    {dim.description && (
+                      <div className="text-xs text-slate-500">{dim.description}</div>
+                    )}
+                    <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-x-4 gap-y-2">
+                      {responses.map((response) => (
+                        <div key={response.field} className="flex items-center gap-2">
+                          <span
+                            className="min-w-5 max-w-24 truncate text-sm"
+                            title={response.field === response.name ? response.field : undefined}
+                            aria-hidden
+                          >
+                            {shortName(response)}
+                          </span>
+                          <ScoreButtons
+                            name={`${id}-${response.field}-${dim.key}`}
+                            label={`${dim.label} for ${nameOf(response.field)}`}
+                            group={`${response.field}:${dim.key}`}
+                            value={scoreOf(draft, response.field, dim.key)}
+                            onPick={(n) => setScore(response.field, dim.key, n)}
+                            readOnly={readOnly}
+                          />
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-          <Rationale
-            id={`${id}-rationale`}
-            value={draft.rationale}
-            onChange={(rationale) => update({ rationale })}
-            minLength={schema.minRationaleLength}
-            placeholder="What decided the first and the last place? Point to specific problems."
-            readOnly={readOnly}
-          />
-        </div>
-      </TaskAnswer>
+                ))}
+              </div>
+            )}
+            <Rationale
+              id={`${id}-rationale`}
+              value={draft.rationale}
+              onChange={(rationale) => update({ rationale })}
+              minLength={schema.minRationaleLength}
+              placeholder="What decided the first and the last place? Point to specific problems."
+              readOnly={readOnly}
+            />
+          </div>
+        </TaskAnswer>
+      )}
     </TaskPanes>
   );
 }
