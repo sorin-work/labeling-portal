@@ -2367,8 +2367,9 @@ by month. `app/models/all-projects.server.ts` puts it together.
   how many tasks have the same set of answers, which leaves a few rows per
   project, and `fleissKappa` takes each with its count. Which field of an
   answer it compares is `categoricalField`; a new kind needs its case there
-  next to the one in `categoricalValue`. The test holds the SQL against
-  `finalAnswer`.
+  next to the one in `categoricalValue`. The Quality tab has read the answers
+  for its pairs of people and hands them to the same function. The test holds
+  the SQL against `finalAnswer` and against that tab.
 - **Nothing is kept.** With 50 projects, one of 20,000 tasks and 49 of 400
   (74,000 assignments in all), the numbers took 0.3 to 0.5 seconds on a busy
   machine and the months 0.1; with 40,000 tasks in the large one 0.55 to 1.0

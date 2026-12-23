@@ -146,6 +146,7 @@ export async function projectQuality(project: Project) {
   const byUser = new Map<string, Acc>();
   const skipReasons = new Map<string, number>();
   const ratings = new Map<string, Map<string, string>>();
+  const perTask = new Map<string, string[]>();
 
   for (const a of assignments) {
     const stats =
@@ -225,6 +226,9 @@ export async function projectQuality(project: Project) {
       const mine = ratings.get(a.userId) ?? new Map<string, string>();
       mine.set(a.taskId, value);
       ratings.set(a.userId, mine);
+      const others = perTask.get(a.taskId);
+      if (others) others.push(value);
+      else perTask.set(a.taskId, [value]);
     }
   }
 
@@ -262,7 +266,7 @@ export async function projectQuality(project: Project) {
 
   // the numbers of the project as a whole are the ones the page over all projects has
   const [agreements, golds, adjudicated, imported, waiting] = await Promise.all([
-    projectAgreements([project]),
+    projectAgreements([project], new Map([[project.id, [...perTask.values()]]])),
     projectGold([project.id]),
     prisma.task.count({
       where: { projectId: project.id, status: 'COMPLETE', adjudicatedAt: { not: null } },

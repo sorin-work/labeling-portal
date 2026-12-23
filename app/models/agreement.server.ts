@@ -104,15 +104,23 @@ function categories(schema: TaskSchema, field: string, rows: readonly SameAnswer
 
 const rounded = (value: number | null) => (value === null ? null : round(value, 3));
 
+/**
+ * `loaded` has the categories per task of projects whose answers the caller
+ * has read already (the quality page needs them for its pairs), so that they
+ * are not read again. all-projects.test.ts holds both ways against each other.
+ */
 export async function projectAgreements(
   projects: ReadonlyArray<Pick<Project, 'id' | 'schema'>>,
+  loaded: ReadonlyMap<string, string[][]> = new Map(),
 ): Promise<Map<string, AgreementNumbers>> {
   const known = projects.map((project) => {
     const schema = projectSchema(project);
     return { id: project.id, schema, field: categoricalField(schema) };
   });
   const [rows, completed] = await Promise.all([
-    answersByTask(known.flatMap(({ id, field }) => (field === null ? [] : [{ id, field }]))),
+    answersByTask(
+      known.flatMap(({ id, field }) => (field === null || loaded.has(id) ? [] : [{ id, field }])),
+    ),
     prisma.task.groupBy({
       by: ['projectId'],
       where: { projectId: { in: known.map((p) => p.id) }, status: 'COMPLETE' },
@@ -130,8 +138,10 @@ export async function projectAgreements(
   return new Map(
     known.map(({ id, schema, field }) => {
       const likeness = likenessFor(schema);
-      const { items, times } =
-        field === null
+      const own = loaded.get(id);
+      const { items, times } = own
+        ? { items: own, times: undefined }
+        : field === null
           ? { items: [], times: [] }
           : categories(schema, field, answers.get(id) ?? []);
       return [
