@@ -29,6 +29,8 @@ enum ImportFormat {
   JSONL
   JSON
   TSV
+  CONLL
+  YOLO
 }
 
 enum TaskStatus {
@@ -582,6 +584,10 @@ model Batch {
   clientRound    Int          @default(0)
   /// rows of the file that were there already, and how many were left out (domain/duplicates.ts)
   duplicates     Json?
+  /// the tool its work was done in, when it was moved over from one (domain/moving)
+  importedFrom   String?
+  /// what that import could not take over, for the batch page
+  importReport   Json?
   createdAt      DateTime     @default(now())
   project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks          Task[]
@@ -736,6 +742,8 @@ model Task {
   adjudicatedById String?
   adjudicatedAt   DateTime?
   adjudicatedNote String?
+  /// the tool the answer was given in, when it was not given here: there is no assignment for it
+  importedFrom    String?
   createdAt       DateTime       @default(now())
   completedAt     DateTime?
   project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)

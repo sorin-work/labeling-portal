@@ -1,0 +1,14 @@
+# id = s1
+Mira	B-PER
+Holm	E-PER
+met	O
+Jon	S-PER
+in	O
+Lund	S-LOC
+
+# id = s2
+#	O
+1	O
+
+Broken	line
+here	O

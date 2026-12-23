@@ -169,11 +169,15 @@ export async function sendToAdjudication(
   });
 }
 
+/** The page shows this many at once; work moved over from another tool can bring thousands. */
+export const ADJUDICATION_LISTED = 200;
+
 /** Tasks waiting for adjudication, the longest waiting first. */
 export async function listAdjudication(projectId: string, userId: string) {
   const tasks = await prisma.task.findMany({
     where: { projectId, status: 'ADJUDICATION' },
     orderBy: [{ escalatedAt: 'asc' }, { position: 'asc' }],
+    take: ADJUDICATION_LISTED,
     include: {
       batch: { select: { name: true } },
       assignments: {
@@ -192,6 +196,7 @@ export async function listAdjudication(projectId: string, userId: string) {
     answers: task.assignments.length,
     extraSlots: task.extraSlots,
     hasConsensus: task.majority !== null,
+    importedFrom: task.importedFrom,
     escalatedAt: task.escalatedAt,
     ownWork: task.assignments.some((a) => a.userId === userId),
   }));

@@ -1,0 +1,3 @@
+{"id":"0","tokens":["Mira","Holm","lives","in","Lund","."],"ner_tags":[1,2,0,0,3,0]}
+{"id":"1","tokens":["It","rains","."],"ner_tags":[0,0,0]}
+{"id":"2","tokens":["Too","short"],"ner_tags":[0]}

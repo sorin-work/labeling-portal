@@ -1,3 +1,4 @@
+import type { ConsensusSource } from './adjudication';
 import type {
   Answer,
   BboxAnswer,
@@ -49,8 +50,8 @@ export type ExportTask = {
   data: Record<string, unknown>;
   status: string;
   consensus: Answer | null;
-  /** where the consensus came from: the accepted answers, or a reviewer in adjudication */
-  consensusSource?: 'majority' | 'adjudicated' | null;
+  /** where the consensus came from: the accepted answers, a reviewer in adjudication, or another tool */
+  consensusSource?: ConsensusSource | null;
   agreement: number | null;
   annotations: ExportAnnotation[];
   /** the task's suggested answer and where it came from; never an annotation */

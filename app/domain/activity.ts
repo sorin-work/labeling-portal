@@ -15,6 +15,7 @@ import { checkTitle } from './checks';
 import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { describeRunEvent, describeSuggestChanges } from './llm-suggest';
+import { toolName } from './moving/common';
 import { centsToDecimal, formatCents } from './payouts';
 import { spokenDuration } from './release-claim';
 import { describeSchemaChange } from './schema-diff';
@@ -307,6 +308,13 @@ function describeDuplicateRows(d: Record<string, unknown>): string {
   return typeof d.duplicates === 'number' ? `, ${d.duplicates} of them there already` : '';
 }
 
+/** Where work that was moved over came from. */
+function describeMoved(d: Record<string, unknown>): string {
+  if (typeof d.from !== 'string') return '';
+  const finished = typeof d.finished === 'number' && d.finished > 0 ? d.finished : 0;
+  return ` from ${toolName(d.from)}${finished ? `, ${finished} of them finished there` : ''}`;
+}
+
 /** One person, or the two something is about. */
 const bothOf = (d: Detail, who: string) =>
   typeof d.otherName === 'string' ? `${who} and ${d.otherName}` : who;
@@ -408,7 +416,7 @@ function sentenceOf(action: string, d: Detail): string {
     case 'batch.prelabel':
       return `ran the suggestion rule again over “${String(d.name)}”, taking back ${plural(d.reset, 'earlier suggestion')}`;
     case 'batch.imported':
-      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${d.via === 'api' ? ' through the API' : ''}${describeDuplicateRows(d)}`;
+      return `imported ${String(d.tasks)} tasks as “${String(d.name)}”${d.qualification ? ' (qualification test)' : ''}${d.audience ? `, for ${describeAudience(readAudienceNames(d.audience))}` : ''}${describeMoved(d)}${d.via === 'api' ? ' through the API' : ''}${describeDuplicateRows(d)}`;
     case 'batch.deleted':
       return `deleted ${typeof d.name === 'string' ? `the batch “${d.name}” of` : 'a batch of'} ${plural(d.tasks, 'task')}`;
     case 'batch.priority':

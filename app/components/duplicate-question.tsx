@@ -18,11 +18,14 @@ export function DuplicateQuestion({
   report,
   projectId,
   busy,
+  again = 'is labeled and paid again',
   onStop,
 }: {
   report: DuplicateReport;
   projectId: string;
   busy: boolean;
+  /** what happens to a row that is taken in a second time */
+  again?: string;
   onStop: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -47,8 +50,7 @@ export function DuplicateQuestion({
           : `${n(found)} of ${rows(report.rows)} ${found === 1 ? 'is' : 'are'} there already`}
       </h2>
       <p className="mt-1">
-        {describeDuplicates(report)} Nothing has been imported yet. What is taken in again is
-        labeled and paid again.
+        {describeDuplicates(report)} Nothing has been imported yet. What is taken in again {again}.
       </p>
       {!report.complete && (
         <p className="mt-2 font-medium">

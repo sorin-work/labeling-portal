@@ -46,6 +46,7 @@ type Changed = Pick<
   | 'agreement'
   | 'completedAt'
   | 'adjudicatedAt'
+  | 'importedFrom'
 >;
 
 export async function taskChanged(tx: Tx, before: Result, after: Changed, now: Date) {

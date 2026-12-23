@@ -90,11 +90,21 @@ export async function needsAttention(
 ): Promise<AttentionItem[]> {
   const projects = await prisma.project.findMany({
     where: { orgId, status: 'ACTIVE' },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
     select: { id: true, name: true },
   });
   if (projects.length === 0) return [];
   const names = new Map(projects.map((p) => [p.id, p.name]));
   const ids = projects.map((p) => p.id);
+  // by the name of the project: the database groups in any order it likes
+  const inOrder = <T extends { projectId: string; userId?: string }>(rows: T[]) => {
+    const place = new Map(ids.map((id, i) => [id, i]));
+    return rows.sort(
+      (a, b) =>
+        place.get(a.projectId)! - place.get(b.projectId)! ||
+        (a.userId ?? '').localeCompare(b.userId ?? ''),
+    );
+  };
 
   const [proposals, stale, gold, coverage, signs] = await Promise.all([
     prisma.automationProposal.groupBy({
@@ -147,19 +157,19 @@ export async function needsAttention(
   const userNames = new Map(users.map((u) => [u.id, u.name]));
 
   return [
-    ...proposals.map((p) => ({
+    ...inOrder(proposals).map((p) => ({
       kind: 'proposals' as const,
       projectId: p.projectId,
       projectName: names.get(p.projectId) ?? '',
       count: p._count._all,
     })),
-    ...stale.map((s) => ({
+    ...inOrder(stale).map((s) => ({
       kind: 'stale-reviews' as const,
       projectId: s.projectId,
       projectName: names.get(s.projectId) ?? '',
       count: s._count._all,
     })),
-    ...lowGold.map((g) => ({
+    ...inOrder(lowGold).map((g) => ({
       kind: 'low-gold' as const,
       projectId: g.projectId,
       projectName: names.get(g.projectId) ?? '',

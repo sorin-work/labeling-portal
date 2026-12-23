@@ -11,7 +11,7 @@ import { runDueJobs } from '~/models/jobs.server';
 import routes from '../../app/routes';
 import { startApp, type AppServer } from './app-server';
 import { clientWorld, type ClientWorld } from './client-world';
-import { cookieFor, createMember, prisma, resetDb } from './helpers';
+import { cookieFor, createMember, prisma, resetDb, createOrg } from './helpers';
 
 /**
  * What the server writes to its log, and what `/metrics` says: every line and
@@ -87,7 +87,11 @@ afterEach(() => {
 });
 
 describe('a request', () => {
-  beforeEach(resetDb);
+  beforeEach(async () => {
+    await resetDb();
+    // with no organisation every page leads to /setup
+    await createOrg();
+  });
 
   it('is one line with its id, which is in the answer too', async () => {
     const answer = await fetch(`${app.url}/login?next=/${MARK}`);

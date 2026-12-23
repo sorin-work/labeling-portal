@@ -123,8 +123,10 @@ export async function createProject(
   actorId: string,
   start?: { template: string | null; carried: CarriedSetup },
   api?: ApiCall<Project>,
+  /** a transaction to write in, when more is made together with the project */
+  outer?: Prisma.TransactionClient,
 ) {
-  return prisma.$transaction(async (tx) => {
+  const write = async (tx: Prisma.TransactionClient) => {
     const {
       prelabel,
       checks,
@@ -165,7 +167,8 @@ export async function createProject(
     });
     await api?.keep(tx, project);
     return project;
-  });
+  };
+  return outer ? write(outer) : prisma.$transaction(write);
 }
 
 const NOTHING_CARRIED: CarriedSetup = carriedValues(USUAL_SETUP);
@@ -282,6 +285,10 @@ export function schemaUsageSql(projectId: string): Prisma.Sql {
       ) earlier
       UNION ALL
       SELECT 'consensus', t.consensus FROM "Task" t WHERE t."projectId" = ${projectId}
+      UNION ALL
+      -- an answer from another tool that waits for a reviewer is nowhere else
+      SELECT 'consensus', t.majority FROM "Task" t
+      WHERE t."projectId" = ${projectId} AND t."importedFrom" IS NOT NULL
       UNION ALL
       SELECT 'dispute', d.answer
       FROM "Dispute" d JOIN "Assignment" a ON a.id = d."assignmentId"

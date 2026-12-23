@@ -170,6 +170,9 @@ describe('details that differ under the same label', () => {
     expect(
       detailChanges(facts, { ...facts, annotations: [{ ...one, answer: 'k2', qa: 1 }] }),
     ).toEqual(['The answers of the annotators', 'What the reviews say']);
+    expect(detailChanges({ ...facts, consensusSource: 'imported' }, facts)).toEqual([
+      'Settled by: another tool, then the answers',
+    ]);
     expect(detailChanges(facts, { ...facts, annotations: [{ ...one, seconds: 11 }] })).toEqual([
       'Working time, dates or the suggestion',
     ]);

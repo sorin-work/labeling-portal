@@ -1,0 +1,21 @@
+{
+  "info": { "description": "Made up for the tests", "year": 2026 },
+  "licenses": [],
+  "images": [
+    { "id": 139, "file_name": "a/cat.jpg", "width": 640, "height": 480, "coco_url": "https://pictures.example.com/a/cat.jpg" },
+    { "id": 140, "file_name": "a/crowd.jpg", "width": 640, "height": 480, "coco_url": "https://pictures.example.com/a/crowd.jpg" },
+    { "id": 141, "file_name": "a/empty.jpg", "width": 640, "height": 480, "coco_url": "https://pictures.example.com/a/empty.jpg" },
+    { "id": 142, "file_name": "a/dog.jpg", "coco_url": "https://pictures.example.com/a/dog.jpg" }
+  ],
+  "categories": [
+    { "id": 17, "name": "cat", "supercategory": "animal" },
+    { "id": 18, "name": "dog", "supercategory": "animal" },
+    { "id": 19, "name": "horse", "supercategory": "animal" }
+  ],
+  "annotations": [
+    { "id": 1, "image_id": 139, "category_id": 17, "bbox": [10.5, 20, 100, 50.5], "area": 5050, "iscrowd": 0, "segmentation": [[10, 20, 110, 20, 110, 70]] },
+    { "id": 2, "image_id": 139, "category_id": 18, "bbox": [0, 0, 3, 3], "area": 9, "iscrowd": 0 },
+    { "id": 3, "image_id": 140, "category_id": 17, "bbox": [0, 0, 600, 400], "area": 240000, "iscrowd": 1 },
+    { "id": 4, "image_id": 142, "category_id": 18, "bbox": [1, 2, 30, 40], "area": 1200, "iscrowd": 0 }
+  ]
+}

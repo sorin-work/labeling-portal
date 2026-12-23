@@ -12,6 +12,7 @@ import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
 import { parseAnswerJson, type Answer } from '~/domain/answers';
 import { pickedLabels } from '~/domain/error-categories';
 import { formatGoldScore, parseGoldReason } from '~/domain/gold';
+import { toolName } from '~/domain/moving/common';
 import { finalAnswer, isAccepted, isWaitingForReview, standingFix } from '~/domain/outcome';
 import { withoutModels } from '~/domain/model-columns';
 import { assignmentRef } from '~/domain/reference';
@@ -102,6 +103,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
             .filter((a) => a.status === 'SUBMITTED' && isAccepted(a.reviewStatus))
             .map((a) => ({ assignmentId: a.id, annotator: a.user.name })),
           hasConsensus: task.majority !== null,
+          importedFrom: task.importedFrom,
           refusal: !can(role, 'review')
             ? 'Reviewers settle tasks in adjudication.'
             : labeled
@@ -151,6 +153,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       agreement: task.agreement,
       extraSlots: task.extraSlots,
       source: consensusSource(task),
+      importedFrom: task.importedFrom,
       adjudicated: task.adjudicatedAt
         ? {
             by: task.adjudicatedBy?.name ?? 'Someone',
@@ -463,6 +466,11 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                 <Badge tone="sky">Adjudicated</Badge>
               </span>
             )}
+            {task.importedFrom && (
+              <span className="ml-1">
+                <Badge tone="sky">From {toolName(task.importedFrom)}</Badge>
+              </span>
+            )}
             {task.isGold && (
               <span className="ml-1">
                 <Badge tone="amber">{task.goldRetired ? 'Gold, retired' : 'Gold'}</Badge>
@@ -573,7 +581,11 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
       {(task.consensus ?? task.majority) && (
         <Card>
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-            {task.consensus ? 'Consensus' : 'What the majority says (not a result yet)'}
+            {task.importedFrom && !task.adjudicated
+              ? `Answer from ${toolName(task.importedFrom)}${task.consensus ? '' : ' (not a result yet)'}`
+              : task.consensus
+                ? 'Consensus'
+                : 'What the majority says (not a result yet)'}
           </h2>
           {task.adjudicated && (
             <p className="mb-3 text-sm text-slate-600">
@@ -596,7 +608,15 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
           Submissions
         </h2>
-        {submitted.length === 0 && <EmptyState title="Nobody has submitted this task yet" />}
+        {submitted.length === 0 && (
+          <EmptyState
+            title={
+              task.importedFrom
+                ? `Nobody worked on this task here: it was labeled in ${toolName(task.importedFrom)}`
+                : 'Nobody has submitted this task yet'
+            }
+          />
+        )}
         {submitted.map((a) => {
           const badge = a.reviewStatus ? REVIEW_BADGES[a.reviewStatus] : null;
           return (

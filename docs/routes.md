@@ -20,6 +20,7 @@ that name clients.
 | `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
+| `/projects/move?project=`           | Move work over from another tool         | admin, project manager                       |
 | `/templates`                        | Templates: rename, remove, import        | admin, project manager                       |
 | `/projects/:id`                     | Overview, instructions, start labeling   | project members, managers                    |
 | `/projects/:id/instructions`        | What changed, the text; confirm it       | the same (confirm: annotators, admins)       |

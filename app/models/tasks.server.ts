@@ -52,6 +52,8 @@ async function applyRule(
   const taskId = task.id;
   // settled by a person: their answer is the result, later reviews or not
   if (task.adjudicatedAt) return task;
+  // answered in another tool: there are no submissions here to work it out from
+  if (task.importedFrom) return task;
 
   const { count: acceptedCount, merge } = await acceptedAnswers(db, taskId, task.project.schema);
   const needed = task.project.overlap + task.extraSlots;

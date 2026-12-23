@@ -28,7 +28,7 @@ export type TaggedText = {
 };
 
 /** An entity type as a tag: no white space, which would split the line. */
-function tagName(label: string): string {
+export function tagName(label: string): string {
   return label.trim().replace(/\s+/g, '_');
 }
 

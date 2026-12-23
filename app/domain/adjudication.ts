@@ -111,16 +111,24 @@ export function agreementExplained(schema: TaskSchema | null): string {
   }
 }
 
-/** Where a task's consensus came from, as the export and the quality page say it. */
+/** `imported`: it was given in another tool (`domain/moving`). */
+export type ConsensusSource = 'majority' | 'adjudicated' | 'imported';
+
+/**
+ * Where a task's consensus came from, as the export and the quality page say
+ * it. An answer from another tool that a reviewer here has settled is theirs.
+ */
 export function consensusSource(task: {
   status: string;
   consensus: unknown;
   adjudicatedAt: Date | string | null;
-}): 'adjudicated' | 'majority' | null {
+  importedFrom?: string | null;
+}): ConsensusSource | null {
   if (task.status !== 'COMPLETE' || task.consensus === null || task.consensus === undefined) {
     return null;
   }
-  return task.adjudicatedAt ? 'adjudicated' : 'majority';
+  if (task.adjudicatedAt) return 'adjudicated';
+  return task.importedFrom ? 'imported' : 'majority';
 }
 
 export function parseAdjudicationNote(raw: unknown): Parsed<string> {

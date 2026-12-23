@@ -28,9 +28,14 @@ export async function loader({ request }: Route.LoaderArgs) {
 export default function Projects({ loaderData }: Route.ComponentProps) {
   const { projects, canManage, archived, showArchived } = loaderData;
   const newButton = canManage ? (
-    <Link to="/projects/new">
-      <Button>New project</Button>
-    </Link>
+    <div className="flex flex-wrap items-center justify-center gap-4">
+      <Link to="/projects/move" className="text-sm text-indigo-700 hover:underline">
+        Move work over from another tool
+      </Link>
+      <Link to="/projects/new">
+        <Button>New project</Button>
+      </Link>
+    </div>
   ) : null;
 
   return (
