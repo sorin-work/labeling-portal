@@ -17,6 +17,10 @@ const port = Number(process.env.PORT || 3000);
 
 const app = express();
 app.disable('x-powered-by');
+// The proxy in front takes the https off. Without its X-Forwarded-Proto a
+// request looks like plain http, and the drafts and uploads that a page sends
+// from its https address are refused as coming from another site.
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
 app.use(compression());
 app.use(
   path.posix.join(build.publicPath, 'assets'),
