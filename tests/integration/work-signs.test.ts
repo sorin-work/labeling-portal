@@ -264,7 +264,12 @@ describe('what the job reads', () => {
     },
     ranking: {
       data: { prompt: LONG, response_1: LONG, response_2: LONG },
-      answer: { ranking: [['response_2'], ['response_1']], scores: {}, rationale: '' },
+      answer: {
+        ranking: [['response_2'], ['response_1']],
+        scores: {},
+        rationale: '',
+        shown: ['response_1', 'response_2'],
+      },
       length: 3 * LONG.length,
     },
   };

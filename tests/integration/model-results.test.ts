@@ -191,6 +191,10 @@ describe('naming the columns in the settings', () => {
     expect(page.modelColumns).toEqual({
       saved: null,
       fields: ['topic', COLUMNS.a, COLUMNS.b],
+      sides: [
+        { key: 'a', field: schema.responseAField, name: 'response A' },
+        { key: 'b', field: schema.responseBField, name: 'response B' },
+      ],
     });
     expect(statusOf(await name(s, COLUMNS.a, ` ${COLUMNS.b} `))).toBe(302);
     expect((await s.fresh()).modelColumns).toEqual(COLUMNS);
