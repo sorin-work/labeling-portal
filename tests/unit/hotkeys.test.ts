@@ -59,6 +59,25 @@ const SCHEMAS: TaskSchema[] = [
 ];
 const [classification, , pairwise, boxes] = SCHEMAS;
 
+const question = {
+  key: 'which',
+  label: 'Which',
+  type: 'single_choice' as const,
+  choices: names(20),
+  required: true,
+};
+// the same with as many answers to a question as it may have
+const boxesAsked: TaskSchema = {
+  ...SCHEMA_TEMPLATES.bbox,
+  labels: names(30),
+  attributes: { 'label-1': [question] },
+};
+const spansAsked: TaskSchema = {
+  ...SCHEMA_TEMPLATES.ner,
+  entities: names(20).map((name) => ({ name, attributes: [question] })),
+};
+SCHEMAS.push(boxesAsked, spansAsked);
+
 const at = (page: Page | null, mode = '', more: Partial<KeyContext> = {}): KeyContext => ({
   page: page ? { name: page, mode } : null,
   dialog: false,
@@ -106,6 +125,18 @@ describe('the key map', () => {
     ['the audit view, only looking', { ...at('qualityAudit', 'looking'), readOnly: true }],
     ['the revise page', editing(at('revise', 'labeling'))],
     ['the open cheat sheet', editing(at('work', 'labeling', { dialog: true }))],
+    [
+      'the questions about an object, on the work page',
+      editing(at('work', 'labeling', { within: 'attributes' })),
+    ],
+    [
+      'the questions about an object, during a fix',
+      editing(at('review', 'fixing', { within: 'attributes' })),
+    ],
+    [
+      'a text in the questions about an object, during a fix',
+      editing(at('review', 'fixing', { within: 'attributes', typing: true })),
+    ],
   ];
 
   it.each(situations)('gives no key two meanings on %s', (_name, context) => {
@@ -210,6 +241,48 @@ describe('the key map', () => {
     expect(all.map((b) => b.action)).not.toContain('release');
     expect(pageAction('s', at('work', 'labeling'))).toBe('skip');
     expect(PAGES.work.keys.find((b) => b.action === 'skip')?.label).toMatch(/form/);
+  });
+});
+
+describe('the keys for the questions about an object', () => {
+  const inside = (more: Partial<KeyContext> = {}) =>
+    editing(at('review', 'fixing', { within: 'attributes', ...more }));
+  const outside = editing(at('review', 'fixing'));
+
+  it('are only there in a project that asks something', () => {
+    const own = ['attributes', 'choice', 'onward', 'leave'];
+    for (const schema of SCHEMAS) {
+      const actions = interfaceKeys(schema).map((b) => b.action);
+      const expected = schema === boxesAsked || schema === spansAsked ? own : [];
+      expect(actions.filter((a) => own.includes(a))).toEqual(expected);
+    }
+    expect(interfaceAction(boxes, 'a', outside)).toBeNull();
+    expect(interfaceAction(boxesAsked, 'a', outside)?.action).toBe('attributes');
+  });
+
+  it('answer in there, and mean the label everywhere else', () => {
+    for (const schema of [boxesAsked, spansAsked]) {
+      expect(interfaceAction(schema, '2', inside())).toEqual({ action: 'choice', index: 1 });
+      expect(interfaceAction(schema, '2', outside)).toEqual({ action: 'label', index: 1 });
+      // nothing that changes the object works from in there, but undo does
+      for (const key of ['Delete', 'a', 'ArrowLeft']) {
+        expect(interfaceAction(schema, key, inside()), key).toBeNull();
+      }
+      expect(interfaceAction(schema, 'Mod+z', inside())?.action).toBe('undo');
+    }
+    // the letter of a label past the last answer is not a label in there either
+    expect(interfaceAction(boxesAsked, 'z', outside)?.action).toBe('label');
+    expect(interfaceAction(boxesAsked, 'z', inside())).toBeNull();
+  });
+
+  it('leave with Escape, also from a text, without cancelling the fix', () => {
+    for (const typing of [false, true]) {
+      expect(interfaceAction(boxesAsked, 'Escape', inside({ typing }))?.action).toBe('leave');
+      expect(interfaceAction(boxesAsked, 'Enter', inside({ typing }))?.action).toBe('onward');
+      expect(pageAction('Escape', inside({ typing }))).toBeNull();
+    }
+    expect(interfaceAction(boxesAsked, '1', inside({ typing: true }))).toBeNull();
+    expect(pageAction('Escape', outside)).toBe('cancelFix');
   });
 });
 

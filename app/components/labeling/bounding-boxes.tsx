@@ -1,6 +1,15 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 
 import type { BboxAnswer, Box } from '~/domain/answers';
+import {
+  attributesOf,
+  describeAttributes,
+  hasAttributes,
+  openAttributes,
+  relabelled,
+  setAttribute,
+  type AttributeValue,
+} from '~/domain/attributes';
 import { LOCAL_PREFIX } from '~/domain/drafts';
 import {
   boxBetween,
@@ -47,10 +56,11 @@ import type { BboxSchema } from '~/domain/task-schema';
 
 import { cx } from '../ui';
 
+import { AttributePanel, AttributeSummary, OpenNote } from './attribute-panel';
 import type { LabelingProps } from './index';
 import { TaskAnswer, TaskPanes, TaskSource, TaskTools } from './panes';
 import { ImageFailed, useImageFailed, useReportImageFailed } from './task-image';
-import { focusTarget, useInterfaceHotkeys } from './use-hotkeys';
+import { focusTarget, inAttributes, useInterfaceHotkeys } from './use-hotkeys';
 import { useRemembered } from './use-remembered';
 
 const NO_BOXES: Box[] = [];
@@ -72,6 +82,8 @@ type Drag = {
   box: number;
   handle: Handle | null;
   original: Box | null;
+  /** it began on the note of the selected box: a click there opens its questions */
+  note: boolean;
   /** false until the pointer has gone past the drag threshold */
   moved: boolean;
 };
@@ -158,7 +170,12 @@ export function BoundingBoxes({
   /** What a screen reader is told after a change: one live region for the picture. */
   const [said, setSaid] = useState('');
   const describe = (list: Box[], index: number) =>
-    list[index] && size ? describeBox(storedBox(list[index], size), index, list.length) : '';
+    list[index] && size ? inWords(storedBox(list[index], size), index, list.length) : '';
+  /** A box in words, with what is said about it. */
+  const inWords = (box: Box, index: number, count: number) => {
+    const said = describeAttributes(schema, box);
+    return `${describeBox(box, index, count)}${said && `, ${said}`}`;
+  };
 
   const boxes = value?.boxes ?? NO_BOXES;
   const [history, setHistory] = useState<History<Editing>>(() =>
@@ -190,14 +207,20 @@ export function BoundingBoxes({
         tag,
       ),
     );
-  const select = (index: number | null) =>
+  const select = (index: number | null) => {
+    setAsking(null);
     setHistory((h) =>
       h.present.selected === index ? h : amend(h, { ...h.present, selected: index }),
     );
+  };
   /** Undo and redo. Focus follows the selection the step brings back. */
   const stepTo = (to: History<Editing>, what: 'Undone' | 'Redone') => {
-    wantFocus.current = focusedBox() !== null;
+    const inPanel = inAttributes(document.activeElement);
     if (!apply(to)) return false;
+    // the questions stay open while the step is about the box they are about
+    const stays = asking !== null && to.present.selected === asking.box;
+    if (!stays) setAsking(null);
+    wantFocus.current = focusedBox() !== null || (inPanel && !stays);
     const count = to.present.boxes.length;
     setSaid(`${what}. ${count} box${count === 1 ? '' : 'es'}.`);
     return true;
@@ -222,6 +245,45 @@ export function BoundingBoxes({
     const target = selected === null ? viewportRef.current : boxRefs.current.get(selected);
     target?.focus({ preventScroll: true });
   }, [selected, boxes]);
+
+  // ---------- the questions about a box ----------
+
+  /**
+   * The box that is asked about. `back` is the button in the list it was
+   * opened from, where the focus goes at the end, and not to the picture.
+   */
+  const [asking, setAsking] = useState<{
+    box: number;
+    back: HTMLElement | null;
+    /** asked for again while it is open: the focus goes there again */
+    turn: number;
+  } | null>(null);
+  const turns = useRef(0);
+  const asked =
+    asking !== null &&
+    !readOnly &&
+    asking.box === selected &&
+    attributesOf(schema, boxes[asking.box]?.label ?? '').length > 0;
+  const openQuestions = (index: number, back: HTMLElement | null = null) => {
+    turns.current += 1;
+    setAsking({ box: index, back, turn: turns.current });
+  };
+  const ask = (index: number, back: HTMLElement | null = null) => {
+    select(index);
+    openQuestions(index, back);
+  };
+  const stopAsking = () => {
+    if (!asking) return;
+    setAsking(null);
+    const box = boxRefs.current.get(asking.box);
+    (asking.back?.isConnected ? asking.back : box)?.focus({ preventScroll: true });
+  };
+  const setValue = (index: number, key: string, value: AttributeValue | undefined) => {
+    const type = attributesOf(schema, boxes[index].label).find((a) => a.key === key)?.type;
+    const next = boxes.map((box, i) => (i === index ? setAttribute(schema, box, key, value) : box));
+    // a word that is typed is one step, not one for every letter
+    edit(next, index, type === 'short_text' ? `attribute:${index}:${key}` : null);
+  };
 
   // the arrow keys move the focused box, or resize it after "r"
   const [resizeFor, setResizeFor] = useState<number | null>(null);
@@ -350,7 +412,9 @@ export function BoundingBoxes({
     if (!size || drag.current) return;
     if (event.button !== 0 && event.button !== 1) return;
     const at = locate(event, size);
-    const hit: Hit = hitTest(boxes, at.image, { selected, reach });
+    const note = event.target instanceof Element && event.target.closest('[data-note]') !== null;
+    // the note lies over the picture: a drag that begins on it draws as anywhere
+    const hit: Hit = note ? null : hitTest(boxes, at.image, { selected, reach });
     const intent = pointerIntent({
       readOnly: Boolean(readOnly),
       pan: spaceHeld.current || event.button === 1,
@@ -369,12 +433,13 @@ export function BoundingBoxes({
       box: onBox ? hit.box : -1,
       handle: hit?.kind === 'handle' ? hit.handle : null,
       original: onBox ? boxes[hit.box] : null,
+      note,
       moved: false,
     };
     if (onBox) {
       select(hit.box);
       boxRefs.current.get(hit.box)?.focus({ preventScroll: true });
-    } else if (intent === 'draw') {
+    } else if (intent === 'draw' && !note) {
       select(null);
       viewportRef.current?.focus({ preventScroll: true });
     }
@@ -420,13 +485,12 @@ export function BoundingBoxes({
     if (event.currentTarget.hasPointerCapture(d.pointerId)) {
       event.currentTarget.releasePointerCapture(d.pointerId);
     }
+    if (d.note && !d.moved && selected !== null) ask(selected);
     if (!d.moved || d.intent === 'pan') return;
     const rect = dragged(d, at.image, size);
     if (d.intent === 'draw') {
       if (rect.w < schema.minBoxSize || rect.h < schema.minBoxSize) return;
-      wantFocus.current = true;
-      const added = [...boxes, { ...rect, label: active }];
-      if (edit(added, boxes.length)) setSaid(`Added ${describe(added, boxes.length)}`);
+      add({ ...rect, label: active });
       return;
     }
     // let go outside the picture: the box goes back where it was
@@ -479,9 +543,27 @@ export function BoundingBoxes({
 
   // ---------- the keys ----------
 
+  /** Puts a new box in. It is asked about at once only when something has to be said. */
+  const add = (box: Box) => {
+    const added = [...boxes, box];
+    const index = boxes.length;
+    if (!edit(added, index)) return;
+    setSaid(`Added ${describe(added, index)}`);
+    if (openAttributes(schema, box).length > 0) openQuestions(index);
+    else wantFocus.current = true;
+  };
+
+  /** The values the new label also asks for stay; undo brings back the others. */
   const relabel = (index: number, label: string) => {
-    const next = boxes.map((box, i) => (i === index ? { ...box, label } : box));
-    if (edit(next, index)) setSaid(`Box ${index + 1} is now ${label}.`);
+    const now = relabelled(schema, boxes[index], label);
+    const next = boxes.map((box, i) => (i === index ? now : box));
+    if (!edit(next, index)) return null;
+    const count = (box: Box) => Object.keys(box.attributes ?? {}).length;
+    const gone = count(boxes[index]) - count(now);
+    setSaid(
+      `Box ${index + 1} is now ${label}.${gone > 0 ? ` ${gone === 1 ? 'One answer' : `${gone} answers`} about it went with the old label. ${shortcut('undo')} puts ${gone === 1 ? 'it' : 'them'} back.` : ''}`,
+    );
+    return now;
   };
 
   /** From the list under the picture: the box takes focus, and the keys act on it. */
@@ -502,10 +584,7 @@ export function BoundingBoxes({
   };
 
   const addInView = () => {
-    if (!size) return;
-    wantFocus.current = true;
-    const added = [...boxes, { ...centredBox(shown, size, schema.minBoxSize), label: active }];
-    if (edit(added, boxes.length)) setSaid(`Added ${describe(added, boxes.length)}`);
+    if (size) add({ ...centredBox(shown, size, schema.minBoxSize), label: active });
   };
 
   /** `arrow` counts left, right, up, down, as the key map lists them. */
@@ -568,9 +647,18 @@ export function BoundingBoxes({
       case 'label': {
         const label = schema.labels[hit.index];
         if (selected === null) setActive(label);
-        else relabel(selected, label);
+        else {
+          const now = relabel(selected, label);
+          if (now && openAttributes(schema, now).length > 0) ask(selected);
+        }
         return true;
       }
+      case 'attributes':
+        if (selected === null || attributesOf(schema, boxes[selected].label).length === 0) {
+          return false;
+        }
+        ask(selected);
+        return true;
       default:
         return false;
     }
@@ -587,7 +675,7 @@ export function BoundingBoxes({
       ? `Drag on the image to draw a box, or press ${shortcut('new')} for one in the middle. Submit with no boxes if nothing is there.`
       : resizing
         ? `Resizing: the arrow keys change the size of the box (Shift for ten pixels). ${shortcut('resizeMode')} goes back to moving it.`
-        : `Box selected: drag it or one of its handles. With the keyboard, the arrows move it (Shift for ten pixels), ${shortcut('resizeMode')} switches to resizing, the key of a label relabels it and Delete removes it.`;
+        : `Box selected: drag it or one of its handles. With the keyboard, the arrows move it (Shift for ten pixels), ${shortcut('resizeMode')} switches to resizing, the key of a label relabels it and Delete removes it.${hasAttributes(schema) ? ` “${shortcut('attributes')}” goes to the questions about it.` : ''}`;
   const toolButton =
     'rounded px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40';
 
@@ -690,149 +778,171 @@ export function BoundingBoxes({
         </div>
       </TaskTools>
       <TaskSource label="Picture">
-        <div
-          ref={viewportRef}
-          data-viewport
-          tabIndex={-1}
-          className="relative inline-block max-w-full select-none overflow-hidden outline-none"
-          style={{
-            cursor: cursor ?? viewCursor,
-            // touch draws and moves here instead of scrolling the page; a
-            // read-only picture that is not zoomed leaves touch to the page
-            touchAction: readOnly && !zoomed ? 'auto' : 'none',
-          }}
-          // keeps focus where the pointer handlers put it, and text unselected
-          onMouseDown={(event) => event.preventDefault()}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={cancelDrag}
-          onLostPointerCapture={cancelDrag}
-          onPointerEnter={() => {
-            hovering.current = true;
-          }}
-          onPointerLeave={() => {
-            hovering.current = false;
-            pointer.current = null;
-            if (!drag.current) setCursor(null);
-          }}
-        >
+        {/* the questions about a box are placed in here, beside the box */}
+        <div className="relative">
           <div
+            ref={viewportRef}
+            data-viewport
+            tabIndex={-1}
+            className="relative inline-block max-w-full select-none overflow-hidden outline-none"
             style={{
-              transform: size ? viewTransform(shown, size) : undefined,
-              transformOrigin: '0 0',
+              cursor: cursor ?? viewCursor,
+              // touch draws and moves here instead of scrolling the page; a
+              // read-only picture that is not zoomed leaves touch to the page
+              touchAction: readOnly && !zoomed ? 'auto' : 'none',
+            }}
+            // keeps focus where the pointer handlers put it, and text unselected
+            onMouseDown={(event) => event.preventDefault()}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={cancelDrag}
+            onLostPointerCapture={cancelDrag}
+            onPointerEnter={() => {
+              hovering.current = true;
+            }}
+            onPointerLeave={() => {
+              hovering.current = false;
+              pointer.current = null;
+              if (!drag.current) setCursor(null);
             }}
           >
-            <img
-              ref={imageRef}
-              src={src}
-              alt="Task to label"
-              className="task-picture block max-h-[70vh] max-w-full"
-              draggable={false}
-              onError={picture.onError}
-              onLoad={(event) => {
-                const { naturalWidth, naturalHeight } = event.currentTarget;
-                setMeasured({ w: naturalWidth, h: naturalHeight });
-                onImageSize?.({ width: naturalWidth, height: naturalHeight });
+            <div
+              style={{
+                transform: size ? viewTransform(shown, size) : undefined,
+                transformOrigin: '0 0',
               }}
-            />
-            {size && (
-              <svg
-                viewBox={`0 0 ${size.w} ${size.h}`}
-                className="pointer-events-none absolute inset-0 h-full w-full"
-              >
-                {boxes.map((box, i) => {
-                  const rect = preview?.box === i ? preview.rect : box;
-                  return (
-                    <g
-                      key={i}
-                      ref={(element) => {
-                        if (element) boxRefs.current.set(i, element);
-                        else boxRefs.current.delete(i);
-                      }}
-                      data-box={i}
-                      tabIndex={readOnly ? undefined : 0}
-                      role={readOnly ? undefined : 'button'}
-                      aria-label={describeBox(box, i, boxes.length)}
-                      aria-pressed={readOnly ? undefined : selected === i}
-                      onFocus={() => {
-                        select(i);
-                        setFocused(i);
-                      }}
-                      onBlur={() => setFocused((f) => (f === i ? null : f))}
-                      className="outline-none"
-                    >
-                      {/* SVG shows no outline: the focus ring is drawn */}
-                      {focused === i && (
-                        <rect
-                          data-focus-ring
-                          x={rect.x - unit * 4}
-                          y={rect.y - unit * 4}
-                          width={rect.w + unit * 8}
-                          height={rect.h + unit * 8}
-                          fill="none"
-                          stroke="#4f46e5"
-                          strokeWidth={unit * 2}
-                          strokeDasharray={`${unit * 4} ${unit * 2}`}
-                        />
-                      )}
-                      <rect
-                        x={rect.x}
-                        y={rect.y}
-                        width={rect.w}
-                        height={rect.h}
-                        fill={`${colorOf(box.label)}22`}
-                        stroke={colorOf(box.label)}
-                        strokeWidth={selected === i ? unit * 3 : unit * 1.5}
-                      />
-                      <text
-                        x={rect.x + unit * 2}
-                        y={rect.y + unit * 12}
-                        fontSize={unit * 11}
-                        fill={colorOf(box.label)}
-                        fontWeight={600}
-                      >
-                        {box.label}
-                      </text>
-                    </g>
-                  );
-                })}
-                {!readOnly &&
-                  selected !== null &&
-                  boxes[selected] &&
-                  HANDLES.map((handle) => {
-                    const shownBox = preview?.box === selected ? preview.rect : boxes[selected];
-                    const at = handlePoint(shownBox, handle);
+            >
+              <img
+                ref={imageRef}
+                src={src}
+                alt="Task to label"
+                className="task-picture block max-h-[70vh] max-w-full"
+                draggable={false}
+                onError={picture.onError}
+                onLoad={(event) => {
+                  const { naturalWidth, naturalHeight } = event.currentTarget;
+                  setMeasured({ w: naturalWidth, h: naturalHeight });
+                  onImageSize?.({ width: naturalWidth, height: naturalHeight });
+                }}
+              />
+              {size && (
+                <svg
+                  viewBox={`0 0 ${size.w} ${size.h}`}
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                >
+                  {boxes.map((box, i) => {
+                    const rect = preview?.box === i ? preview.rect : box;
                     return (
-                      <rect
-                        key={handle}
-                        data-handle={handle}
-                        x={at.x - unit * 3}
-                        y={at.y - unit * 3}
-                        width={unit * 6}
-                        height={unit * 6}
-                        fill="#ffffff"
-                        stroke={colorOf(boxes[selected].label)}
-                        strokeWidth={unit * 1.5}
-                      />
+                      <g
+                        key={i}
+                        ref={(element) => {
+                          if (element) boxRefs.current.set(i, element);
+                          else boxRefs.current.delete(i);
+                        }}
+                        data-box={i}
+                        tabIndex={readOnly ? undefined : 0}
+                        role={readOnly ? undefined : 'button'}
+                        aria-label={inWords(box, i, boxes.length)}
+                        aria-pressed={readOnly ? undefined : selected === i}
+                        onFocus={() => {
+                          select(i);
+                          setFocused(i);
+                        }}
+                        onBlur={() => setFocused((f) => (f === i ? null : f))}
+                        className="outline-none"
+                      >
+                        {/* SVG shows no outline: the focus ring is drawn */}
+                        {focused === i && (
+                          <rect
+                            data-focus-ring
+                            x={rect.x - unit * 4}
+                            y={rect.y - unit * 4}
+                            width={rect.w + unit * 8}
+                            height={rect.h + unit * 8}
+                            fill="none"
+                            stroke="#4f46e5"
+                            strokeWidth={unit * 2}
+                            strokeDasharray={`${unit * 4} ${unit * 2}`}
+                          />
+                        )}
+                        <rect
+                          x={rect.x}
+                          y={rect.y}
+                          width={rect.w}
+                          height={rect.h}
+                          fill={`${colorOf(box.label)}22`}
+                          stroke={colorOf(box.label)}
+                          strokeWidth={selected === i ? unit * 3 : unit * 1.5}
+                        />
+                        <text
+                          x={rect.x + unit * 2}
+                          y={rect.y + unit * 12}
+                          fontSize={unit * 11}
+                          fill={colorOf(box.label)}
+                          fontWeight={600}
+                        >
+                          {box.label}
+                        </text>
+                      </g>
                     );
                   })}
-                {preview?.box === -1 && (
-                  <rect
-                    data-drawing
-                    x={preview.rect.x}
-                    y={preview.rect.y}
-                    width={preview.rect.w}
-                    height={preview.rect.h}
-                    fill="none"
-                    stroke={colorOf(active)}
-                    strokeDasharray={`${unit * 4} ${unit * 3}`}
-                    strokeWidth={unit * 1.5}
-                  />
-                )}
-              </svg>
+                  {!readOnly &&
+                    selected !== null &&
+                    boxes[selected] &&
+                    HANDLES.map((handle) => {
+                      const shownBox = preview?.box === selected ? preview.rect : boxes[selected];
+                      const at = handlePoint(shownBox, handle);
+                      return (
+                        <rect
+                          key={handle}
+                          data-handle={handle}
+                          x={at.x - unit * 3}
+                          y={at.y - unit * 3}
+                          width={unit * 6}
+                          height={unit * 6}
+                          fill="#ffffff"
+                          stroke={colorOf(boxes[selected].label)}
+                          strokeWidth={unit * 1.5}
+                        />
+                      );
+                    })}
+                  {preview?.box === -1 && (
+                    <rect
+                      data-drawing
+                      x={preview.rect.x}
+                      y={preview.rect.y}
+                      width={preview.rect.w}
+                      height={preview.rect.h}
+                      fill="none"
+                      stroke={colorOf(active)}
+                      strokeDasharray={`${unit * 4} ${unit * 3}`}
+                      strokeWidth={unit * 1.5}
+                    />
+                  )}
+                </svg>
+              )}
+            </div>
+            {selected !== null && boxes[selected] && !readOnly && !asked && !preview && size && (
+              <BoxNote
+                schema={schema}
+                box={boxes[selected]}
+                anchor={() => boxRefs.current.get(selected) ?? null}
+                shortcut={shortcut('attributes')}
+              />
             )}
           </div>
+          {asked && (
+            <AttributePanel
+              key={asking.turn}
+              schema={schema}
+              object={boxes[asking.box]}
+              what={`box ${asking.box + 1}, ${boxes[asking.box].label}`}
+              anchor={() => boxRefs.current.get(asking.box) ?? null}
+              onValue={(key, value) => setValue(asking.box, key, value)}
+              onLeave={stopAsking}
+            />
+          )}
         </div>
         {failed && <ImageFailed src={src} readOnly={givenReadOnly} />}
       </TaskSource>
@@ -842,6 +952,7 @@ export function BoundingBoxes({
           <p role="status" className="sr-only">
             {said}
           </p>
+          {!readOnly && <OpenNote schema={schema} objects={boxes} one="box" many="boxes" />}
           {boxes.length > 0 && (
             // The picture in words: every box with its label and position. A box
             // picked here takes focus on the picture, where the keys move, resize,
@@ -861,13 +972,13 @@ export function BoundingBoxes({
                     style={{ backgroundColor: colorOf(box.label) }}
                   />
                   {readOnly ? (
-                    <span>{describeBox(box, i, boxes.length)}</span>
+                    <span>{inWords(box, i, boxes.length)}</span>
                   ) : (
                     <>
                       <button
                         type="button"
                         onClick={() => focusBox(i)}
-                        aria-label={`Go to ${describeBox(box, i, boxes.length)}`}
+                        aria-label={`Go to ${inWords(box, i, boxes.length)}`}
                         className="flex items-center gap-1.5"
                       >
                         {box.label}
@@ -886,6 +997,12 @@ export function BoundingBoxes({
                           <option key={label}>{label}</option>
                         ))}
                       </select>
+                      <AttributeSummary
+                        schema={schema}
+                        object={box}
+                        what={`box ${i + 1}, ${box.label}`}
+                        onOpen={(button) => ask(i, button)}
+                      />
                       <button
                         type="button"
                         aria-label={`Remove box ${i + 1}, ${box.label}`}
@@ -903,5 +1020,51 @@ export function BoundingBoxes({
         </div>
       </TaskAnswer>
     </TaskPanes>
+  );
+}
+
+/**
+ * Under the selected box: that something can be said about it, and what has
+ * been said. It is there to be seen and clicked and never in the way: a drag
+ * that begins on it draws a box, and the button in the list is the way for
+ * the keyboard and for screen readers.
+ */
+function BoxNote({
+  schema,
+  box,
+  anchor,
+  shortcut,
+}: {
+  schema: BboxSchema;
+  box: Box;
+  anchor: () => Element | null;
+  shortcut: string;
+}) {
+  const note = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: 0, top: 0 });
+  useLayoutEffect(() => {
+    const own = note.current?.getBoundingClientRect();
+    const around = note.current?.offsetParent?.getBoundingClientRect();
+    const at = anchor()?.getBoundingClientRect();
+    if (!own || !around || !at) return;
+    const left = Math.max(0, Math.min(at.left - around.left, around.width - own.width));
+    const top = Math.max(0, Math.min(at.bottom - around.top + 6, around.height - own.height));
+    setPlace((now) =>
+      Math.abs(now.left - left) < 1 && Math.abs(now.top - top) < 1 ? now : { left, top },
+    );
+  });
+  if (attributesOf(schema, box.label).length === 0) return null;
+  const missing = openAttributes(schema, box).map((a) => `${a.label}?`);
+  return (
+    <div
+      ref={note}
+      data-note
+      aria-hidden
+      style={place}
+      className="absolute max-w-48 cursor-pointer truncate rounded bg-white/90 px-1.5 py-0.5 text-xs text-slate-800 shadow ring-1 ring-slate-300"
+    >
+      <kbd className="mr-1 font-mono text-slate-500">{shortcut}</kbd>
+      {[describeAttributes(schema, box), ...missing].filter(Boolean).join(', ') || 'Say more'}
+    </div>
   );
 }
