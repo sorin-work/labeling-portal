@@ -241,6 +241,20 @@ describe('a file', () => {
     expect(await idsOf(written.key)).toEqual(['t2']);
   });
 
+  it('is the only thing in the storage with a name, and that leads nowhere else', async () => {
+    const name = (text: string) =>
+      storageKey.export({ projectId: 'p1', scheduleId: 's1', name: text });
+    expect(name('a-b_2.jsonl.taken-back.csv')).toBe('exports/p1/s1/a-b_2.jsonl.taken-back.csv');
+    for (const text of ['', '.', '..', '../x', 'a/b', '.hidden', 'a..b', 'a.', 'a b', 'a\n']) {
+      expect(() => name(text), text).toThrow('Not a storage key');
+    }
+    expect(() => storageKey.export({ projectId: '..', scheduleId: 's1', name: 'a' })).toThrow();
+    const folder = new FolderStorage(dir);
+    for (const key of ['files/p1/a.png', 'exports/a.csv', 'exports/p1/a.csv', 'incoming/a.b']) {
+      await expect(folder.size(key), key).rejects.toThrow('Not a storage key');
+    }
+  });
+
   it('gets a name of its own when two are written in one minute', async () => {
     await tasks(1);
     const id = await schedule({ content: 'complete' });

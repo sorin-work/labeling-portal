@@ -2634,6 +2634,9 @@ What users see of it is in
   while the consensus stays. A new thing in the export that belongs to a result
   has to go into the mark, and then every task is new once. The ids and marks of
   what is new are held in memory, some 200 bytes a task.
+- **Measured** with 40,180 finished tasks with two answers each, on a machine that
+  was busy with much else: the first file with everything took 29 s (28 MB), one
+  after 1,025 results had changed 6 s, finding that nothing had 5 s.
 - **Errors.** The storage throws `StorageProblem`s and system errors;
   `storageProblem` turns them into sentences without paths, hosts or keys, and
   anything else is logged and shown as "something went wrong". Only that text is

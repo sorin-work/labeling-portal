@@ -117,8 +117,13 @@ async function* pieces(
 /** How long an address for an upload can be used to start it. */
 export const UPLOAD_ADDRESS_SECONDS = 15 * 60;
 
-/** Folders and a name. A dot, a dash or a line only between letters or digits: no `..`, nothing hidden. */
-const KEY = /^[a-z0-9]+(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)+$/i;
+/**
+ * Ids and nothing else, but for the files of exports: only those have a name, in
+ * which a dot, a dash or a line stands between letters or digits. So there is no
+ * `..` and nothing hidden.
+ */
+const KEY =
+  /^(?:(?!exports\/)[a-z0-9]+(?:\/[a-z0-9]+)+|exports\/[a-z0-9]+\/[a-z0-9]+\/[a-z0-9]+(?:[._-][a-z0-9]+)*)$/i;
 
 function checkKey(key: string): string {
   if (!KEY.test(key)) throw new Error('Not a storage key');
