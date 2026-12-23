@@ -46,6 +46,10 @@ async function selectText(page: Page, words: string) {
   await page.mouse.up();
 }
 
+/** The card of the ranked response with this text. */
+const response = (page: Page, text: string) =>
+  page.getByRole('region', { name: 'Task' }).locator('section section').filter({ hasText: text });
+
 const NEWS = 'Marie Curie opened the new institute in Lisbon.';
 
 export const KINDS: Record<SchemaKind, KindTest> = {
@@ -155,6 +159,39 @@ export const KINDS: Record<SchemaKind, KindTest> = {
       await expect(page.getByLabel('What is missing?')).toBeHidden();
     },
     answer: { values: { verdict: 'yes', quality: 4 } },
+  },
+  ranking: {
+    row: {
+      prompt: 'Name a prime number.',
+      response_1: 'Seven.',
+      response_2: 'Nine.',
+      response_3: 'Eleven.',
+      // a row can have fewer responses than the project has columns
+      response_4: '',
+    },
+    // the letters are in an order of the annotator's own, so the text tells which is which
+    label: async (page) => {
+      for (const text of ['Nine.', 'Seven.', 'Eleven.']) {
+        await response(page, text)
+          .getByRole('button', { name: /^Place/ })
+          .click();
+      }
+      await page.getByLabel('Rationale').fill('Nine can be divided by three, the others cannot.');
+    },
+    revise: async (page) => {
+      const letter = await response(page, 'Nine.').getByRole('heading').innerText();
+      await page.getByRole('button', { name: `${letter}, 1st of 3` }).focus();
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('button', { name: `${letter}, 3rd of 3` })).toBeFocused();
+      await expect(response(page, 'Nine.').getByText('3rd')).toBeVisible();
+    },
+    answer: {
+      ranking: [['response_1'], ['response_3'], ['response_2']],
+      scores: {},
+      rationale: 'Nine can be divided by three, the others cannot.',
+      shown: expect.any(Array),
+    },
   },
   conversation: {
     row: {

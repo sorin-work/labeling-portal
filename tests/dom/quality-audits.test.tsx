@@ -39,6 +39,11 @@ const answers = {
     wrongTurn: 3,
     overall: { overall: 4 },
   },
+  ranking: {
+    ranking: [['r1', 'r3'], ['r2']],
+    scores: { r1: { helpful: 4 }, r2: { helpful: 1 }, r3: { helpful: 5 } },
+    rationale: 'Nine can be divided by three.',
+  },
 } as const;
 
 function itemData(kind: Kind, id = 'i2', more: Partial<ItemData> = {}): ItemData {

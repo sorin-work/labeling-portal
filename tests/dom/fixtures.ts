@@ -140,6 +140,23 @@ export const KINDS = {
       ],
     },
   },
+  ranking: {
+    schema: {
+      kind: 'ranking',
+      promptField: 'prompt',
+      responseFields: ['r1', 'r2', 'r3'],
+      allowTies: true,
+      dimensions: [{ key: 'helpful', label: 'Helpfulness', description: 'Does it help?' }],
+      minRationaleLength: 20,
+    },
+    data: {
+      prompt: 'Name a prime number.',
+      r1: 'Seven.',
+      r2: 'Nine.',
+      r3: 'Two, the only even one.',
+      _shown: ['r2', 'r3', 'r1'],
+    },
+  },
 } satisfies Record<string, { schema: TaskSchema; data: Record<string, unknown> }>;
 
 export type Kind = keyof typeof KINDS;

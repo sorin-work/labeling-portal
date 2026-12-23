@@ -72,6 +72,17 @@ describe('what counts as an answer, kind by kind', () => {
       ],
       [{ turns: [], overall: {} }, null],
     ],
+    // by the letters on the screen, and nothing where nobody saw any
+    ranking: [
+      [
+        {
+          ranking: [['response_2'], ['response_1']],
+          shown: ['response_2', 'response_1'],
+        },
+        { value: 'A > B', labels: ['A > B'] },
+      ],
+      [{ ranking: [['response_2'], ['response_1']] }, null],
+    ],
   };
   it.each(Object.keys(cases) as SchemaKind[])('%s', (kind) => {
     for (const [answer, expected] of cases[kind]) {

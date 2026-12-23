@@ -262,6 +262,11 @@ describe('what the job reads', () => {
       answer: { turns: [], wrongTurn: null, overall: { overall: 4 } },
       length: LONG.length + 12,
     },
+    ranking: {
+      data: { prompt: LONG, response_1: LONG, response_2: LONG },
+      answer: { ranking: [['response_2'], ['response_1']], scores: {}, rationale: '' },
+      length: 3 * LONG.length,
+    },
   };
 
   it.each(Object.keys(answers) as SchemaKind[])('%s: the length and the answer', async (kind) => {

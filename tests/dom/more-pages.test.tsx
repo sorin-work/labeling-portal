@@ -222,7 +222,14 @@ describe('a gold task', () => {
 });
 
 const settings: Data<typeof settingsLoader> = {
-  modelColumns: { saved: { a: 'model_a', b: 'model_b' }, fields: ['model_a', 'model_b', 'topic'] },
+  modelColumns: {
+    sides: [
+      { key: 'a', field: 'response_a', name: 'response A' },
+      { key: 'b', field: 'response_b', name: 'response B' },
+    ],
+    saved: { a: 'model_a', b: 'model_b' },
+    fields: ['model_a', 'model_b', 'topic'],
+  },
   version: 'v1',
   errorCategories: {
     list: [

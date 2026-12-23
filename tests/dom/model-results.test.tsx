@@ -33,6 +33,7 @@ function open(answers: ModelAnswer[], filter: FieldFilter | null = null, more: P
     fields: ['topic', 'source'],
     values: filter ? ['code', 'poems'] : [],
     found: {
+      kind: 'pairwise',
       columns: { a: 'model_a', b: 'model_b' },
       dimensions: DIMENSIONS,
       results: modelResults(

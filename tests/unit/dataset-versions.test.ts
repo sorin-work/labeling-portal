@@ -105,6 +105,10 @@ describe('answers side by side', () => {
       { turns: [], overall: { overall: 4 } },
       { turns: [], overall: { overall: 2 } },
     ],
+    ranking: [
+      { ranking: [['r1'], ['r3'], ['r2']], scores: {}, rationale: 'Nine is not prime' },
+      { ranking: [['r1', 'r3'], ['r2']], scores: {}, rationale: 'Nine is not prime' },
+    ],
   };
 
   it.each(Object.keys(answers) as Array<keyof typeof KINDS>)('says what differs: %s', (kind) => {

@@ -36,6 +36,12 @@ export const answers = {
     wrongTurn: null,
     overall: { overall: 4 },
   },
+  ranking: {
+    ranking: [['r1', 'r3'], ['r2']],
+    scores: { r1: { helpful: 4 }, r2: { helpful: 1 }, r3: { helpful: 5 } },
+    rationale: 'A is nine, which three divides.',
+    shown: ['r2', 'r3', 'r1'],
+  },
 } as const;
 
 /** The version of each answer that was sent back. */
@@ -47,6 +53,7 @@ const earlier = {
   bbox: { ...answers.bbox, boxes: [{ x: 15, y: 20, w: 30, h: 40, label: 'person' }] },
   form: { values: { fits: false, wrong: ['colour'], items: 3, clear: 4 } },
   conversation: { ...answers.conversation, wrongTurn: 7 },
+  ranking: { ...answers.ranking, ranking: [['r1'], ['r3'], ['r2']] },
 } as const;
 
 export const stripItem = (id: string, more: Partial<StripItem>): StripItem => ({
