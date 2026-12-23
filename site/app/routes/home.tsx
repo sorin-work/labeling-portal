@@ -127,8 +127,9 @@ const QUESTIONS: Array<[string, ReactNode]> = [
   [
     'Can it talk to my other systems?',
     <>
-      Yes. A <A href={doc('docs/api.md')}>JSON API</A> sets up projects, imports and exports, and
-      signed webhooks tell about finished tasks and batches.
+      Yes. A <A href={doc('docs/api.md')}>JSON API</A> sets up projects, imports and exports, a{' '}
+      <A href={doc('docs/python.md')}>Python client</A> does so from a script, and signed webhooks
+      tell about finished tasks and batches.
     </>,
   ],
   [

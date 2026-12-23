@@ -10,8 +10,9 @@ token. Labeling and reviewing are not in it: answers come from people.
 This page is the guide. Every call with its parameters and all it can answer
 is in [api-calls](api-calls.md), and as an OpenAPI 3.1 description at
 `/api/v1/openapi.json`, which needs no token. Both are made from what the
-routes check requests with, so they say what the server does. A client can be
-generated from the description:
+routes check requests with, so they say what the server does. For Python and
+for a shell there is [a client](python.md) with the retries built in. Others
+can be generated from the description:
 
 ```
 npx openapi-typescript https://labels.example.test/api/v1/openapi.json -o labels.ts
@@ -188,6 +189,13 @@ audit trail, like the download on the quality page. The words are explained in
 The batches, as their list has them: `id`, `name`, `priority`, `pausedAt`,
 `format`, `createdAt`, and how many `tasks` there are, are `complete`, wait
 for `adjudication`, are `gold` or are `qualification` questions.
+
+### `GET /api/v1/projects/:id/batches/:batchId` (`read`)
+
+How far one batch is: `id`, `name`, `tasks`, `complete` and `adjudication`. It
+is done when `complete` is as many as `tasks`. Gold tasks and qualification
+questions are not counted. A script that imports, waits and exports needs
+`import` and `read` and not `manage`.
 
 ### `PATCH /api/v1/projects/:id/batches/:batchId`
 
