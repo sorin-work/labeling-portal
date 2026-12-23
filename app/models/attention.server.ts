@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+
 import { coverageProblem } from '~/domain/audience';
 import { backupAttention, type BackupAttention } from '~/domain/backups';
 import { isGoldFlagged } from '~/domain/gold';
@@ -51,6 +53,7 @@ export type LastBackup = { file: string | null; finishedAt: Date } | null;
  */
 export async function backupStatus(
   now = new Date(),
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ items: BackupAttention[]; lastGood: LastBackup } | null> {
   const select = {
     finishedAt: true,
@@ -62,8 +65,8 @@ export async function backupStatus(
   const [latest, lastGood] = await Promise.all([
     // newest by when it was written, not by the backup container's clock:
     // one row from a clock that ran ahead would hide every later one
-    prisma.backupRun.findFirst({ orderBy: { id: 'desc' }, select }),
-    prisma.backupRun.findFirst({ where: { ok: true }, orderBy: { id: 'desc' }, select }),
+    db.backupRun.findFirst({ orderBy: { id: 'desc' }, select }),
+    db.backupRun.findFirst({ where: { ok: true }, orderBy: { id: 'desc' }, select }),
   ]);
   if (!latest) return null;
   return {

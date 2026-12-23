@@ -14,6 +14,7 @@ import {
 } from '~/domain/webhooks';
 import { prisma } from '~/lib/db.server';
 import { JobLater, type JobHandler, type JobRun } from '~/lib/jobs.server';
+import { countWebhook } from '~/lib/metrics.server';
 import type { PageInfo } from '~/lib/pagination';
 import { openSecret, sealSecret } from '~/lib/secret-box.server';
 import {
@@ -237,6 +238,8 @@ export async function deliverMessage(
           },
           { resolve },
         );
+
+  countWebhook(sent.ok ? 'ok' : sent.error);
 
   const ended = run.now();
   const next = await prisma.$transaction(async (tx): Promise<Date | null> => {

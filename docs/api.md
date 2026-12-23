@@ -83,6 +83,9 @@ does not know is an error, so a typing mistake does not pass as a change.
 | 428    | `If-Match` is missing on a change of settings                            |
 | 429    | Too many requests with this token                                        |
 
+Every answer has an `X-Request-Id`. When something breaks on the server (500),
+give that number to whoever runs it: it is in the log.
+
 ## Sending a write again
 
 When a connection breaks, a script cannot know whether its write arrived. Give

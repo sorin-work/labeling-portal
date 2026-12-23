@@ -5,9 +5,12 @@ import { isbot } from 'isbot';
 import type { RenderToPipeableStreamOptions } from 'react-dom/server';
 import { renderToPipeableStream } from 'react-dom/server';
 import type { EntryContext } from 'react-router';
-import { ServerRouter } from 'react-router';
+import { isRouteErrorResponse, ServerRouter, type HandleErrorFunction } from 'react-router';
 
+import { RequestId } from '~/components/request-id';
 import { fileStorage } from '~/lib/file-storage.server';
+import { currentRequestId, log, logCrashes, logError } from '~/lib/log.server';
+import { requestLog } from '~/lib/request-log.server';
 import { jobsInWeb, runJobWorker, startJobs } from '~/models/jobs.server';
 import { announceSetup } from '~/models/setup.server';
 
@@ -15,6 +18,8 @@ import { announceSetup } from '~/models/setup.server';
 // the web process runs the job loop unless JOBS_IN_WEB=false. The worker
 // service loads this build too and calls `runJobWorker` (docker/worker.mjs).
 export { runJobWorker };
+// and the log and the ids of requests, for docker/server.mjs
+export { log, logCrashes, requestLog };
 
 // half a setup of the file storage stops the server here, with what is missing
 fileStorage();
@@ -43,6 +48,17 @@ if (jobsInWeb() && process.env.JOBS_WORKER !== 'true') {
 
 export const streamTimeout = 5_000;
 
+/** Every error of a loader, an action or a page that is not an answer thrown on purpose. */
+export const handleError: HandleErrorFunction = (error, { request }) => {
+  if (request.signal.aborted) return;
+  // the router's own refusals, such as a POST to a page that takes none
+  if (isRouteErrorResponse(error) && error.status < 500) {
+    log('warn', 'refused', { status: error.status });
+    return;
+  }
+  logError('a request broke', error);
+};
+
 export default function handleRequest(
   request: Request,
   responseStatusCode: number,
@@ -53,6 +69,9 @@ export default function handleRequest(
   if (request.method.toUpperCase() === 'HEAD') {
     return new Response(null, { status: responseStatusCode, headers: responseHeaders });
   }
+
+  // streaming goes on outside of the request's context
+  const id = currentRequestId();
 
   return new Promise((resolve, reject) => {
     let shellRendered = false;
@@ -67,7 +86,9 @@ export default function handleRequest(
     );
 
     const { pipe, abort } = renderToPipeableStream(
-      <ServerRouter context={routerContext} url={request.url} />,
+      <RequestId value={id}>
+        <ServerRouter context={routerContext} url={request.url} />
+      </RequestId>,
       {
         [readyOption]() {
           shellRendered = true;
@@ -89,7 +110,7 @@ export default function handleRequest(
         onError(error: unknown) {
           responseStatusCode = 500;
           // errors in the initial shell are logged by handleDocumentRequest
-          if (shellRendered) console.error(error);
+          if (shellRendered) logError('a page broke while it was sent', error, id ? { id } : {});
         },
       },
     );

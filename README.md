@@ -264,6 +264,12 @@ or fix the work.
   and its admin, and for a code from the server's log. A short list on the
   dashboard then leads to the first people, project and import
 - Needs-attention list for managers, demo data
+- **For whoever runs it**: a page for admins says how the server is doing and
+  what to do about it (jobs that stand still, mail that does not go out, late
+  backups, slow pages), `/metrics` has the numbers for Prometheus, and the log
+  is one JSON line per request with an id that is on the error page too. No log
+  or number holds a name, an address or a text. See
+  [docs/monitoring.md](docs/monitoring.md)
 
 Ideas for what could come next are in [ROADMAP.md](ROADMAP.md).
 
@@ -382,6 +388,9 @@ for `/setup`.
 | `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
 | `FILES_DIR`              | (empty)               | Folder for pictures the app keeps itself; empty: off                    |
 | `S3_ENDPOINT`, `S3_...`  | (empty)               | Or a bucket for them, see [docs/files.md](docs/files.md)                |
+| `METRICS_TOKEN`          | (empty)               | Opens `/metrics` for Prometheus (16+ characters); empty: off            |
+| `METRICS_PORT`           | `9464`                | Where the `worker` service answers `/metrics`                           |
+| `LOG_FORMAT`             | `json` in production  | `text` writes the log for people to read                                |
 
 ## Product site
 
@@ -407,6 +416,10 @@ Both can run at once too: a job is only ever taken by one of them at a time.
 A job that fails is tried again later, with a longer wait each time, and
 after its last attempt it stays in the table with the error. On a stop the
 loop takes no more jobs and lets the one it runs finish.
+
+Whether they are done on time is on the page "How the server is doing", which
+admins open from the dashboard, and in the numbers of `/metrics`
+([docs/monitoring.md](docs/monitoring.md)).
 
 ## Language model
 
@@ -509,8 +522,8 @@ PUBLIC_URL=https://labels.example.com
   an install with demo data (`SEED_DEMO`), or their mails bounce.
 - The `worker` service sends the mails when it runs the jobs, so it needs the
   same settings as the app. The compose file passes them to both.
-- The access log of the app hides the token in a link. If a proxy in front
-  logs addresses, leave the query of `/set-password` out there too.
+- The log of the app holds no addresses, so no token of a link either. If a
+  proxy in front logs them, leave out the query of `/set-password` there.
 
 ## Backup and restore
 
@@ -693,7 +706,7 @@ tests/integration/  loader/action tests against PostgreSQL
 tests/dom/       components and pages in jsdom, with axe
 tests/browser/   the main path and every page in a real browser
 docs/            architecture, routes, import/export formats, quality metrics,
-                 a server of your own, browser tests
+                 a server of your own, monitoring, browser tests
 ```
 
 More detail: [architecture](docs/architecture.md),
@@ -701,6 +714,7 @@ More detail: [architecture](docs/architecture.md),
 [import and export formats](docs/import-export.md),
 [pictures the portal keeps](docs/files.md),
 [a server of your own](docs/server.md),
+[watching the server](docs/monitoring.md),
 [quality metrics](docs/quality.md). What might come next:
 [roadmap](ROADMAP.md).
 
@@ -736,9 +750,13 @@ More detail: [architecture](docs/architecture.md),
 
 - **No mail comes**: look at the Mail card on People. Mails for a forgotten
   password belong to no organisation, so their errors are only in the log of the
-  app (`job ... (mail-reset) gave up`). At most three go to one address per
+  app: lines with `"kind":"mail-reset"` and `"what":"a job gave up"`, with the
+  reason. At most three go to one address per
   hour, and the page does not say so when they are used up. To clear that, run the
   command above with `'forgot', 'forgot-email'` as the names.
+- **"Something went wrong" with a number**: search the log of the app for that
+  number. One line says which route it was, another where in the code it broke:
+  `docker compose logs app | grep 7f3a09bc11de`.
 - **A task is stuck as claimed**: claims expire after the project's time limit
   and are released the next time anyone asks for work in that project. An
   admin or project manager can release a claim at once from "Claims" on the

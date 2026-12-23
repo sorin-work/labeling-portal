@@ -7,6 +7,7 @@ import { hashPassword } from '~/lib/password.server';
 
 import { createOrganization } from './organizations.server';
 import { newPersonSchema } from './people.server';
+import { logError } from '~/lib/log.server';
 
 /**
  * The first organisation and its admin, made at `/setup` by whoever can read
@@ -48,11 +49,14 @@ export async function announceSetup(): Promise<void> {
   try {
     if (announced || !(await setupOpen()) || announced) return;
     announced = true;
+    // A person reads this one and copies the code, so it is a plain sentence
+    // whatever LOG_FORMAT says.
+    // eslint-disable-next-line no-console
     console.log(
       `[setup] There is no organisation yet. Open ${publicUrl()}/setup and enter this code: ${setupCode(sessionSecret())}`,
     );
   } catch (error) {
-    console.error('[setup] Could not look for an organisation in the database', error);
+    logError('could not look for an organisation at the start', error);
   }
 }
 

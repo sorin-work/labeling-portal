@@ -68,6 +68,7 @@ that name clients.
 | `/people`                           | Members, roles, passwords, invitations   | admin                                        |
 | `/teams`                            | Teams a batch can be for, their people   | admin, project manager                       |
 | `/audit`                            | The organisation's audit trail           | admin                                        |
+| `/server`                           | How the server is doing, what to do      | admin                                        |
 | `/account`                          | Password, sessions, tokens, teams, mail  | signed in, clients too (without tokens)      |
 | `/notifications`                    | Your notifications; POST marks them read | signed in, clients too                       |
 | `/files/:sealed`                    | A picture the portal keeps               | the person it was made for, with the task    |
@@ -272,6 +273,7 @@ These are resource routes that return files or JSON instead of pages.
 | Path                                                                     | Returns                                                                  |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                 |
+| `GET /metrics`                                                           | Numbers for Prometheus; needs `METRICS_TOKEN`, 404 without the setting   |
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
 | `GET /client/projects/:id/download?format=&batch=`                       | Finished labels for a client, where the project allows it, or 403        |

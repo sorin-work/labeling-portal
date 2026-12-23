@@ -1,19 +1,22 @@
 // The production web server: what react-router-serve does (compression,
 // static files with the same cache headers, request log, a clean stop on
-// SIGTERM), plus one thing it cannot do: hand the socket's peer address to
-// the app as `context.clientAddress`, for the sign-in limits per client.
+// SIGTERM), plus two things it cannot do: hand the socket's peer address to
+// the app as `context.clientAddress`, for the sign-in limits per client, and
+// log requests by the pattern of their route, with an id that is on the error
+// page too (app/lib/request-log.server.ts).
 // Behind a proxy that peer is the proxy; set TRUST_PROXY=true there so the
-// app reads X-Forwarded-For instead.
-/* global process, console */
+// app reads X-Forwarded-For instead, and takes the X-Request-Id of the proxy.
+/* global process */
 import path from 'node:path';
 
 import { createRequestHandler } from '@react-router/express';
 import compression from 'compression';
 import express from 'express';
-import morgan from 'morgan';
 
 const build = await import('../build/server/index.js');
+const { log, logCrashes, requestLog } = build.entry.module;
 const port = Number(process.env.PORT || 3000);
+logCrashes();
 
 const app = express();
 app.disable('x-powered-by');
@@ -31,11 +34,8 @@ app.use(
 );
 app.use(build.publicPath, express.static(build.assetsBuildDirectory));
 app.use(express.static('public', { maxAge: '1h' }));
-// the link in a mail holds a token that sets a password: it stays out of the log
-morgan.token('url', (req) =>
-  (req.originalUrl || req.url).replace(/([?&]token=)[^&]*/g, '$1[hidden]'),
-);
-app.use(morgan('tiny'));
+const requests = requestLog(build);
+app.use(requests.watch);
 app.all(
   '*',
   createRequestHandler({
@@ -44,8 +44,9 @@ app.all(
     getLoadContext: (req) => ({ clientAddress: req.socket.remoteAddress ?? undefined }),
   }),
 );
+app.use(requests.failed);
 
-const server = app.listen(port, () => console.log(`[server] http://localhost:${port}`));
+const server = app.listen(port, () => log('info', 'server started', { port }));
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.once(signal, () => server.close(console.error));
+  process.once(signal, () => server.close(() => log('info', 'server stopped')));
 }

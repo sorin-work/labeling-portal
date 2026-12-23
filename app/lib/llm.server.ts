@@ -3,6 +3,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { LlmErrorCode } from '~/domain/llm-check';
 
 import { anthropicKey } from './env.server';
+import { log } from './log.server';
+import { countLlmCall } from './metrics.server';
 
 /**
  * The one way out to a language model. A provider takes what the app has to
@@ -150,9 +152,12 @@ export function anthropicProvider(apiKey: string, fetch?: typeof globalThis.fetc
         if (!code) throw error;
         // for the operator: what kind and which request, never what was in it
         const about = error instanceof Anthropic.APIError ? error : null;
-        console.error(
-          `language model call failed: ${code}, status ${about?.status ?? 'none'}, request ${about?.requestID ?? 'none'}`,
-        );
+        log('warn', 'language model', {
+          what: 'a call failed',
+          result: code,
+          status: about?.status,
+          request: about?.requestID,
+        });
         return { ok: false, error: code, model: null, usage: NOTHING };
       }
       const usage = usageOf(message.usage);
@@ -192,8 +197,20 @@ export function setLlmProvider(provider: LlmProvider | null | undefined): void {
   replaced = provider;
 }
 
-/** The provider of this server, or null when it has no key. */
+/** The provider of this server with its calls counted, or null when it has no key. */
 export function llmProvider(): LlmProvider | null {
+  const provider = uncounted();
+  if (!provider) return null;
+  return {
+    async complete(request) {
+      const reply = await provider.complete(request);
+      countLlmCall(request.model, reply);
+      return reply;
+    },
+  };
+}
+
+function uncounted(): LlmProvider | null {
   if (replaced !== undefined) return replaced;
   // a test that forgot its fake must not reach the network, whatever key is around
   if (process.env.NODE_ENV === 'test') return null;

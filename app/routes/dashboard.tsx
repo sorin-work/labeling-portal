@@ -257,6 +257,13 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
               the one that was restored.
             </p>
           )}
+          {role === 'ADMIN' && (
+            <p className="mt-3 text-sm">
+              <Link to="/server" className="text-indigo-700 hover:underline">
+                How the server is doing
+              </Link>
+            </p>
+          )}
         </Card>
       )}
 
