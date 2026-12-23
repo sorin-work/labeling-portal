@@ -188,6 +188,25 @@ export const PROJECT_PAGES = [
   },
   { key: 'instructions', path: '/instructions', label: 'Instructions' },
   {
+    key: 'practice',
+    path: '/practice',
+    label: 'Practice',
+    also: 'learn training examples exercises',
+  },
+  {
+    key: 'practice-tasks',
+    path: '/practice-tasks',
+    label: 'Practice tasks',
+    needs: ['manage'],
+    also: 'training examples explanation import',
+  },
+  {
+    key: 'new-practice-task',
+    path: '/practice-tasks/new',
+    label: 'New practice task',
+    needs: ['manage'],
+  },
+  {
     key: 'import',
     path: '/batches/new',
     label: 'Import tasks',
