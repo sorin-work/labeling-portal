@@ -33,7 +33,7 @@ const RING = 'focus-visible:outline-white!';
 /** The bar above every page of a demo: whose eyes to see it with, and when it goes away. */
 export function DemoBar({ role, endsAt, left }: { role: string; endsAt: Date; left: string }) {
   return (
-    <section aria-label="Demo" className="bg-slate-900 text-sm text-slate-100">
+    <section aria-label="Demo" className="theme-light bg-slate-900 text-sm text-slate-100">
       <div className="page-width mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
         <p className="min-w-0 grow">
           Your own demo. It is deleted in {left}, on {formatDateTime(endsAt)}.

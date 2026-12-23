@@ -35,7 +35,13 @@ function Picture({
       ? 'The picture did not load'
       : null;
   return (
-    <div className="relative aspect-[4/3] overflow-hidden rounded-t-lg bg-slate-100">
+    <div
+      className={cx(
+        'relative aspect-[4/3] overflow-hidden rounded-t-lg bg-slate-100',
+        // around a picture it is light in dark too, as the picture may be see-through
+        !missing && 'theme-light',
+      )}
+    >
       {missing || !picture.src ? (
         <p className="flex h-full items-center justify-center px-3 text-center text-xs text-slate-700">
           {missing}
@@ -49,7 +55,7 @@ function Picture({
             loading="lazy"
             decoding="async"
             onError={image.onError}
-            className="absolute inset-0 h-full w-full object-contain"
+            className="absolute inset-0 h-full w-full bg-transparent object-contain"
           />
           {boxes && (
             // fits its picture into the frame the way `object-contain` does

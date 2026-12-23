@@ -1,5 +1,7 @@
 import { useState, type PointerEvent } from 'react';
 
+import { CHART_BASELINE, CHART_COLUMN, CHART_LINE, CHART_POINTED, paint } from '~/domain/palette';
+
 export type DaySeries = { title: string; values: number[] };
 
 const PLOT = 96;
@@ -65,9 +67,23 @@ export function DayColumns({ days, series }: { days: string[]; series: DaySeries
               onPointerLeave={() => setAt(null)}
             >
               <svg width="100%" height={PLOT} className="block overflow-hidden">
-                <line x1="0" x2="100%" y1="0.5" y2="0.5" stroke="#e2e8f0" />
+                <line
+                  x1="0"
+                  x2="100%"
+                  y1="0.5"
+                  y2="0.5"
+                  className="paint-stroke"
+                  style={paint(CHART_LINE)}
+                />
                 {at !== null && (
-                  <rect x={`${at * slot}%`} width={`${slot}%`} y="0" height={PLOT} fill="#f1f5f9" />
+                  <rect
+                    x={`${at * slot}%`}
+                    width={`${slot}%`}
+                    y="0"
+                    height={PLOT}
+                    className="paint-fill"
+                    style={paint(CHART_POINTED)}
+                  />
                 )}
                 {values.map((value, i) => {
                   // a day with any work never rounds down to nothing
@@ -81,11 +97,19 @@ export function DayColumns({ days, series }: { days: string[]; series: DaySeries
                       // runs past the baseline, so that only the top is round
                       height={height + 4}
                       rx={Math.min(4, height)}
-                      fill="#4f46e5"
+                      className="paint-fill"
+                      style={paint(CHART_COLUMN)}
                     />
                   );
                 })}
-                <line x1="0" x2="100%" y1={PLOT - 0.5} y2={PLOT - 0.5} stroke="#94a3b8" />
+                <line
+                  x1="0"
+                  x2="100%"
+                  y1={PLOT - 0.5}
+                  y2={PLOT - 0.5}
+                  className="paint-stroke"
+                  style={paint(CHART_BASELINE)}
+                />
               </svg>
             </div>
           </div>

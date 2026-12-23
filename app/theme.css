@@ -1,0 +1,211 @@
+/*
+ * The colours of the app in its two themes (docs/architecture.md, "Light and
+ * dark").
+ *
+ * Components use Tailwind's names and never say which theme they are in. The
+ * names are places on a scale: `slate-50` is the page, `white` a card on it,
+ * `slate-200` a line, `slate-600` quiet text, `rose-50` the box around an error.
+ * Each place has a value for light, which is Tailwind's own, and one for dark.
+ * Which of the two counts is decided by `color-scheme` where the colour is used,
+ * so one element with `theme-light` stays light with all that is in it.
+ *
+ * tests/unit/theme.test.ts names the file and the line of a colour that is not in
+ * here, and tests/unit/contrast.test.ts works out every text on its background in
+ * both themes.
+ */
+
+/*
+ * Uses with a value of their own in dark, where one name has two jobs. White is
+ * a card and also the text on a button. `indigo-600` is a button under white text
+ * and also a ring, which has to be light on a dark page; `indigo-100` is the
+ * quieter text on that button.
+ */
+@theme {
+  --text-color-indigo-100: oklch(93% 0.034 272.788);
+  --background-color-white: #fff;
+  --background-color-slate-700: oklch(37.2% 0.044 257.287);
+  --background-color-slate-800: oklch(27.9% 0.041 260.031);
+  --background-color-slate-900: oklch(20.8% 0.042 265.755);
+  --background-color-indigo-300: oklch(78.5% 0.115 274.713);
+  --background-color-indigo-500: oklch(58.5% 0.233 277.117);
+  --background-color-indigo-600: oklch(51.1% 0.262 276.966);
+  --background-color-rose-300: oklch(81% 0.117 11.638);
+  --background-color-rose-600: oklch(58.6% 0.253 17.585);
+  --background-color-rose-700: oklch(51.4% 0.222 16.935);
+  --background-color-amber-700: oklch(55.5% 0.163 48.998);
+  --background-color-emerald-700: oklch(50.8% 0.118 165.612);
+  --background-color-sky-700: oklch(50% 0.134 242.749);
+}
+
+/* For the little that the names cannot say, such as a ring only dark needs. */
+@custom-variant dark {
+  @supports (color: light-dark(#000, #fff)) {
+    @media screen {
+      &:where([data-theme='DARK'], [data-theme='DARK'] *) {
+        @slot;
+      }
+    }
+    @media screen and (prefers-color-scheme: dark) {
+      &:where([data-theme='SYSTEM'], [data-theme='SYSTEM'] *) {
+        @slot;
+      }
+    }
+  }
+}
+
+/* A browser from before `light-dark()` (spring 2024) shows the light theme. */
+@supports (color: light-dark(#000, #fff)) {
+  /* The server writes `data-theme`. The product page has none and stays light. */
+  [data-theme='DARK'] {
+    color-scheme: dark;
+  }
+  [data-theme='SYSTEM'] {
+    color-scheme: light dark;
+  }
+  .theme-light {
+    color-scheme: light;
+  }
+  @media print {
+    [data-theme] {
+      color-scheme: light;
+    }
+  }
+
+  :root {
+    --color-slate-50: light-dark(oklch(98.4% 0.003 247.858), oklch(17.5% 0.02 262));
+    --color-slate-100: light-dark(oklch(96.8% 0.007 247.896), oklch(28.5% 0.027 262));
+    --color-slate-200: light-dark(oklch(92.9% 0.013 255.508), oklch(35.5% 0.03 262));
+    --color-slate-300: light-dark(oklch(86.9% 0.022 252.894), oklch(45% 0.035 262));
+    --color-slate-400: light-dark(oklch(70.4% 0.04 256.788), oklch(56% 0.035 262));
+    --color-slate-500: light-dark(oklch(55.4% 0.046 257.417), oklch(70.5% 0.03 262));
+    --color-slate-600: light-dark(oklch(44.6% 0.043 257.281), oklch(78.5% 0.025 262));
+    --color-slate-700: light-dark(oklch(37.2% 0.044 257.287), oklch(86% 0.02 262));
+    --color-slate-800: light-dark(oklch(27.9% 0.041 260.031), oklch(91.5% 0.014 262));
+    --color-slate-900: light-dark(oklch(20.8% 0.042 265.755), oklch(95.5% 0.008 262));
+    --color-slate-950: light-dark(oklch(12.9% 0.042 264.695), oklch(98% 0.004 262));
+
+    --color-indigo-50: light-dark(oklch(96.2% 0.018 272.314), oklch(29% 0.062 278));
+    --color-indigo-100: light-dark(oklch(93% 0.034 272.788), oklch(33% 0.07 278));
+    --color-indigo-200: light-dark(oklch(87% 0.065 274.039), oklch(41% 0.08 278));
+    --color-indigo-300: light-dark(oklch(78.5% 0.115 274.713), oklch(50% 0.11 278));
+    --color-indigo-400: light-dark(oklch(67.3% 0.182 276.935), oklch(62% 0.145 278));
+    --color-indigo-500: light-dark(oklch(58.5% 0.233 277.117), oklch(68.5% 0.15 278));
+    --color-indigo-600: light-dark(oklch(51.1% 0.262 276.966), oklch(74.5% 0.14 278));
+    --color-indigo-700: light-dark(oklch(45.7% 0.24 277.023), oklch(81.5% 0.1 278));
+    --color-indigo-800: light-dark(oklch(39.8% 0.195 277.366), oklch(86.5% 0.072 278));
+    --color-indigo-900: light-dark(oklch(35.9% 0.144 278.697), oklch(91% 0.048 278));
+    --color-indigo-950: light-dark(oklch(25.7% 0.09 281.288), oklch(95% 0.025 278));
+
+    --color-rose-50: light-dark(oklch(96.9% 0.015 12.422), oklch(27% 0.05 14));
+    --color-rose-100: light-dark(oklch(94.1% 0.03 12.58), oklch(32% 0.06 14));
+    --color-rose-200: light-dark(oklch(89.2% 0.058 10.001), oklch(41% 0.08 14));
+    --color-rose-300: light-dark(oklch(81% 0.117 11.638), oklch(50% 0.11 14));
+    --color-rose-400: light-dark(oklch(71.2% 0.194 13.428), oklch(62% 0.145 14));
+    --color-rose-500: light-dark(oklch(64.5% 0.246 16.439), oklch(68.5% 0.155 14));
+    --color-rose-600: light-dark(oklch(58.6% 0.253 17.585), oklch(74.5% 0.14 14));
+    --color-rose-700: light-dark(oklch(51.4% 0.222 16.935), oklch(81.5% 0.1 14));
+    --color-rose-800: light-dark(oklch(45.5% 0.188 13.697), oklch(86.5% 0.072 14));
+    --color-rose-900: light-dark(oklch(41% 0.159 10.272), oklch(91% 0.048 14));
+    --color-rose-950: light-dark(oklch(27.1% 0.105 12.094), oklch(95% 0.025 14));
+
+    --color-amber-50: light-dark(oklch(98.7% 0.022 95.277), oklch(27% 0.042 72));
+    --color-amber-100: light-dark(oklch(96.2% 0.059 95.617), oklch(32% 0.05 72));
+    --color-amber-200: light-dark(oklch(92.4% 0.12 95.746), oklch(41% 0.067 72));
+    --color-amber-300: light-dark(oklch(87.9% 0.169 91.605), oklch(50% 0.092 72));
+    --color-amber-400: light-dark(oklch(82.8% 0.189 84.429), oklch(62% 0.122 72));
+    --color-amber-500: light-dark(oklch(76.9% 0.188 70.08), oklch(68.5% 0.13 72));
+    --color-amber-600: light-dark(oklch(66.6% 0.179 58.318), oklch(74.5% 0.118 72));
+    --color-amber-700: light-dark(oklch(55.5% 0.163 48.998), oklch(81.5% 0.084 72));
+    --color-amber-800: light-dark(oklch(47.3% 0.137 46.201), oklch(86.5% 0.061 72));
+    --color-amber-900: light-dark(oklch(41.4% 0.112 45.904), oklch(91% 0.04 72));
+    --color-amber-950: light-dark(oklch(27.9% 0.077 45.635), oklch(95% 0.021 72));
+
+    --color-emerald-50: light-dark(oklch(97.9% 0.021 166.113), oklch(27% 0.042 162));
+    --color-emerald-100: light-dark(oklch(95% 0.052 163.051), oklch(32% 0.05 162));
+    --color-emerald-200: light-dark(oklch(90.5% 0.093 164.15), oklch(41% 0.067 162));
+    --color-emerald-300: light-dark(oklch(84.5% 0.143 164.978), oklch(50% 0.092 162));
+    --color-emerald-400: light-dark(oklch(76.5% 0.177 163.223), oklch(62% 0.122 162));
+    --color-emerald-500: light-dark(oklch(69.6% 0.17 162.48), oklch(68.5% 0.13 162));
+    --color-emerald-600: light-dark(oklch(59.6% 0.145 163.225), oklch(74.5% 0.118 162));
+    --color-emerald-700: light-dark(oklch(50.8% 0.118 165.612), oklch(81.5% 0.084 162));
+    --color-emerald-800: light-dark(oklch(43.2% 0.095 166.913), oklch(86.5% 0.061 162));
+    --color-emerald-900: light-dark(oklch(37.8% 0.077 168.94), oklch(91% 0.04 162));
+    --color-emerald-950: light-dark(oklch(26.2% 0.051 172.552), oklch(95% 0.021 162));
+
+    --color-sky-50: light-dark(oklch(97.7% 0.013 236.62), oklch(27% 0.042 236));
+    --color-sky-100: light-dark(oklch(95.1% 0.026 236.824), oklch(32% 0.05 236));
+    --color-sky-200: light-dark(oklch(90.1% 0.058 230.902), oklch(41% 0.067 236));
+    --color-sky-300: light-dark(oklch(82.8% 0.111 230.318), oklch(50% 0.092 236));
+    --color-sky-400: light-dark(oklch(74.6% 0.16 232.661), oklch(62% 0.122 236));
+    --color-sky-500: light-dark(oklch(68.5% 0.169 237.323), oklch(68.5% 0.13 236));
+    --color-sky-600: light-dark(oklch(58.8% 0.158 241.966), oklch(74.5% 0.118 236));
+    --color-sky-700: light-dark(oklch(50% 0.134 242.749), oklch(81.5% 0.084 236));
+    --color-sky-800: light-dark(oklch(44.3% 0.11 240.79), oklch(86.5% 0.061 236));
+    --color-sky-900: light-dark(oklch(39.1% 0.09 240.876), oklch(91% 0.04 236));
+    --color-sky-950: light-dark(oklch(29.3% 0.066 243.157), oklch(95% 0.021 236));
+
+    --text-color-indigo-100: light-dark(oklch(93% 0.034 272.788), oklch(97% 0.014 278));
+    --background-color-white: light-dark(#fff, oklch(21.5% 0.024 262));
+    --background-color-slate-700: light-dark(oklch(37.2% 0.044 257.287), oklch(45% 0.035 262));
+    --background-color-slate-800: light-dark(oklch(27.9% 0.041 260.031), oklch(52% 0.035 262));
+    --background-color-slate-900: light-dark(oklch(20.8% 0.042 265.755), oklch(0% 0 0));
+    --background-color-indigo-300: light-dark(oklch(78.5% 0.115 274.713), oklch(43% 0.1 278));
+    --background-color-indigo-500: light-dark(oklch(58.5% 0.233 277.117), oklch(50% 0.2 278));
+    --background-color-indigo-600: light-dark(oklch(51.1% 0.262 276.966), oklch(55% 0.2 278));
+    --background-color-rose-300: light-dark(oklch(81% 0.117 11.638), oklch(42% 0.1 14));
+    --background-color-rose-600: light-dark(oklch(58.6% 0.253 17.585), oklch(54% 0.19 16));
+    --background-color-rose-700: light-dark(oklch(51.4% 0.222 16.935), oklch(49% 0.17 16));
+    --background-color-amber-700: light-dark(oklch(55.5% 0.163 48.998), oklch(50% 0.11 60));
+    --background-color-emerald-700: light-dark(oklch(50.8% 0.118 165.612), oklch(50% 0.11 162));
+    --background-color-sky-700: light-dark(oklch(50% 0.134 242.749), oklch(50% 0.11 240));
+  }
+
+  /* What lies over the page is lighter than a card: a shadow does not show on dark. */
+  .shadow-lg,
+  .shadow-xl {
+    --background-color-white: light-dark(#fff, oklch(25% 0.026 262));
+  }
+
+  /* `slate-50` is darker than a card in dark. Under the pointer a row gets lighter. */
+  [class~='hover:bg-slate-50']:hover {
+    --color-slate-50: light-dark(oklch(98.4% 0.003 247.858), oklch(28.5% 0.027 262));
+  }
+}
+
+/*
+ * A colour that is not on the scale: of a label, an entity, a chart. `paint()` in
+ * domain/palette.ts gives both of its values.
+ */
+.paint-bg {
+  background-color: var(--paint);
+}
+.paint-fill {
+  fill: var(--paint);
+}
+.paint-stroke {
+  stroke: var(--paint);
+}
+@supports (color: light-dark(#000, #fff)) {
+  .paint-bg {
+    background-color: light-dark(var(--paint), var(--paint-dark));
+  }
+  .paint-fill {
+    fill: light-dark(var(--paint), var(--paint-dark));
+  }
+  .paint-stroke {
+    stroke: light-dark(var(--paint), var(--paint-dark));
+  }
+}
+
+/*
+ * A picture is shown as it is. One that is transparent was made for a light page,
+ * and gets one. It must not ask what theme it is in either.
+ */
+@layer base {
+  img {
+    color-scheme: light;
+    @variant dark {
+      background-color: #fff;
+    }
+  }
+}
