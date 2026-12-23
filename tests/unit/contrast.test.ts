@@ -96,6 +96,18 @@ const ON_PARENT: Array<{ file: string; text: string; on: string[]; where: string
     on: ['slate-900'],
     where: 'the same button when hovered',
   },
+  {
+    file: 'app/components/demo.tsx',
+    text: 'slate-100',
+    on: ['slate-900'],
+    where: 'the bar of the demo and what can be pressed in it',
+  },
+  {
+    file: 'app/components/demo.tsx',
+    text: 'slate-300',
+    on: ['slate-900'],
+    where: 'what stands before the roles in the same bar',
+  },
 ];
 
 /** States WCAG does not ask contrast of: a control that cannot be used. */
@@ -167,6 +179,10 @@ describe('colour contrast', () => {
     for (const bg of [...SURFACES, 'slate-100']) {
       expect(contrastRatio(color('indigo-600'), color(bg))).toBeGreaterThanOrEqual(AA_NON_TEXT);
     }
+    // on the bar of the demo it is not, so the ring there is white
+    expect(contrastRatio(color('indigo-600'), color('slate-900'))).toBeLessThan(AA_NON_TEXT);
+    const bar = readFileSync('app/components/demo.tsx', 'utf8');
+    expect(bar.match(/<button/g)).toHaveLength(bar.match(/\bRING,/g)!.length);
   });
 
   it('keeps entity text readable on the default entity colours', () => {

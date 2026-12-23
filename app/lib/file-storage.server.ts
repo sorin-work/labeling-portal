@@ -5,6 +5,7 @@ import path from 'node:path';
 import { signedAddress, signedHeaders, type S3Key } from '~/domain/s3-signature';
 
 import { uploadSignature } from './file-address.server';
+import { offInDemo } from './public-demo.server';
 
 /**
  * Where the pictures of tasks are kept: a folder on this machine or any
@@ -279,6 +280,7 @@ const S3_NEEDS = ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACC
  * picture that is not there.
  */
 export function fileStorage(env: NodeJS.ProcessEnv = process.env): FileStorage | null {
+  if (offInDemo('files')) return null;
   const value = (name: string) => env[name]?.trim() || null;
   const dir = value('FILES_DIR');
   const given = S3_NEEDS.filter((name) => value(name) !== null);

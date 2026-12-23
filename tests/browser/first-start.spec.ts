@@ -27,7 +27,7 @@ test.beforeAll(async () => {
   const url = new URL(browserTestDatabase().url);
   url.pathname = url.pathname.replace(/_e2e$/, '_empty_e2e');
   execFileSync('npx', ['tsx', 'tests/browser/prepare.ts'], {
-    env: { ...process.env, E2E_DATABASE_URL: url.href, E2E_DEMO: 'false' },
+    env: { ...process.env, E2E_DATABASE_URL: url.href, E2E_WITHOUT_DATA: 'true' },
     stdio: 'pipe',
   });
   const port = await freePort();

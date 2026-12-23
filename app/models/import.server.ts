@@ -9,11 +9,19 @@ import {
   type DuplicateReport,
 } from '~/domain/duplicates';
 import { readImportFile, type ImportError } from '~/domain/import';
+import {
+  DEMO_IMPORT_BYTES,
+  DEMO_IMPORT_ROWS,
+  DEMO_IMPORTS_ARE_SMALL,
+  DEMO_IS_FULL,
+  DEMO_TASKS,
+} from '~/domain/public-demo';
 import { countUnnamed, savedColumns, type ModelColumns } from '~/domain/model-columns';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { internalImageHosts } from '~/lib/env.server';
 import { logError } from '~/lib/log.server';
+import { offInDemo } from '~/lib/public-demo.server';
 
 import { createBatch, earlierBatch, type CreateBatchResult } from './batches.server';
 import { followTaskHashes } from './duplicates.server';
@@ -89,6 +97,8 @@ export async function importFile(
   if (project.status === 'ARCHIVED') {
     return { ok: false, status: 400, error: 'Archived projects cannot take new tasks.' };
   }
+  const tooLarge = await demoImportProblem(project.orgId, { bytes: input.bytes.length });
+  if (tooLarge) return { ok: false, status: 400, error: tooLarge };
   const schema = projectSchema(project);
   const qualification = input.qualification ?? false;
   const pictures = await importFiles(current.user.id, project, schema, input.uploads ?? []);
@@ -99,6 +109,7 @@ export async function importFile(
       qualification,
       internalImageHosts: internalImageHosts(),
       fileProblem: problemOf,
+      ownPicturesOnly: offInDemo('outside_pictures'),
     });
   // where rows can name files, a first reading only collects the names
   let fileProblem: ((name: string) => string | null) | undefined;
@@ -122,6 +133,8 @@ export async function importFile(
       validRows: outcome.validRows,
     };
   }
+  const tooMany = await demoImportProblem(project.orgId, { rows: outcome.rows.length });
+  if (tooMany) return { ok: false, status: 400, error: tooMany };
   const kept = await files?.keep(outcome.rows);
   if (kept && !kept.ok) {
     return {
@@ -171,6 +184,18 @@ export async function importFile(
       ? { models: { columns, unnamed: countUnnamed(columns, outcome.rows) } }
       : {}),
   };
+}
+
+/** What the public demo has against an import of this size, or null. Asked on both ways in. */
+export async function demoImportProblem(
+  orgId: string,
+  size: { bytes: number } | { rows: number },
+): Promise<string | null> {
+  if (!offInDemo('large_imports')) return null;
+  if ('bytes' in size) return size.bytes > DEMO_IMPORT_BYTES ? DEMO_IMPORTS_ARE_SMALL : null;
+  if (size.rows > DEMO_IMPORT_ROWS) return DEMO_IMPORTS_ARE_SMALL;
+  const there = await prisma.task.count({ where: { project: { orgId } } });
+  return there + size.rows > DEMO_TASKS ? DEMO_IS_FULL : null;
 }
 
 /** Removes files that are not needed. What fails is found again by the daily clean-up. */

@@ -1441,9 +1441,9 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
 `llm-suggest`, `task-hashes`, `webhook`, `automation`, `automation-time`,
 `work-signs`, `dataset-version`, `files-unused`, `mail-invite`, `mail-reset`,
-`mail-notices`, `mail-org-day`, and `forecast`, `webhook-cleanup`,
-`automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup` and
-`mail-day`, which run once a day.
+`mail-notices`, `mail-org-day`, `demo-tend`, and `forecast`, `webhook-cleanup`,
+`automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup`,
+`mail-day` and `demo-day`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
   job belongs to, so the batch and its job commit together. A job with a
@@ -2258,14 +2258,15 @@ tenth of a second.
 
 `RateLimiter` in `app/lib/rate-limit.server.ts` counts in PostgreSQL, so
 every app process shares one count and a restart does not clear a lockout.
-There are eleven: `login` (ten wrong passwords per email and client address
+There are fifteen: `login` (ten wrong passwords per email and client address
 per fifteen minutes), `login-email` (wrong passwords per email from
 anywhere), `two-step` (five wrong codes per account and client address per
 fifteen minutes), `two-step-account` (twenty wrong codes per account per
 hour), `api` (120 requests a minute per token), `comment` (thirty comments
 and edits per person per ten minutes), and `forgot`, `forgot-address`,
-`forgot-email` and `invite` (see "Mail"), and `setup` (see "The first
-organisation").
+`forgot-email` and `invite` (see "Mail"), `setup` (see "The first
+organisation"), and `demo-start`, `demo-minute` and `demo-life` (see "The
+public demo").
 
 - **Sign-in** reserves a try per email and client address before the
   password is checked, in the one `hit` statement, so a burst of parallel
@@ -2281,7 +2282,9 @@ organisation").
   peer, which `docker/server.mjs` (the production server, in place of
   `react-router-serve`, with the same static files and log) puts in the load
   context as `clientAddress`. With `TRUST_PROXY=true` it is the last
-  `X-Forwarded-For` entry instead; without it no header is believed. Behind a
+  `X-Forwarded-For` entry instead; without it no header is believed. The same
+  setting makes `X-Forwarded-Proto` the scheme of `request.url`, which
+  `requireSameOrigin` compares the calls of the pages with. Behind a
   proxy without `TRUST_PROXY` every client has the proxy's address, so one
   attacker can lock the owner out for fifteen minutes. Where there is no
   peer (the development server, tests) the address is `unknown` and the
@@ -3112,7 +3115,8 @@ was closed, or as not paid yet. A closing is in the audit trail
   computes the lines from those rows, so the lines and the marks agree.
 - **A closed run never changes.** Triggers refuse `UPDATE`, `DELETE` and
   `TRUNCATE` on `PayRun` and `PayRunLine`, except the cascade of deleting
-  the whole organisation. Work a run paid keeps its run, payable date,
+  the whole organisation, which the lines of a run hold up unless it is a
+  demo (see "The public demo"). Work a run paid keeps its run, payable date,
   active time, rate, pay mode and status (`Assignment_paid_is_final`); a
   gold rescore or an overturned correction that leaves it accepted is still
   allowed. A run is never reopened. Mistakes and bonuses are pay lines (see
@@ -3583,6 +3587,63 @@ export](import-export.md) has the formats, [quality](quality.md) the numbers.
   `renderRowMarkdown`; it can be shown as it was written. Everything else is
   plain text, with code fences set as code. A long system prompt or tool
   output is folded, and what a turn holds besides its text is shown as JSON.
+
+## The public demo
+
+`PUBLIC_DEMO=true` makes an installation a demo for strangers. How to run one,
+what is off and the limits are in [public-demo](public-demo.md).
+
+- **A matter of the installation.** `publicDemo()` is the only switch. With it
+  on, `getCurrentUser` knows nobody outside an organisation with a
+  `DemoOrganization` row that a visitor has started and that has not ended.
+  With it off it knows nobody inside one: in what an earlier demo left behind
+  nothing would be off. So the two never mix, whatever is in the database.
+  `startPublicDemo` stops the server before that when there is an organisation
+  without such a row, and it is asked again before one is made or handed out.
+- **One list.** `DEMO_OFF` (`app/domain/public-demo.ts`) names what is off, and
+  `offInDemo` and `refuseInDemo` (`app/lib/public-demo.server.ts`) are the only
+  place that decides it. They are asked where a thing happens and not in its
+  route, so a second way to it is closed too: `mailSettings`, `llmProvider`,
+  `fileStorage` and `sendWebhook` answer as if nothing was set up, and the
+  model functions behind webhooks, tokens, people, passwords, two-step sign-in
+  and sessions answer 403. A new entry does not compile in
+  `tests/integration/public-demo.test.ts` until there is a try at it. Something
+  new that reaches out of the app, lets somebody in or grows without a limit
+  needs an entry.
+- **Pictures.** An import takes paths of this site only. The other ways to a
+  picture (the instructions, a text column that a schema edit turns into a
+  picture) are closed by the `Content-Security-Policy` header that
+  `entry.server.tsx` sends with every page of a demo.
+- **Making one.** `seedOrganisation` in `prisma/seed.ts` fills an organisation
+  for `npm run db:seed` and for the demo; the demo gives its people addresses at
+  `<slug>.example` and a password hash that no password fits. The row of
+  `DemoOrganization` is written with the organisation and gets `readyAt` when
+  the data is in. `demo-tend` keeps `DEMO_READY` of them ready.
+- **Handing one out.** `startDemo` takes a ready row in one statement, under an
+  advisory lock that lets starts happen one after the other, so nobody shares
+  an organisation and the highest number holds. When none is ready the visitor
+  is asked to try again in a minute; a request never makes one.
+- **The bar** posts a role to `/try`. The organisation comes from the session
+  and the person from the role (`DEMO_PEOPLE`), so there is no id to change. The
+  admin is not offered.
+- **What is posted** is counted in `requireUser` (`limitDemoPost`): per minute,
+  for the life of the demo, and by size. `docker/server.mjs` refuses a body that
+  does not say how long it is, or is longer than the largest import.
+- **Removing one.** `demo-tend` runs at the end of each demo, after "End the
+  demo" and after every start, and `demo-day` once a day should one be lost. It
+  removes what has ended, what was ready for more than a day (its dates count
+  from the day it was made) and what was left half made. `removeDemo` deletes
+  in one transaction: the jobs that name something of the organisation in their
+  payload, the counters of its limits, the lines of its pay runs, the
+  organisation with all that cascades, and its people. The row of
+  `DemoOrganization` is locked first, and without one nothing is deleted.
+- **The triggers.** The audit trail, pay lines and pay runs already let go of
+  their rows when the whole organisation is deleted. The lines of a closed run
+  did not, since the function asked them for a column only the run has. That
+  still holds for every ordinary organisation, now with a message in words.
+  Only the lines of a run in an organisation with a `DemoOrganization` row can
+  be deleted, and a trigger gives that row to an organisation only while it has
+  no people, projects or runs, so none that is in use can become one.
 
 ## Conventions
 

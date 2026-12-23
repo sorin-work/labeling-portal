@@ -1,5 +1,6 @@
 import { data, Form, Link, useNavigation } from 'react-router';
 
+import { OffInDemo, useInDemo } from '~/components/demo';
 import { NoWebhookKey, SecretOnce, WebhookBadge, WebhookFields } from '~/components/webhooks';
 import { Alert, Button, Card, EmptyState } from '~/components/ui';
 import {
@@ -79,6 +80,20 @@ export default function ProjectWebhooks({ loaderData, actionData }: Route.Compon
   const { projectId, hasKey, webhooks } = loaderData;
   const result = actionData as Result | undefined;
   const busy = useNavigation().state !== 'idle';
+  if (useInDemo()) {
+    return (
+      <div className="space-y-4">
+        <Link
+          to={`/projects/${projectId}/settings`}
+          className="text-sm text-indigo-700 hover:underline"
+        >
+          Back to the settings
+        </Link>
+        <h2 className="text-lg font-semibold">Webhooks</h2>
+        <OffInDemo what="webhooks" />
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
       <div>

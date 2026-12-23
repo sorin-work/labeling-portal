@@ -36,6 +36,18 @@ app.use(build.publicPath, express.static(build.assetsBuildDirectory));
 app.use(express.static('public', { maxAge: '1h' }));
 const requests = requestLog(build);
 app.use(requests.watch);
+// In the public demo strangers post. A body says how long it is, and one that
+// is longer than the largest import is not read (MAX_UPLOAD_BYTES).
+if (process.env.PUBLIC_DEMO === 'true') {
+  app.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    if (req.headers['transfer-encoding'] !== undefined) return void res.sendStatus(411);
+    if (Number(req.headers['content-length'] ?? 0) > 5 * 1024 * 1024 + 64 * 1024) {
+      return void res.sendStatus(413);
+    }
+    next();
+  });
+}
 app.all(
   '*',
   createRequestHandler({

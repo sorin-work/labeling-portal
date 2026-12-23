@@ -78,6 +78,8 @@ export default defineConfig({
       WEBHOOK_INTERNAL_HOSTS: '',
       INTERNAL_IMAGE_HOSTS: '',
       TRUST_PROXY: 'false',
+      // demo.spec.ts starts a server with it
+      PUBLIC_DEMO: '',
     },
   },
 });

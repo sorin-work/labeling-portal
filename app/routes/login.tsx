@@ -4,6 +4,7 @@ import { Alert, Button, Field, Input } from '~/components/ui';
 import { authenticate, getCurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { clientAddress } from '~/lib/client-address.server';
+import { publicDemo } from '~/lib/env.server';
 import { mailOn } from '~/lib/mail.server';
 import { signInKey } from '~/domain/sign-in-key';
 import { BUSY_EMAIL_TRIES, loginEmailLimiter, loginLimiter } from '~/lib/rate-limit.server';
@@ -19,6 +20,7 @@ export function meta() {
 }
 
 export async function loader({ request }: Route.LoaderArgs) {
+  if (publicDemo()) throw redirect('/try');
   if (await getCurrentUser(request)) throw redirect('/');
   // every page sends whoever is not signed in here, and nobody can be yet
   if (await setupOpen()) throw redirect('/setup');
@@ -33,6 +35,8 @@ const DEMO_LOGINS = [
 ];
 
 export async function action({ request, context }: Route.ActionArgs) {
+  // nobody has a password there
+  if (publicDemo()) throw redirect('/try');
   const form = await request.formData();
   const email = String(form.get('email') ?? '');
   const password = String(form.get('password') ?? '');

@@ -4,7 +4,7 @@ import type { MetaFunction } from 'react-router';
 import { useKeyNeighbour } from '~/components/labeling/use-hotkeys';
 
 import { Demo } from '../demo';
-import { doc, REPO, SITE_URL } from '../links';
+import { DEMO_URL, doc, REPO, SITE_URL } from '../links';
 
 const TITLE = 'Labeling Portal: run your own data labeling team';
 const DESCRIPTION =
@@ -167,6 +167,11 @@ function H2({ children, className = '' }: { children: ReactNode; className?: str
   );
 }
 
+const FIRST =
+  'flex min-h-12 items-center rounded-lg bg-marker px-5 font-semibold text-slate-900 hover:bg-yellow-200';
+const SECOND =
+  'flex min-h-12 items-center rounded-lg px-5 font-semibold ring-1 ring-indigo-300 hover:bg-white/10';
+
 export default function Home() {
   // the demo only gets the keys while someone is using it
   const neighbour = useKeyNeighbour();
@@ -202,16 +207,15 @@ export default function Home() {
               pay people and export. It is open source and runs on your own server.
             </p>
             <p className="flex flex-wrap gap-3">
-              <a
-                href="#run"
-                className="flex min-h-12 items-center rounded-lg bg-marker px-5 font-semibold text-slate-900 hover:bg-yellow-200"
-              >
+              {DEMO_URL && (
+                <a href={`${DEMO_URL}/try`} className={FIRST}>
+                  Try it
+                </a>
+              )}
+              <a href="#run" className={DEMO_URL ? SECOND : FIRST}>
                 Run it yourself
               </a>
-              <a
-                href={REPO}
-                className="flex min-h-12 items-center rounded-lg px-5 font-semibold ring-1 ring-indigo-300 hover:bg-white/10"
-              >
+              <a href={REPO} className={SECOND}>
                 See the code
               </a>
             </p>

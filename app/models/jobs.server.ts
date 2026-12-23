@@ -36,6 +36,7 @@ import {
 import { MAIL_INVITE_JOB, MAIL_RESET_JOB, mailInviteJob, mailResetJob } from './mail.server';
 import { serveWorkerMetrics } from './metrics.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
+import { DEMO_DAY_JOB, DEMO_TEND_JOB, demoDayJob, demoTendJob } from './public-demo.server';
 import { WEBHOOK_CLEANUP_JOB, WEBHOOK_JOB, webhookCleanupJob, webhookJob } from './webhooks.server';
 import {
   WORK_SIGNS_DAY_JOB,
@@ -67,6 +68,8 @@ export const JOB_HANDLERS: JobHandlers = {
   [WORK_SIGNS_JOB]: workSignsJob,
   [FILES_UNUSED_JOB]: filesUnusedJob,
   [FILES_CLEANUP_JOB]: filesCleanupJob,
+  [DEMO_TEND_JOB]: demoTendJob,
+  [DEMO_DAY_JOB]: demoDayJob,
 };
 
 /** Runs the jobs that are due at `now`, with every handler. The tests call this in place of timers. */

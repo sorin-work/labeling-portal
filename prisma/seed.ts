@@ -5,8 +5,20 @@
  * that is used for real.
  *
  *   npm run db:seed
+ *
+ * The public demo fills an organisation for each visitor with the same data,
+ * through `seedOrganisation` (app/models/public-demo.server.ts).
  */
-import { PrismaClient, type Prisma, type Role, type TaskKind } from '@prisma/client';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import {
+  PrismaClient,
+  type Organization,
+  type Prisma,
+  type Role,
+  type TaskKind,
+} from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 import { seedClients } from './seed-clients';
@@ -56,18 +68,19 @@ import { seedTeams } from './seed-teams';
 import { seedTemplates } from './seed-templates';
 import { seedWorkSigns } from './seed-work-signs';
 
-const prisma = new PrismaClient();
-
 export const DEMO_PASSWORD = 'labeling-demo';
 
+const DEMO_DOMAIN = 'example.com';
+
+/** An address starts with what comes before the @; the organisation says what comes after it. */
 const PEOPLE: Array<{ email: string; name: string; role: Role }> = [
-  { email: 'admin@example.com', name: 'Alex Morgan', role: 'ADMIN' },
-  { email: 'pm@example.com', name: 'Priya Natarajan', role: 'PROJECT_MANAGER' },
-  { email: 'reviewer@example.com', name: 'Rafael Costa', role: 'REVIEWER' },
-  { email: 'annotator@example.com', name: 'Ana Lindqvist', role: 'ANNOTATOR' },
-  { email: 'annotator2@example.com', name: 'Ben Okafor', role: 'ANNOTATOR' },
-  { email: 'annotator3@example.com', name: 'Chen Wei', role: 'ANNOTATOR' },
-  { email: 'client@example.com', name: 'Carla Menezes', role: 'CLIENT' },
+  { email: 'admin', name: 'Alex Morgan', role: 'ADMIN' },
+  { email: 'pm', name: 'Priya Natarajan', role: 'PROJECT_MANAGER' },
+  { email: 'reviewer', name: 'Rafael Costa', role: 'REVIEWER' },
+  { email: 'annotator', name: 'Ana Lindqvist', role: 'ANNOTATOR' },
+  { email: 'annotator2', name: 'Ben Okafor', role: 'ANNOTATOR' },
+  { email: 'annotator3', name: 'Chen Wei', role: 'ANNOTATOR' },
+  { email: 'client', name: 'Carla Menezes', role: 'CLIENT' },
 ];
 
 /** The projects as the lists show them, apart from two that are older. */
@@ -84,24 +97,25 @@ const NEWEST_FIRST = [
   'Product review sentiment',
 ];
 
-async function main() {
-  const existing = await prisma.organization.findFirst({ select: { id: true } });
-  if (existing) {
-    console.log('there is an organisation already, no demo data is added');
-    return;
-  }
-
-  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
-  const org = await prisma.organization.create({
-    data: { name: 'Harbor Data Labs', slug: 'harbor-data' },
-  });
-
+/** Fills an empty organisation with the demo people, projects and work. */
+export async function seedOrganisation(
+  prisma: PrismaClient,
+  org: Pick<Organization, 'id' | 'createdAt'>,
+  {
+    emailDomain,
+    passwordHash,
+  }: {
+    /** what the addresses of its people end with: an address exists once in a database */
+    emailDomain: string;
+    passwordHash: string;
+  },
+) {
   const users = [];
   for (const person of PEOPLE) {
     users.push(
       await prisma.user.create({
         data: {
-          email: person.email,
+          email: `${person.email}@${emailDomain}`,
           name: person.name,
           passwordHash,
           memberships: { create: { orgId: org.id, role: person.role } },
@@ -386,15 +400,34 @@ async function main() {
       data: { createdAt: new Date(org.createdAt.getTime() - i * 1000) },
     });
   }
-
-  console.log(
-    `seeded ${org.name}: ${PEOPLE.length} users, ${await prisma.project.count()} projects (password: ${DEMO_PASSWORD})`,
-  );
 }
 
-main()
-  .catch((error) => {
+async function main() {
+  const prisma = new PrismaClient();
+  try {
+    const existing = await prisma.organization.findFirst({ select: { id: true } });
+    if (existing) {
+      console.log('there is an organisation already, no demo data is added');
+      return;
+    }
+    const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
+    const org = await prisma.organization.create({
+      data: { name: 'Harbor Data Labs', slug: 'harbor-data' },
+    });
+    await seedOrganisation(prisma, org, { emailDomain: DEMO_DOMAIN, passwordHash });
+    console.log(
+      `seeded ${org.name}: ${PEOPLE.length} users, ${await prisma.project.count()} projects (password: ${DEMO_PASSWORD})`,
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+// only as a script: the app imports this file too
+const script = process.argv[1];
+if (script && realpathSync(script) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
     console.error(error);
     process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+  });
+}

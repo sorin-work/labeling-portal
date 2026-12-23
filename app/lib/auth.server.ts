@@ -1,9 +1,13 @@
 import type { ApiScope, Membership, Role, User } from '@prisma/client';
 import { redirect } from 'react-router';
 
+import { DEMO_OFF } from '~/domain/public-demo';
+
 import { prisma } from './db.server';
+import { publicDemo } from './env.server';
 import { forbidden } from './http';
 import { verifySignIn } from './password.server';
+import { limitDemoPost, offInDemo } from './public-demo.server';
 import { RateLimiter } from './rate-limit.server';
 import { getSession, sessionVersionOf } from './session.server';
 import { hashToken, TOKEN_PREFIX } from './tokens.server';
@@ -13,6 +17,8 @@ export type CurrentUser = {
   membership: Pick<Membership, 'id' | 'orgId' | 'role'>;
   /** the organisation asks the second step of this role and it is not on yet */
   mustSetUpTwoStep?: boolean;
+  /** a visitor of the public demo, and when their organisation goes away */
+  demo?: { endsAt: Date };
   /** the token of a request to the JSON API, for the audit trail; never set on a page */
   token?: TokenRef;
 };
@@ -53,10 +59,17 @@ export async function getCurrentUser(request: Request): Promise<CurrentUser | nu
       user: {
         select: { id: true, email: true, name: true, sessionVersion: true, totpEnabledAt: true },
       },
-      org: { select: { twoStepRequired: true } },
+      org: {
+        select: { twoStepRequired: true, demo: { select: { startedAt: true, endsAt: true } } },
+      },
     },
   });
   if (!membership) return null;
+  // A demo installation opens the demo's organisations and nothing else, and
+  // each only while a visitor has it. Any other installation opens none that
+  // an earlier demo left in its database: there nothing would be off.
+  const endsAt = membership.org.demo?.startedAt ? membership.org.demo.endsAt : null;
+  if (publicDemo() ? !endsAt || endsAt <= new Date() : membership.org.demo) return null;
   // every session made before the last "sign out everywhere" or password change
   if (membership.user.sessionVersion !== sessionVersionOf(session.get('v'))) return null;
   const { user: account, org, ...rest } = membership;
@@ -69,6 +82,7 @@ export async function getCurrentUser(request: Request): Promise<CurrentUser | nu
     user,
     membership: { id: rest.id, orgId: rest.orgId, role: rest.role },
     ...(mustSetUpTwoStep ? { mustSetUpTwoStep } : {}),
+    ...(endsAt ? { demo: { endsAt } } : {}),
   };
 }
 
@@ -96,6 +110,7 @@ export async function requireUser(
     throw redirect('/account?twoStep=required');
   }
   if (current.membership.role === 'CLIENT' && !clients) throw forbidden();
+  if (current.demo) await limitDemoPost(request, current.membership.orgId);
   return current;
 }
 
@@ -133,6 +148,7 @@ const LAST_USED_EVERY_MS = 60_000;
  * checks apply.
  */
 export async function requireApiUser(request: Request, now = new Date()): Promise<ApiUser> {
+  if (offInDemo('tokens')) throw apiError(403, DEMO_OFF.tokens);
   const header = request.headers.get('Authorization') ?? '';
   const match = /^Bearer\s+(\S+)$/i.exec(header);
   if (!match || !match[1].startsWith(TOKEN_PREFIX)) {

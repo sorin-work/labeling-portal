@@ -48,6 +48,8 @@ export const JOB_KINDS = {
   'work-signs': { label: 'The search for careless work', owner: 'projectId' },
   'files-unused': { label: 'Removing pictures nobody uses', owner: 'projectId' },
   'files-cleanup': { label: 'The daily clean-up of pictures', owner: 'server' },
+  'demo-tend': { label: 'Making and removing demos', owner: 'server' },
+  'demo-day': { label: 'The daily clean-up of demos', owner: 'server' },
 } as const satisfies Record<string, JobKind>;
 
 export type JobKindName = keyof typeof JOB_KINDS;

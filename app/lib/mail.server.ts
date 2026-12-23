@@ -14,6 +14,7 @@ import { PlainError } from '~/domain/log';
 import { publicUrl } from './env.server';
 import { JobFailed } from './jobs.server';
 import { countMail } from './metrics.server';
+import { offInDemo } from './public-demo.server';
 
 /**
  * Sends a mail through the SMTP server the owner runs. Settings are read when
@@ -38,6 +39,7 @@ export type MailSettings =
     };
 
 export function mailSettings(): MailSettings {
+  if (offInDemo('mail')) return { on: false, reason: null };
   const address = process.env.SMTP_URL?.trim();
   if (!address) return { on: false, reason: null };
   const server = parseSmtpUrl(address);

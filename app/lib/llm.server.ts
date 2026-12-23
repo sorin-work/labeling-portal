@@ -5,6 +5,7 @@ import type { LlmErrorCode } from '~/domain/llm-check';
 import { anthropicKey } from './env.server';
 import { log } from './log.server';
 import { countLlmCall } from './metrics.server';
+import { offInDemo } from './public-demo.server';
 
 /**
  * The one way out to a language model. A provider takes what the app has to
@@ -211,6 +212,7 @@ export function llmProvider(): LlmProvider | null {
 }
 
 function uncounted(): LlmProvider | null {
+  if (offInDemo('model')) return null;
   if (replaced !== undefined) return replaced;
   // a test that forgot its fake must not reach the network, whatever key is around
   if (process.env.NODE_ENV === 'test') return null;

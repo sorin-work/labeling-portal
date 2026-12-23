@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { isSetupCode, setupCode } from '~/domain/setup';
 import { prisma } from '~/lib/db.server';
-import { publicUrl, sessionSecret } from '~/lib/env.server';
+import { publicUrl, sessionSecret, publicDemo } from '~/lib/env.server';
 import { hashPassword } from '~/lib/password.server';
 
 import { createOrganization } from './organizations.server';
@@ -30,7 +30,7 @@ export const setupSchema = newPersonSchema
  * Never on a public demo, which makes its own.
  */
 export async function setupOpen(): Promise<boolean> {
-  if (process.env.PUBLIC_DEMO === 'true') return false;
+  if (publicDemo()) return false;
   return (await prisma.organization.findFirst({ select: { id: true } })) === null;
 }
 

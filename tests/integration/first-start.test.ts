@@ -171,7 +171,8 @@ describe('with an organisation', () => {
     process.env.PUBLIC_DEMO = 'true';
     expect(statusOf(await show())).toBe(404);
     expect(statusOf(await send())).toBe(404);
-    expect(statusOf(await run(loginLoader, makeRequest('/login')))).toBe(200);
+    // the way in is the demo's own page, not /setup
+    expect(locationOf(await run(loginLoader, makeRequest('/login')))).toBe('/try');
     expect(await prisma.organization.count()).toBe(0);
   });
 });

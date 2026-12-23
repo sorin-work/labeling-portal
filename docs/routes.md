@@ -17,6 +17,7 @@ that name clients.
 | `/setup`                            | The first organisation; 404 once it is   | whoever has the code from the server's log   |
 | `/forgot-password`                  | Ask for a link; 404 without mail         | everyone                                     |
 | `/set-password?token=`              | Set a password; 404 without mail         | whoever has a link from a mail               |
+| `/try`                              | Start a demo; 404 without `PUBLIC_DEMO`  | everyone                                     |
 | `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
 | `/projects`                         | Project list                             | signed in (members only see their projects)  |
 | `/projects/new`                     | Create a project                         | admin, project manager                       |
@@ -103,6 +104,12 @@ never signs anybody in. With mail on, `/people` also takes `intent=add` with
 `how=invite` and no password, `intent=invite` with a `userId`, and
 `intent=mail-hour` with `hour`; `/account` takes `intent=mail` with a
 `mail:<kind>` (`now`, `daily` or `off`) per kind of notification.
+
+`/try` takes `intent=start`, `switch` with a `role` (`PROJECT_MANAGER`,
+`ANNOTATOR`, `REVIEWER` or `CLIENT`, within the visitor's own organisation) and
+`end`. A start answers 429 past the limit of the client address, and 503 when
+as many run as it holds or none is ready. In a demo `/login` leads there, and
+what is off answers 403. See [public-demo](public-demo.md).
 
 The project's rule checks are saved on the settings page by a form of their
 own (`intent=checks`, the list as JSON in `checks`), which answers 400 with

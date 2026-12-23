@@ -512,10 +512,15 @@ export type ImportOptions = {
    * is given by a name instead of an address, or null when the file is there.
    */
   fileProblem?: (name: string) => string | null;
+  /** pictures come from this site only: the public demo */
+  ownPicturesOnly?: boolean;
 };
 
 /** What is wrong with a value in a field that is shown as a picture, or null. */
 function imageProblem(value: unknown, options: ImportOptions): string | null {
+  if (options.ownPicturesOnly && !(typeof value === 'string' && value.startsWith('/'))) {
+    return 'must be a picture of this site here, such as /demo/street-1.svg';
+  }
   if (isImageRef(value, options.internalImageHosts)) return null;
   const { fileProblem } = options;
   if (!fileProblem) return 'must be a public http(s) URL or a path starting with /';

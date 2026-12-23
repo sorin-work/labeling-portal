@@ -5,6 +5,7 @@ import {
   RUN_STATE_WORDS,
   type SuggestFormValues,
 } from '~/components/llm-suggest-form';
+import { OffInDemo } from '~/components/demo';
 import { Alert, Button, Card } from '~/components/ui';
 import {
   parseSuggestForm,
@@ -118,10 +119,13 @@ export default function ProjectLlmSuggest({ loaderData, actionData }: Route.Comp
         </Alert>
       ) : (
         !hasKey && (
-          <Alert tone="info">
-            This server has no key for the Claude API, so no run can start and nothing is sent. Who
-            runs the server sets <code>ANTHROPIC_API_KEY</code>. You can write the settings already.
-          </Alert>
+          <OffInDemo what="model">
+            <Alert tone="info">
+              This server has no key for the Claude API, so no run can start and nothing is sent.
+              Who runs the server sets <code>ANTHROPIC_API_KEY</code>. You can write the settings
+              already.
+            </Alert>
+          </OffInDemo>
         )
       )}
       {actionData?.message && <Alert tone="success">{actionData.message}</Alert>}

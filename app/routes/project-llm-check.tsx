@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { data, Form, Link, useNavigation, useRevalidator } from 'react-router';
 
+import { OffInDemo } from '~/components/demo';
 import { LlmCheckFields, type CheckFormValues } from '~/components/llm-check-form';
 import { LlmTrialResults } from '~/components/llm-trial';
 import { Alert, Button, Card } from '~/components/ui';
@@ -153,12 +154,15 @@ export default function ProjectLlmCheck({ loaderData, actionData }: Route.Compon
         </Link>
         <h2 className="mt-1 text-lg font-semibold">Language model check</h2>
       </div>
-      {!hasKey && (
-        <Alert tone="info">
-          This server has no key for the Claude API, so nothing is checked and nothing is sent. Who
-          runs the server sets <code>ANTHROPIC_API_KEY</code>. You can write the rules already.
-        </Alert>
-      )}
+      <OffInDemo what="model">
+        {!hasKey && (
+          <Alert tone="info">
+            This server has no key for the Claude API, so nothing is checked and nothing is sent.
+            Who runs the server sets <code>ANTHROPIC_API_KEY</code>. You can write the rules
+            already.
+          </Alert>
+        )}
+      </OffInDemo>
       {actionData?.message && <Alert tone="success">{actionData.message}</Alert>}
       {actionData?.problem && <Alert>{actionData.problem}</Alert>}
       {/* min-w-0: a long option of a select must not widen the page */}

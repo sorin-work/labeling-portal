@@ -38,6 +38,8 @@ const NOT_BY_LINK = new Set([
   // from the sign-in page and from a mail
   'routes/forgot-password.tsx',
   'routes/set-password.tsx',
+  // the public demo runs on a server of its own: demo.spec.ts
+  'routes/try.tsx',
 ]);
 
 const table = routes as RouteConfigEntry[];

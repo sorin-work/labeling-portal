@@ -277,6 +277,9 @@ or fix the work.
 - **A first start without the demo**: the first page asks for your organisation
   and its admin, and for a code from the server's log. A short list on the
   dashboard then leads to the first people, project and import
+- **Public demo**, for whoever wants to show the app: strangers get an
+  organisation of their own with the demo data for a day, and change between
+  the roles with one click. See [Public demo](#public-demo)
 - Needs-attention list for managers, demo data
 - **For whoever runs it**: a page for admins says how the server is doing and
   what to do about it (jobs that stand still, mail that does not go out, late
@@ -387,12 +390,13 @@ for `/setup`.
 | `COOKIE_SECURE`          | `true` in production  | Set `false` when serving over plain http                                |
 | `SEED_DEMO`              | `false`               | Docker only: put the demo in an empty database; compose sets `true`     |
 | `SHOW_DEMO_LOGINS`       | `false`               | List the demo accounts on the sign-in page; compose: as `SEED_DEMO`     |
+| `PUBLIC_DEMO`            | `false`               | `true` makes this a demo for strangers, see [Public demo](#public-demo) |
 | `INTERNAL_IMAGE_HOSTS`   | (empty)               | Internal hosts that box project images may come from, comma separated   |
 | `TEST_DATABASE_URL`      | local `labeling_test` | Database for integration tests (it is truncated between tests)          |
 | `E2E_DATABASE_URL`       | local `labeling_e2e`  | Database for the browser tests (it is emptied at every run)             |
 | `WEB_PORT`               | `4421`                | Host port for the compose setup                                         |
 | `TOTP_KEY`               | dev-only value        | Encrypts two-step and webhook secrets; both need it (16+) in production |
-| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
+| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` and `-Proto` are believed      |
 | `JOBS_IN_WEB`            | `true`                | `false` leaves the background jobs to the `worker` service              |
 | `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model features; empty: nothing is sent  |
 | `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks and mails         |
@@ -412,6 +416,14 @@ for `/setup`.
 page of plain files, apart from the app, with the app's own labeling
 interfaces to try. `npm run site:dev` shows it on http://localhost:4422. How
 to change and publish it is in [docs/site.md](docs/site.md).
+
+## Public demo
+
+`PUBLIC_DEMO=true` turns an installation into a demo that anyone can try: each
+visitor gets an organisation of their own with the demo data for a day, without
+an account. It needs a database that holds nothing else, and mail, webhooks,
+API tokens, the language model, uploads and large imports are off. How to run
+one is in [docs/public-demo.md](docs/public-demo.md).
 
 ## Background jobs
 
@@ -736,6 +748,7 @@ More detail: [architecture](docs/architecture.md),
 [moving over from another tool](docs/moving-over.md),
 [pictures the portal keeps](docs/files.md),
 [a server of your own](docs/server.md),
+[public demo](docs/public-demo.md),
 [watching the server](docs/monitoring.md),
 [the Python client](docs/python.md),
 [quality metrics](docs/quality.md). What might come next:
@@ -756,6 +769,10 @@ More detail: [architecture](docs/architecture.md),
 - **Integration tests fail with "database does not exist"**: create the test
   database (`createdb labeling_test`) or use `docker-compose.dev.yml`, which
   creates it on first start, and point `TEST_DATABASE_URL` at it.
+- **Drafts, comments or uploads answer 403 (`cross_origin`) behind HTTPS**: the
+  server takes the request for plain HTTP and so for one from another site.
+  Set `TRUST_PROXY=true`, and have the proxy send `X-Forwarded-Proto` and the
+  `Host` the browser used. Caddy does both by itself.
 - **"Too many attempts" on sign-in**: ten wrong passwords lock that email
   from that client address for fifteen minutes (three while the email is
   being guessed at from many places), and the right password from another

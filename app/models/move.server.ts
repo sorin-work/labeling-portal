@@ -21,6 +21,7 @@ import { pictureNames } from '~/domain/moving/label-studio';
 import { countLabels, prepareRows, type MoveAs, type Prepared } from '~/domain/moving/prepare';
 import { readMove } from '~/domain/moving/read';
 import { taskPreview } from '~/domain/preview';
+import { DEMO_OFF } from '~/domain/public-demo';
 import { parseProjectForm, type ProjectInput } from '~/domain/project-form';
 import { imageFields, KIND_LABELS, type TaskSchema } from '~/domain/task-schema';
 import type { CurrentUser } from '~/lib/auth.server';
@@ -28,11 +29,12 @@ import { prisma } from '~/lib/db.server';
 import { internalImageHosts } from '~/lib/env.server';
 import { fileStorage } from '~/lib/file-storage.server';
 import { wakeJobs } from '~/lib/jobs.server';
+import { offInDemo } from '~/lib/public-demo.server';
 
 import { createBatch, earlierBatch, type CreateBatchResult } from './batches.server';
 import { followTaskHashes } from './duplicates.server';
 import { importFiles, type ImportFiles } from './files.server';
-import { FILES_CHANGED, SCHEMA_CHANGED, undoFiles } from './import.server';
+import { demoImportProblem, FILES_CHANGED, SCHEMA_CHANGED, undoFiles } from './import.server';
 import { createProject, projectSchema, requireProject } from './projects.server';
 
 /**
@@ -224,6 +226,13 @@ async function placePictures(
     takenBy.set(name, value);
     placed.set(value, { ok: true, value: name });
   }
+  if (offInDemo('outside_pictures')) {
+    for (const [value, one] of placed) {
+      if (one.ok && !one.value.startsWith('/')) {
+        placed.set(value, { ok: false, missing: false, error: DEMO_OFF.outside_pictures });
+      }
+    }
+  }
   return placed;
 }
 
@@ -242,6 +251,9 @@ async function read(
     ? await requireProject(current, input.projectId, 'manageProjects')
     : null;
   if (project?.status === 'ARCHIVED') return fail('Archived projects cannot take new tasks.');
+  const { orgId } = current.membership;
+  const tooLarge = await demoImportProblem(orgId, { bytes: input.bytes.length });
+  if (tooLarge) return fail(tooLarge);
   const target = project ? projectSchema(project) : null;
   let files: ImportFiles | null = null;
   if (project && target) {
@@ -287,6 +299,8 @@ async function read(
   });
   if (!outcome.ok) return fail(outcome.error);
   const { prepared } = outcome;
+  const tooMany = await demoImportProblem(orgId, { rows: prepared.rows.length });
+  if (tooMany) return fail(tooMany);
   const labels = countLabels(schema, found.rows);
   const examples = prepared.rows
     .filter((row) => answerOf(row) !== undefined)
