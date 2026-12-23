@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { LlmErrorCode } from '~/domain/llm-check';
 
 import { anthropicKey } from './env.server';
+import { offInDemo } from './public-demo.server';
 
 /**
  * The one way out to a language model. A provider takes what the app has to
@@ -194,6 +195,7 @@ export function setLlmProvider(provider: LlmProvider | null | undefined): void {
 
 /** The provider of this server, or null when it has no key. */
 export function llmProvider(): LlmProvider | null {
+  if (offInDemo('model')) return null;
   if (replaced !== undefined) return replaced;
   // a test that forgot its fake must not reach the network, whatever key is around
   if (process.env.NODE_ENV === 'test') return null;

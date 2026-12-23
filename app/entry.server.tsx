@@ -7,8 +7,11 @@ import { renderToPipeableStream } from 'react-dom/server';
 import type { EntryContext } from 'react-router';
 import { ServerRouter } from 'react-router';
 
+import { publicDemo } from '~/lib/env.server';
 import { fileStorage } from '~/lib/file-storage.server';
+import { DEMO_HEADERS } from '~/lib/public-demo.server';
 import { jobsInWeb, runJobWorker, startJobs } from '~/models/jobs.server';
+import { startPublicDemo } from '~/models/public-demo.server';
 
 // The server entry of React Router, as it ships, plus the background jobs:
 // the web process runs the job loop unless JOBS_IN_WEB=false. The worker
@@ -17,6 +20,8 @@ export { runJobWorker };
 
 // half a setup of the file storage stops the server here, with what is missing
 fileStorage();
+// and so does a public demo on somebody's own data
+await startPublicDemo();
 
 declare global {
   var __jobSignals: (() => void) | undefined;
@@ -45,6 +50,9 @@ export default function handleRequest(
   responseHeaders: Headers,
   routerContext: EntryContext,
 ) {
+  if (publicDemo()) {
+    for (const [name, value] of Object.entries(DEMO_HEADERS)) responseHeaders.set(name, value);
+  }
   // https://httpwg.org/specs/rfc9110.html#HEAD
   if (request.method.toUpperCase() === 'HEAD') {
     return new Response(null, { status: responseStatusCode, headers: responseHeaders });

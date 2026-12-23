@@ -1,6 +1,7 @@
 import type { ApiScope } from '@prisma/client';
 
 import { prisma } from '~/lib/db.server';
+import { refuseInDemo } from '~/lib/public-demo.server';
 import { hashToken, newToken, TOKEN_PREFIX } from '~/lib/tokens.server';
 
 import { logActivity } from './activity.server';
@@ -29,6 +30,7 @@ export async function createApiToken(
   input: NewToken,
   now = new Date(),
 ): Promise<{ token: string; id: string }> {
+  refuseInDemo('tokens');
   const token = newToken();
   return prisma.$transaction(async (tx) => {
     const row = await tx.apiToken.create({

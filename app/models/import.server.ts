@@ -9,10 +9,18 @@ import {
   type DuplicateReport,
 } from '~/domain/duplicates';
 import { readImportFile, type ImportError } from '~/domain/import';
+import {
+  DEMO_IMPORT_BYTES,
+  DEMO_IMPORT_ROWS,
+  DEMO_IMPORTS_ARE_SMALL,
+  DEMO_IS_FULL,
+  DEMO_TASKS,
+} from '~/domain/public-demo';
 import { countUnnamed, savedColumns, type ModelColumns } from '~/domain/model-columns';
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { internalImageHosts } from '~/lib/env.server';
+import { offInDemo } from '~/lib/public-demo.server';
 
 import { createBatch, earlierBatch, type CreateBatchResult } from './batches.server';
 import { followTaskHashes } from './duplicates.server';
@@ -88,6 +96,10 @@ export async function importFile(
   if (project.status === 'ARCHIVED') {
     return { ok: false, status: 400, error: 'Archived projects cannot take new tasks.' };
   }
+  const large = offInDemo('large_imports');
+  if (large && input.bytes.length > DEMO_IMPORT_BYTES) {
+    return { ok: false, status: 400, error: DEMO_IMPORTS_ARE_SMALL };
+  }
   const schema = projectSchema(project);
   const qualification = input.qualification ?? false;
   const pictures = await importFiles(current.user.id, project, schema, input.uploads ?? []);
@@ -98,6 +110,7 @@ export async function importFile(
       qualification,
       internalImageHosts: internalImageHosts(),
       fileProblem: problemOf,
+      ownPicturesOnly: offInDemo('outside_pictures'),
     });
   // where rows can name files, a first reading only collects the names
   let fileProblem: ((name: string) => string | null) | undefined;
@@ -120,6 +133,15 @@ export async function importFile(
       unit: outcome.unit,
       validRows: outcome.validRows,
     };
+  }
+  if (large) {
+    if (outcome.rows.length > DEMO_IMPORT_ROWS) {
+      return { ok: false, status: 400, error: DEMO_IMPORTS_ARE_SMALL };
+    }
+    const there = await prisma.task.count({ where: { project: { orgId: project.orgId } } });
+    if (there + outcome.rows.length > DEMO_TASKS) {
+      return { ok: false, status: 400, error: DEMO_IS_FULL };
+    }
   }
   const kept = await files?.keep(outcome.rows);
   if (kept && !kept.ok) {

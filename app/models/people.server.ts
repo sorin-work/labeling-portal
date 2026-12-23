@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { prisma } from '~/lib/db.server';
 import { hashPassword, MIN_PASSWORD_LENGTH } from '~/lib/password.server';
 import { ROLES } from '~/lib/permissions';
+import { refuseInDemo } from '~/lib/public-demo.server';
 
 import { logActivity } from './activity.server';
 import { clientRoleRefusal } from './client-access.server';
@@ -55,6 +56,7 @@ export async function addPerson(
   actorId: string,
   input: z.infer<typeof invitedPersonSchema> & { password?: string },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  refuseInDemo('people');
   const existing = await prisma.user.findUnique({
     where: { email: input.email },
     include: { memberships: { where: { orgId } } },
@@ -104,6 +106,7 @@ export async function addPerson(
 
 /** Admins cannot demote or remove themselves, so an org always keeps an admin. */
 export async function changeRole(orgId: string, actorId: string, userId: string, role: Role) {
+  refuseInDemo('people');
   if (actorId === userId) return { ok: false as const, error: 'You cannot change your own role.' };
   return prisma.$transaction(async (tx) => {
     const member = await tx.membership.findUnique({
@@ -152,6 +155,7 @@ export async function setPassword(
   userId: string,
   password: string,
 ) {
+  refuseInDemo('passwords');
   if (password.length < MIN_PASSWORD_LENGTH) {
     return {
       ok: false as const,
@@ -187,6 +191,7 @@ export async function setPassword(
  * alone.
  */
 export async function endSessions(orgId: string, actorId: string, userId: string) {
+  refuseInDemo('sessions');
   return prisma.$transaction(async (tx) => {
     const member = await tx.membership.findUnique({
       where: { orgId_userId: { orgId, userId } },
@@ -210,6 +215,7 @@ export async function endSessions(orgId: string, actorId: string, userId: string
  * and their API tokens for this organisation are revoked.
  */
 export async function removePerson(orgId: string, actorId: string, userId: string) {
+  refuseInDemo('people');
   if (actorId === userId) return { ok: false as const, error: 'You cannot remove yourself.' };
   return prisma.$transaction(async (tx) => {
     const member = await tx.membership.findUnique({

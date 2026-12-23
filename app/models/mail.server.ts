@@ -8,6 +8,7 @@ import { prisma } from '~/lib/db.server';
 import { enqueueJob, type JobHandler, type JobRun } from '~/lib/jobs.server';
 import { MailNotSent, mailSettings, sendMail } from '~/lib/mail.server';
 import { hashPassword } from '~/lib/password.server';
+import { refuseInDemo } from '~/lib/public-demo.server';
 import { inviteLimiter } from '~/lib/rate-limit.server';
 import { hashToken } from '~/lib/tokens.server';
 
@@ -98,6 +99,7 @@ export async function setPasswordByLink(
   password: string,
   now = new Date(),
 ): Promise<boolean> {
+  refuseInDemo('passwords');
   const link = await readLink(token, now);
   if (!link) return false;
   const passwordHash = await hashPassword(password);

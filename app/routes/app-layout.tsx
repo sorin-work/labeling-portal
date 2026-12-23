@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { data, Form, Link, NavLink, Outlet, useLocation } from 'react-router';
 
+import { DemoBar } from '~/components/demo';
 import { Flash } from '~/components/flash';
 
 import { cx } from '~/components/ui';
 import { beforeSignOut } from '~/components/use-draft-save';
+import { timeLeft } from '~/domain/public-demo';
 import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { consumeFlash } from '~/lib/flash.server';
@@ -14,7 +16,7 @@ import { unreadCount } from '~/models/notifications.server';
 import type { Route } from './+types/app-layout';
 
 export async function loader({ request }: Route.LoaderArgs) {
-  const { user, membership } = await requireUser(request, { clients: true });
+  const { user, membership, demo } = await requireUser(request, { clients: true });
   const org = await prisma.organization.findUniqueOrThrow({
     where: { id: membership.orgId },
     select: { name: true },
@@ -23,13 +25,20 @@ export async function loader({ request }: Route.LoaderArgs) {
   // one indexed count per page, for the signed-in organisation
   const unread = await unreadCount(user.id, membership.orgId, membership.role);
   return data(
-    { user, role: membership.role, orgName: org.name, flash: flash.message, unread },
+    {
+      user,
+      role: membership.role,
+      orgName: org.name,
+      flash: flash.message,
+      unread,
+      demo: demo ? { endsAt: demo.endsAt, left: timeLeft(demo.endsAt, new Date()) } : null,
+    },
     { headers: flash.headers },
   );
 }
 
 export default function AppLayout({ loaderData }: Route.ComponentProps) {
-  const { user, role, orgName, flash, unread } = loaderData;
+  const { user, role, orgName, flash, unread, demo } = loaderData;
   const links = [
     { to: '/client', label: 'Projects', show: can(role, 'followProjects') },
     { to: '/', label: 'Dashboard', show: role !== 'CLIENT' },
@@ -65,6 +74,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
       >
         Skip to content
       </a>
+      {demo && <DemoBar role={role} {...demo} />}
       <header className="border-b border-slate-200 bg-white">
         <div className="page-width mx-auto flex max-w-6xl items-center gap-2 px-4 py-3 sm:gap-6">
           <details className="relative sm:hidden">
@@ -128,9 +138,11 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
             <div className="text-xs text-slate-500">{ROLE_LABELS[role]}</div>
           </Link>
           {/* saves the open task, then empties what this tab keeps for it */}
-          <Form method="post" action="/logout" onSubmit={beforeSignOut}>
-            <button className="text-sm text-slate-500 hover:text-slate-800">Sign out</button>
-          </Form>
+          {!demo && (
+            <Form method="post" action="/logout" onSubmit={beforeSignOut}>
+              <button className="text-sm text-slate-500 hover:text-slate-800">Sign out</button>
+            </Form>
+          )}
         </div>
       </header>
       <main

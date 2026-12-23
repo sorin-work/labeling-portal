@@ -35,6 +35,9 @@ services:
       SEED_DEMO: ${SEED_DEMO:-true}
       # Lists the demo accounts on the sign-in page.
       SHOW_DEMO_LOGINS: ${SHOW_DEMO_LOGINS:-true}
+      # true makes this a demo for strangers from the internet, on a database
+      # that holds nothing else (docs/public-demo.md).
+      PUBLIC_DEMO: ${PUBLIC_DEMO:-false}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # The sign-in limits count per client address: the connection's own
       # address, or with this set to true the last X-Forwarded-For entry. Set
@@ -94,6 +97,7 @@ services:
     environment:
       DATABASE_URL: postgresql://labeling:labeling@db:5432/labeling?application_name=labeling-worker
       SESSION_SECRET: ${SESSION_SECRET:-}
+      PUBLIC_DEMO: ${PUBLIC_DEMO:-false}
       # the worker makes the calls, so it needs the same key as the app
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # it sends the webhooks too, and signs them

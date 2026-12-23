@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import { data, Form } from 'react-router';
 
+import { OffInDemo, useInDemo } from '~/components/demo';
 import { MailChoices } from '~/components/mail-choices';
 import { TokenScopes } from '~/components/token-scopes';
 import { Alert, Button, Card, Field, Input, PageHeader } from '~/components/ui';
@@ -9,6 +10,7 @@ import { requireUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '~/lib/password.server';
 import { can, ROLE_LABELS } from '~/lib/permissions';
+import { refuseInDemo } from '~/lib/public-demo.server';
 import { formatDateTime } from '~/lib/format';
 import { destroyUserSession, renewSessionCookie } from '~/lib/session.server';
 import { logActivity } from '~/models/activity.server';
@@ -235,6 +237,7 @@ export async function action({ request }: Route.ActionArgs) {
     return data<ActionData>({ mailMessage: 'Saved.' });
   }
   if (intent !== 'password') return data<ActionData>({ error: 'Unknown action.' }, { status: 400 });
+  refuseInDemo('passwords');
   const current = String(form.get('current') ?? '');
   const next = String(form.get('next') ?? '');
   const confirm = String(form.get('confirm') ?? '');
@@ -292,6 +295,14 @@ function tokensStillWork(count: number) {
 export default function Account({ loaderData, actionData }: Route.ComponentProps) {
   const { user, role, tokens, activeTokens, lifetimes, twoStep, teams, mail } = loaderData;
   const result = actionData as ActionData | undefined;
+  if (useInDemo()) {
+    return (
+      <div className="max-w-xl space-y-6">
+        <PageHeader title="Your account" subtitle={ROLE_LABELS[role]} />
+        <OffInDemo what={['passwords', 'two_step', 'tokens']} />
+      </div>
+    );
+  }
   return (
     <div className="max-w-xl space-y-6">
       <PageHeader title="Your account" subtitle={`${user.email} · ${ROLE_LABELS[role]}`} />

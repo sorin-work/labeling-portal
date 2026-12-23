@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { data, Form, Link, useNavigation } from 'react-router';
 
 import { AudienceFields } from '~/components/audience-fields';
+import { useInDemo } from '~/components/demo';
 import { DuplicateQuestion, PartlyCompared } from '~/components/duplicate-question';
 import { noImplicitSubmit } from '~/components/no-implicit-submit';
 import { PictureUploads } from '~/components/picture-uploads';
@@ -10,6 +11,7 @@ import { readAudience } from '~/domain/audience';
 import { duplicateNote, parseDuplicateChoice, type DuplicateReport } from '~/domain/duplicates';
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
 import { savedColumns } from '~/domain/model-columns';
+import { DEMO_IMPORT_BYTES, DEMO_IMPORT_ROWS } from '~/domain/public-demo';
 import { requiredFields } from '~/domain/task-schema';
 import { fileNote } from '~/domain/template';
 import { requireUser } from '~/lib/auth.server';
@@ -120,6 +122,9 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
   const question = result === settled ? undefined : result?.duplicates;
   const outdated = () => setSettled(result);
   const busy = navigation.state === 'submitting';
+  const most = useInDemo()
+    ? `${DEMO_IMPORT_ROWS} rows and ${DEMO_IMPORT_BYTES / 1024} KB in this demo`
+    : '5,000 rows and 5 MB';
   const more = result?.more ?? 0;
   const problems = (result?.errors?.length ?? 0) + more;
 
@@ -160,7 +165,7 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
         <Field
           label="File"
           htmlFor="file"
-          hint="CSV or TSV with a header row, JSON Lines (.jsonl), or a JSON array (.json). Up to 5,000 rows and 5 MB."
+          hint={`CSV or TSV with a header row, JSON Lines (.jsonl), or a JSON array (.json). Up to ${most}.`}
         >
           <input
             id="file"

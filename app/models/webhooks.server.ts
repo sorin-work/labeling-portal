@@ -15,6 +15,7 @@ import {
 import { prisma } from '~/lib/db.server';
 import { JobLater, type JobHandler, type JobRun } from '~/lib/jobs.server';
 import type { PageInfo } from '~/lib/pagination';
+import { refuseInDemo } from '~/lib/public-demo.server';
 import { openSecret, sealSecret } from '~/lib/secret-box.server';
 import {
   newWebhookSecret,
@@ -379,6 +380,7 @@ export async function createWebhook(
   input: WebhookInput,
   actorId: string,
 ): Promise<{ ok: true; id: string; secret: string } | { ok: false; error: 'full' }> {
+  refuseInDemo('webhooks');
   const secret = newWebhookSecret();
   const sealed = sealSecret(secret, 'webhook');
   return prisma.$transaction(async (tx) => {
@@ -421,6 +423,7 @@ async function change(
   id: string,
   write: (tx: Tx, webhook: Webhook) => Promise<unknown>,
 ): Promise<boolean> {
+  refuseInDemo('webhooks');
   return prisma.$transaction(async (tx) => {
     const webhook = await lockWebhook(tx, id);
     if (!webhook || webhook.projectId !== project.id) return false;

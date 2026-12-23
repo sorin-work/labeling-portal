@@ -105,6 +105,15 @@ export function trustProxy(): boolean {
 }
 
 /**
+ * Whether this installation is a demo for strangers (`PUBLIC_DEMO=true`, see
+ * docs/public-demo.md). It then holds nothing else: nobody gets into an
+ * organisation that the demo did not make.
+ */
+export function publicDemo(): boolean {
+  return process.env.PUBLIC_DEMO === 'true';
+}
+
+/**
  * The key of the language model service (`ANTHROPIC_API_KEY`), or null. With
  * no key nothing is ever sent there. It is read when it is needed and passed
  * to the client only: never stored, logged or shown.

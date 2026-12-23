@@ -8,6 +8,7 @@ import {
   verifyTotp,
 } from '~/domain/totp';
 import { prisma } from '~/lib/db.server';
+import { refuseInDemo } from '~/lib/public-demo.server';
 import { openSecret, sealSecret } from '~/lib/secret-box.server';
 
 import { logActivity } from './activity.server';
@@ -34,6 +35,7 @@ export function twoStepRequiredFor(role: Role, orgRequires: boolean): boolean {
 export async function startTwoStepSetup(
   userId: string,
 ): Promise<{ ok: true; secret: string } | { ok: false; error: string }> {
+  refuseInDemo('two_step');
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
     select: { totpEnabledAt: true },
@@ -67,6 +69,7 @@ export async function confirmTwoStepSetup(
 ): Promise<
   { ok: true; recoveryCodes: string[]; sessionVersion: number } | { ok: false; error: string }
 > {
+  refuseInDemo('two_step');
   const sealed = (
     await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { totpPending: true } })
   ).totpPending;
@@ -257,6 +260,7 @@ export async function resetTwoStep(orgId: string, actorId: string, userId: strin
  * until they set it up.
  */
 export async function setTwoStepRule(orgId: string, actorId: string, required: boolean) {
+  refuseInDemo('two_step');
   const actor = await prisma.user.findUniqueOrThrow({
     where: { id: actorId },
     select: { totpEnabledAt: true },
