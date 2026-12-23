@@ -47,7 +47,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     projectId: project.id,
     // the component only gets what it shows; the writers stay on the server
-    formats: exportFormatsFor(schema.kind).map(({ name, label, hint }) => ({ name, label, hint })),
+    formats: exportFormatsFor(schema).map(({ name, label, hint }) => ({ name, label, hint })),
     entities: schema.kind === 'ner',
     alignment,
     complete,

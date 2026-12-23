@@ -163,7 +163,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       move: manages ? await moveTargets(project.id) : null,
       gold: manages ? await openBatches(project.id) : null,
       export: can(role, 'exportLabels')
-        ? exportFormatsFor(schema.kind).map(({ name, label, hint }) => ({ name, label, hint }))
+        ? exportFormatsFor(schema).map(({ name, label, hint }) => ({ name, label, hint }))
         : null,
     },
   };

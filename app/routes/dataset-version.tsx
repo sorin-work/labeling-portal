@@ -80,7 +80,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     schema: JSON.stringify(schema, null, 2),
     /** what is different about the project's schema by now */
     schemaChanges: ready ? describeSchemaChange([version.schema, project.schema]) : [],
-    formats: exportFormatsFor(schema.kind).map(({ name, label, hint, needs }) => ({
+    formats: exportFormatsFor(schema).map(({ name, label, hint, needs }) => ({
       name,
       label,
       hint,
