@@ -113,6 +113,10 @@ describe('tags on the Members tab', () => {
     const data: Awaited<ReturnType<typeof membersLoader>> = {
       projectId: 'p1',
       clients: { open: true, mayExport: false, clients: [], candidates: [] },
+      practice: {
+        practised: 3,
+        hard: [{ id: 'x1', position: 2, tried: 3, wrong: 2 }],
+      },
       qualificationRequired: false,
       members: [
         {
@@ -124,6 +128,7 @@ describe('tags on the Members tab', () => {
           addedAt: new Date('2026-12-01'),
           tags: ['french', 'medical'],
           qualifiedAt: null,
+          practice: 'Practised 2 of 3, 1 right at once',
           reading: null,
           held: false,
           lastSubmittedAt: null,

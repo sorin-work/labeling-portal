@@ -79,6 +79,7 @@ function page(query = '', more: Partial<Data> = {}): Data {
         { id: 'b2', name: 'Batch 2', pausedAt: at, audience: null },
       ],
       gold: [{ id: 'b1', name: 'Batch 1', audience: null }],
+      practice: true,
       export: [{ name: 'jsonl', label: 'JSON Lines', hint: 'One task per line.' }],
     },
     ...more,
@@ -196,7 +197,12 @@ describe('the task table', () => {
   });
 
   it('gives reviewers the table without anything to select', async () => {
-    show(page('', { manages: false, actions: { move: null, gold: null, export: null } }));
+    show(
+      page('', {
+        manages: false,
+        actions: { move: null, gold: null, practice: false, export: null },
+      }),
+    );
     await screen.findByRole('table');
     expect(screen.queryByRole('checkbox', { name: 'Select task 1' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Select all/ })).toBeNull();

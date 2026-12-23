@@ -262,6 +262,16 @@ export async function clientWorld() {
       createdByName: pm.name,
     },
   });
+  // with its answer and the reason, which are for the people who learn from it
+  const practice = await prisma.practiceTask.create({
+    data: {
+      projectId: project.id,
+      position: 1,
+      data: { text: 'practice nobody outside may see' },
+      answer: { labels: ['positive'] },
+      explanation: 'An explanation nobody outside may see',
+    },
+  });
   // from a time before they were a client
   await prisma.notification.create({
     data: {
@@ -324,6 +334,7 @@ export async function clientWorld() {
       number: '1',
       sealed: 'none',
       uploadId: 'none',
+      practiceId: practice.id,
       '*': 'nowhere',
     } as Record<string, string>,
   };

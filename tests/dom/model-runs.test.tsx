@@ -274,7 +274,7 @@ describe('the tasks of a slice', () => {
       next: null,
       previous: null,
       first: true,
-      actions: { move: [], gold: [], export: [] },
+      actions: { move: [], gold: [], practice: true, export: [] },
     };
     const { container } = renderPage({
       path: 'quality/runs/:modelRunId/tasks',

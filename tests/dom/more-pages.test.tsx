@@ -81,6 +81,7 @@ function qualification(kind: Kind): Data<typeof qualificationLoader> {
       taskCount: 2,
     },
     justFailed: false,
+    practice: 2,
     instructionsHtml: '<p>Label each example.</p>',
     tasks: [
       { id: 'q1', data: KINDS[kind].data },
@@ -399,6 +400,17 @@ const entry = {
   madeBy: 'Ada',
   runId: null,
 };
+/** Two first tries at practice tasks, at the rate of the project. */
+const practiceBlock = {
+  projectId: 'p1',
+  projectName: 'Reviews',
+  payMode: 'PER_TASK' as const,
+  rateCents: 25,
+  tasks: 2,
+  seconds: 0,
+  amountCents: 50,
+};
+
 const reviewBlock = {
   projectId: 'p2',
   projectName: 'Severity',
@@ -449,13 +461,16 @@ const payouts: Data<typeof payoutsLoader> = {
       reviews: [reviewBlock],
       decisions: 4,
       reviewCents: 20,
+      practice: [practiceBlock],
+      practised: 2,
+      practiceCents: 50,
       entries: [entry],
       entryCents: -500,
-      balanceCents: -180,
+      balanceCents: -130,
     },
   ],
   totalCents: 0,
-  carriedCents: -180,
+  carriedCents: -130,
   waitingLines: 1,
   openBefore: { count: 2, from: '2026-10-31' },
   pending: 2,
@@ -514,6 +529,9 @@ describe('manager pages have no axe violations', () => {
         reviews: [{ ...reviewBlock, closedAt: null }],
         decisions: 4,
         reviewCents: 20,
+        practice: [{ ...practiceBlock, closedAt: null }],
+        practised: 2,
+        practiceCents: 50,
         entries: [{ ...entry, closedAt: null }],
         entryCents: -500,
       },
@@ -522,7 +540,7 @@ describe('manager pages have no axe violations', () => {
     await screen.findAllByText('Reviews');
     await expectAccessible();
     // below zero is nothing to pay, and it says so
-    expect(screen.getByText(/You do not have to pay anything back/).textContent).toContain('$1.80');
+    expect(screen.getByText(/You do not have to pay anything back/).textContent).toContain('$1.30');
     expect(screen.getByText(/October counted a batch twice/)).toBeTruthy();
     expect(
       screen.getByText('Payable for this period', { selector: 'div' }).nextSibling,
@@ -537,7 +555,9 @@ describe('manager pages have no axe violations', () => {
       'Ann gets $0.00',
     );
     expect(screen.getByText('4 decisions')).toBeTruthy();
-    expect(screen.getByText(/2 bonuses, corrections or paid reviews from before/)).toBeTruthy();
+    expect(
+      screen.getByText(/2 bonuses, corrections, paid reviews or paid practice tasks from before/),
+    ).toBeTruthy();
   });
 
   it('bonuses and corrections', async () => {
