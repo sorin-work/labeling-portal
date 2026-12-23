@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { SchemaUsage } from '~/domain/schema-diff';
 import {
@@ -23,7 +23,7 @@ import {
 import { cx } from '../ui';
 
 import { usedBy } from './changes';
-import { boxClass, Labelled, TickBox } from './fields';
+import { boxClass, Labelled, ProjectFormId, TickBox } from './fields';
 import type { EditOptions } from './use-task-builder';
 
 /** What a schema with labels in a tree says about them. */
@@ -148,6 +148,7 @@ export function LabelTreeEditor({
 
   // Lines that cannot be read are not in the draft, so the form is not to be
   // saved as if they were.
+  const form = useContext(ProjectFormId);
   const box = useRef<HTMLTextAreaElement>(null);
   const unread = from === 'lines' && lines !== current ? read.problems[0] : undefined;
   useEffect(() => {
@@ -195,6 +196,7 @@ export function LabelTreeEditor({
             <textarea
               {...control}
               ref={box}
+              form={form}
               rows={12}
               wrap="off"
               spellCheck={false}

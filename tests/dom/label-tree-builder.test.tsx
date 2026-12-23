@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { EMPTY_PROJECT, ProjectForm } from '~/components/project-form';
 import { outlineOf } from '~/domain/label-tree-text';
@@ -12,7 +12,11 @@ import { TREE, treeSchema } from '../unit/label-tree-fixture';
 import { expectAccessible } from './axe';
 import { renderPage } from './render';
 
-async function open(start: TaskSchema, usage: Partial<SchemaUsage> = {}) {
+async function open(
+  start: TaskSchema,
+  usage: Partial<SchemaUsage> = {},
+  posted: (schema: unknown) => void = () => {},
+) {
   renderPage({
     path: '/settings',
     url: '/settings',
@@ -28,6 +32,10 @@ async function open(start: TaskSchema, usage: Partial<SchemaUsage> = {}) {
       </>
     ),
     loaderData: null,
+    action: async ({ request }) => {
+      posted(JSON.parse(String((await request.formData()).get('schema'))));
+      return null;
+    },
   });
   await screen.findByRole('heading', { name: 'Task page' });
   return userEvent.setup();
@@ -71,7 +79,8 @@ describe('labels in a tree in the task builder', () => {
   });
 
   it('says what it does not understand and keeps the tree there was', async () => {
-    const user = await open(treeSchema());
+    const posted = vi.fn();
+    const user = await open(treeSchema(), {}, posted);
     write(lines(), 'Shoes\n    Boots\n  Sandals');
     fireEvent.blur(lines());
     expect(understood().textContent).toContain(
@@ -79,11 +88,14 @@ describe('labels in a tree in the task builder', () => {
     );
     expect(schema().labels).toEqual(TREE);
     // the form is not saved without what is written there
+    await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(lines().validity.valid).toBe(false);
+    expect(posted).not.toHaveBeenCalled();
     await user.click(lines());
     await user.keyboard('{Escape}');
     expect(lines().value).toBe(outlineOf(TREE));
-    expect(lines().validity.valid).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posted).toHaveBeenCalledWith(treeSchema()));
     expect(understood().textContent).not.toContain('Not used yet');
   });
 

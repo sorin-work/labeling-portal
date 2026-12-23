@@ -13,6 +13,7 @@ import type { WorkLayout } from '~/domain/work-layout';
 
 import { InstructionChangeFields } from './instructions/change-fields';
 import type { PreviewTask } from './builder/preview';
+import { ProjectFormId } from './builder/fields';
 import { TaskBuilder } from './builder/task-builder';
 import { useTaskBuilder, type TaskBuilderState } from './builder/use-task-builder';
 import { MarkdownBody } from './markdown';
@@ -114,7 +115,9 @@ export function ProjectForm({ allowTemplates, tasks, usage, ...props }: ProjectF
           />
         </Field>
       </div>
-      <TaskBuilder builder={builder} errors={errors} pickKind={allowTemplates} tasks={tasks} />
+      <ProjectFormId value={formId}>
+        <TaskBuilder builder={builder} errors={errors} pickKind={allowTemplates} tasks={tasks} />
+      </ProjectFormId>
       <ProjectSettingsFields
         {...props}
         formId={formId}
