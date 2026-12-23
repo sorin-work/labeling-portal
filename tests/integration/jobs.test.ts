@@ -156,14 +156,29 @@ describe('background jobs', () => {
   });
 
   it('a late run cannot undo what the newer run wrote', async () => {
-    const { handlers } = counting({ fail: true, waitMs: 30 });
+    // the handler of the first loop works until it is let go, however slow the machine is
+    let begun = () => {};
+    let letGo = () => {};
+    const working = new Promise<void>((resolve) => (begun = resolve));
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    const handlers: JobHandlers = {
+      test: {
+        async run() {
+          begun();
+          await held;
+          throw new Error('it broke');
+        },
+        async giveUp() {},
+      },
+    };
     await enqueueJob(prisma, { kind: 'test', payload: {}, runAt: now, maxAttempts: 5 });
-    // the first loop's lease is short and runs out while its handler still works
+    // its lease is short and runs out while it still works
     const first = processDueJobs(handlers, now, { workerId: 'a', leaseMs: 1, clock: () => now });
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await working;
     await prisma.job.updateMany({ data: { lastError: null } });
     const [taken] = await takeJobs(later(1), 'b');
     expect(taken.attempts).toBe(2);
+    letGo();
     await first;
     // the failure of attempt 1 did not put back the job that b holds now
     expect(await prisma.job.findFirstOrThrow()).toMatchObject({
