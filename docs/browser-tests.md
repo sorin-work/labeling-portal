@@ -58,10 +58,11 @@ some other database.
   up, import, label, send back, revise, approve, export, and read the file.
 - **`boxes.spec.ts`**, **`builder.spec.ts`**, **`stages.spec.ts`**,
   **`comments.spec.ts`**, **`sign-in.spec.ts`**, **`mail.spec.ts`**,
-  **`versions.spec.ts`** and **`set-up-first.spec.ts`**:
+  **`versions.spec.ts`**, **`error-page.spec.ts`** and **`set-up-first.spec.ts`**:
   boxes with the pointer and with keys, forms by dragging and with keys, two
   review stages, a question about a task, signing in, an invitation and
-  a forgotten password by mail, comparing two versions, and pages that need
+  a forgotten password by mail, comparing two versions, the number on an
+  error page, and pages that need
   something set up.
 
 The pages are looked at first, on the demo data as it was put in. The other

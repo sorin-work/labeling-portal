@@ -1438,7 +1438,9 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 - **Not here**: done and failed jobs other than daily ones and those of
   webhooks, automations and mail are never removed (one per import and one per
   checked submission; a run over a batch removes its own), and there is no page that
-  lists jobs.
+  lists all jobs. Admins see the failed ones of their organisation on `/server`.
+- **A new kind** needs a line in `domain/job-kinds.ts`: its words, and which
+  field of its payload leads to its organisation. A unit test asks for it.
 
 ## Language model checks
 
@@ -2011,6 +2013,48 @@ pure), `domain/work-signs.ts` (what each labeling kind brings, and the words),
   whole organisation. See "Audit trail" below.
 - Sign-in attempts are rate limited per email (ten failures per fifteen
   minutes). See "Rate limits".
+
+## Log, metrics and the page about the server
+
+How to use them is in [monitoring](monitoring.md). How they are made:
+
+- **One place prints.** `lib/log.server.ts` writes every line, and a lint rule
+  forbids `console` in the rest of `app/`. Callers pass fixed sentences and
+  values the code made up (an id of a job, a kind). `errorFields` in
+  `domain/log.ts` decides what is kept of an error: class, code, model and the
+  frames of the stack. The message is dropped, also from the head of the stack,
+  which repeats it. A class of ours whose messages are fixed sentences extends
+  `PlainError`, and then they are kept as `reason`.
+- **The id** is made in `lib/request-log.server.ts`, the first thing
+  `docker/server.mjs` runs after the static files. An `AsyncLocalStorage` holds
+  it while the request is answered, so whatever logs has it without being
+  passed it; a job has its own in the same way.
+- **On the error page** the id comes from a `meta` tag when the server sent the
+  page. After a link inside the app there is only the data, the router keeps
+  nothing of the answer but a plain "Unexpected Server Error", and
+  `components/request-id.tsx` reads the header as the answer comes in.
+- **The pattern of a route** comes from a tree made once from the routes of the
+  build (`domain/route-patterns.ts`). React Router's `matchRoutes` ranks all
+  routes at every call, about a millisecond with ours. A unit test compares the
+  two for every route. An address that cannot be decoded is refused before the
+  router gets it, because the router prints it.
+- **The text for Prometheus** is written by `domain/metrics.ts`, about a hundred
+  lines. `prom-client` would do it too, with a registry and numbers about Node
+  of its own; what is needed here is small, and every label being a value out
+  of a list in the code is easier to hold to without it.
+- **The pool** of connections is read from `pg_stat_activity`. Prisma had its own
+  numbers for it, which are deprecated and gone in its next version.
+- **Whose numbers.** `/metrics` is about the installation and asks for a token of
+  its own. `/server` is for an admin of one organisation: jobs, webhooks, mail
+  and calls to the language model are filtered by it in the queries
+  (`models/server-status.server.ts`), and what is about the whole server
+  (backups, whether jobs are done, how fast pages are) is said without a number
+  that tells how much others do.
+- **Indexes.** The migration `job_indexes` adds three with only the open and the
+  failed rows. Prisma's schema cannot say that, so they are only there.
+- `tests/integration/request-log.test.ts` runs the app behind its web server and
+  calls every route with marked values, good ones and ones that break, then
+  looks for the marks in everything that was printed and in `/metrics`.
 
 ## Progress and forecast
 
