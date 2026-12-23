@@ -24,8 +24,12 @@ COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/build ./build
 COPY --from=build --chown=node:node /app/prisma ./prisma
-# the seed script reuses the domain logic (consensus, gold scoring)
+# the seed script reuses the domain logic (consensus, gold scoring) and makes
+# its version of a dataset as the app does; tsconfig.json says what `~` is
+COPY --from=build --chown=node:node /app/tsconfig.json ./
 COPY --from=build --chown=node:node /app/app/domain ./app/domain
+COPY --from=build --chown=node:node /app/app/models ./app/models
+COPY --from=build --chown=node:node /app/app/lib ./app/lib
 COPY --chown=node:node docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 # where the entrypoint keeps a generated SESSION_SECRET; a volume in compose
 RUN mkdir -p /app/data && chown node:node /app/data
