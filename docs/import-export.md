@@ -432,6 +432,66 @@ could move from train to test. They can be chosen again only when every version
 of the project has been deleted. The shares are met approximately, better the
 more tasks there are.
 
+### Exports on a schedule
+
+Where the server has a [storage for files](files.md#setting-it-up), a project can
+write exports there by itself. The Export tab lists them;
+`/projects/:id/export/schedules/new` makes one, and so does the export dialog of
+the task table with the filter it shows. Whoever may export labels may do this.
+What is in a file, and how annotators are named in it, is the same as when
+somebody downloads the export with the same choices.
+
+**When.** Every day, Monday to Friday, one day of the week or one day of the
+month, at a full hour in UTC. A month without a 31st has it on its last day. When
+the server was off at the time, the file is written once after it is back, not
+once for every time that was missed. A draft or an archived project writes
+nothing. Any export can also be started by hand or by an
+automation ("When a batch is done, then write the scheduled export"), and one
+that is only started that way needs no days.
+
+**Where.** `exports/<project>/<export>/` in the folder or the bucket, under a name
+with the project, the date, the time in UTC and the format:
+
+```
+exports/cm5…/cm7…/street-signs-2026-12-28-0600.csv
+exports/cm5…/cm8…/street-signs-2026-12-28-0600-new.jsonl
+exports/cm5…/cm8…/street-signs-2026-12-28-0600-new.jsonl.taken-back.csv
+```
+
+A file is there completely or not at all. The page of the export lists them with
+size and tasks, and gives them to who may export labels
+(`GET /projects/:id/export/files/:fileId`, with `?part=taken-back` for the second
+file). Each download is in the audit trail. Files are removed after the number of
+days the export says, 90 unless changed, and with the export itself. Who takes
+them from the storage directly is up to the storage: give a program that
+collects them a key of its own that can only read `exports/`.
+
+**Only what is new.** The first file holds every finished task. Each later one
+holds
+
+- the tasks that were finished since, and
+- those whose result is another one than the files have said so far: another
+  label, a settled disagreement, a corrected answer, a new review.
+
+A task is there as a whole, as in a full export, so whoever collects the files
+replaces what they have under its `task_id`. A second file,
+`<name>.taken-back.csv`, names the tasks of earlier files that no longer count,
+with `task_id`, `external_id` and `reason`: `opened again`, `deleted`, or `no
+longer in the filter`. Apply it as well: remove these rows. A task that is
+finished again later is in a file again. When nothing is new no file is written,
+and the list says so.
+
+What is new is found by comparing the results with what the files said, not by
+dates. So a change that is saved at the very moment a file is written is in this
+file or in the next one, never in both and never in neither. A new name for a
+batch is no change of a result. "Start over" lets the next file hold everything
+again.
+
+**When it fails.** A file that cannot be written is tried twice more within a few
+minutes. Then the list says why, and nothing counts as told: the next file has it.
+After two failures in a row the admins and project managers get a notice, once
+until a file was written again. The export stays on.
+
 ### JSON Lines
 
 One object per task:

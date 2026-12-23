@@ -70,6 +70,9 @@ tests/browser/      the main path and every page in Chromium (browser-tests.md)
 | `DatasetItem`          | A task in a version, pointing at its result; a gap once it is gone   |
 | `DatasetResult`        | What a version holds of a task, once per distinct result             |
 | `DatasetAnswer`        | An answer versions point at, once per project however often it is so |
+| `ExportSchedule`       | An export a project writes to the file storage by itself             |
+| `ExportRun`            | One file of it: its name, size and tasks, or why there is none       |
+| `ExportSent`           | What "only what is new" files have said of a task, as a hash         |
 
 ## Task lifecycle
 
@@ -1366,9 +1369,10 @@ it is due (`runAt`), the attempts so far out of `maxAttempts`, a lease
 code is `app/lib/jobs.server.ts`; the kinds and their handlers are
 `JOB_HANDLERS` in `app/models/jobs.server.ts`: `prelabel`, `llm-check`,
 `llm-suggest`, `task-hashes`, `webhook`, `automation`, `automation-time`,
-`work-signs`, `dataset-version`, `files-unused`, `mail-invite`, `mail-reset`,
+`work-signs`, `dataset-version`, `files-unused`, `export-time`, `export-run`,
+`mail-invite`, `mail-reset`,
 `mail-notices`, `mail-org-day`, and `forecast`, `webhook-cleanup`,
-`automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup` and
+`automation-day`, `work-signs-day`, `dataset-sweep`, `files-cleanup`, `export-day` and
 `mail-day`, which run once a day.
 
 - **Adding.** `enqueueJob(tx, ...)` takes the transaction of the change the
@@ -1390,7 +1394,7 @@ code is `app/lib/jobs.server.ts`; the kinds and their handlers are
   lock order (task, then assignment) is not touched; the prelabel handler
   keeps that order in its own writes.
 - **Beside.** Jobs of one take run one after the other. A kind marked
-  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`) spends its time waiting for another service, so its
+  `beside` (`llm-check`, `llm-suggest`, `dataset-version`, `dataset-sweep`, `export-run`, `export-day`) spends its time waiting for another service, so its
   jobs of one take run at the same time and next to the others. Otherwise ten
   slow calls would hold up an import, and the leases of the last ones would
   run out before their turn. The loop still waits for the whole take: at most
@@ -2359,6 +2363,7 @@ after the settings save has committed and do not hold the project row.
 | An automation that tells someone                | whom it names, never annotators              |
 | A proposal of an automation                     | the admins and managers, not who it is about |
 | An automation that turned itself off            | who made it, or else admins and managers     |
+| A scheduled export that failed twice in a row   | the organisation's admins and managers       |
 | A pay line that counts, or a minus carried over | the person whose pay it is                   |
 | A pay line that waits for a second admin        | the admins who may approve it                |
 | A pay line approved or declined                 | the admin who made it                        |
@@ -2485,7 +2490,9 @@ turns an entry into the sentence both pages show, and covers every action.
   table, the pay report, the results by model and the results of a quality audit;
   the columns that name the models; project templates
   saved, imported, renamed, removed and downloaded; versions of the dataset
-  made, renamed, deleted and downloaded. Tasks settled in adjudication or sent there by hand are
+  made, renamed, deleted and downloaded; scheduled exports made, changed,
+  switched, started and removed, each file they wrote and each one somebody
+  downloaded. Tasks settled in adjudication or sent there by hand are
   recorded too (item 11), and so are comments a manager removed; and
   automations made, changed, switched and removed, what each of them did, and
   what managers decided about their proposals; and what a manager did with a
@@ -2495,7 +2502,8 @@ turns an entry into the sentence both pages show, and covers every action.
   made and decided on are in it with their amount, and so is a change of the
   amount from which a second admin is needed; the reason stays with the line,
   which is kept as long. An automation has no account:
-  its entries have no `actorId` and name it in `actorName`.
+  its entries have no `actorId` and name it in `actorName`. Neither has a scheduled
+  export.
 - **A settings save** keeps `detail.changes`, a map from field name to
   `[before, after]` (`settingsChanges`). `instructions` holds the two lengths,
   not the text; `detail.instructionsVersion` names the version that has it. `schema` holds the two schemas, as item 2 wrote it, and is
@@ -2585,6 +2593,56 @@ comparing are in `domain/dataset-versions.ts`).
   background, a download as JSON Lines 7 s (28 MB, against 14 s for the live
   export), the counts of a comparison 0.2 s, and any page of it 0.15 s. Four
   versions, one of them after half of the labels changed, took 85 MB.
+
+## Exports on a schedule
+
+What users see of it is in
+[importing and exporting](import-export.md#exports-on-a-schedule).
+`domain/scheduled-exports.ts` has the times, names and sentences,
+`models/scheduled-exports.server.ts` the exports and what starts one,
+`models/export-files.server.ts` the writing, handing out and removing.
+
+- **In whose name.** The project's. An export has the name of who made it and no
+  relation to them, so it runs on when they leave. What it may write is what the
+  right `exportLabels` gives, the same code as a download (`exportTasks` and the
+  writers of `domain/export.ts`), and the audit trail names the export.
+- **The clock.** `nextAt` is the next time, and an `export-time` job is due then.
+  It counts the following time from now and not from the time that was due, so
+  days without a server give one file. The job does nothing when `nextAt` is
+  another time by then, so changing, switching off and on leave old jobs without
+  effect. `export-day` adds a job that got lost, once a day.
+- **Starting** (`startRun`) writes an `ExportRun` with its key in the storage. A
+  second try has the same key, so it replaces a file and never adds one. An event
+  (`eventKey`: a time, a form, a run of an automation) starts one run. While one
+  waits nothing else is started, since it will read all there is; while one is at
+  work the next one waits for it.
+- **Writing.** One repeatable-read transaction reads everything, and
+  `FileStorage.prepare` brings it to the storage piece by piece: a hidden file next
+  to the target in a folder, a multipart upload in a bucket with one part in
+  memory. A second, short transaction holds the job row, the export and the run,
+  writes down what was sent and calls `place()` last, which renames the file or
+  puts the parts together. An attempt whose job was taken over does not get that
+  far. A process that stops between `place()` and the commit leaves a file that
+  the next try replaces.
+- **What is new.** `RESULT_MARK` is a hash, made by the database, of all an export
+  says about a result. `ExportSent` keeps the mark the files have told. The next
+  file has the tasks whose mark is another one, and the second file those of
+  `ExportSent` that are not among the finished tasks of the filter any more.
+  Times would not do: a transaction that commits late carries an earlier time, and
+  a deletion has none. `taskChanged` would not do either, since it is not called
+  for a deletion, a task that moves out of the filter, or an answer that changes
+  while the consensus stays. A new thing in the export that belongs to a result
+  has to go into the mark, and then every task is new once. The ids and marks of
+  what is new are held in memory, some 200 bytes a task.
+- **Errors.** The storage throws `StorageProblem`s and system errors;
+  `storageProblem` turns them into sentences without paths, hosts or keys, and
+  anything else is logged and shown as "something went wrong". Only that text is
+  kept, on the run and on the job.
+- **The end of a file.** `export-day` removes files after `keepDays`, those of
+  failed runs, and those of removed exports, whose rows go with them. The object
+  goes first and the row says so after it. Lines without a file go after a year.
+- **Copies.** "Duplicate project" and templates take no exports along: whether
+  data leaves by itself is decided per project.
 
 ## JSON API
 
