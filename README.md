@@ -341,7 +341,7 @@ npm run dev              # http://localhost:4421
 | `E2E_DATABASE_URL`       | local `labeling_e2e`  | Database for the browser tests (it is emptied at every run)             |
 | `WEB_PORT`               | `4421`                | Host port for the compose setup                                         |
 | `TOTP_KEY`               | dev-only value        | Encrypts two-step and webhook secrets; both need it (16+) in production |
-| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` names the client, not socket   |
+| `TRUST_PROXY`            | `false`               | `true` behind a proxy: `X-Forwarded-For` and `-Proto` are believed      |
 | `JOBS_IN_WEB`            | `true`                | `false` leaves the background jobs to the `worker` service              |
 | `ANTHROPIC_API_KEY`      | (empty)               | Claude API key for the language model features; empty: nothing is sent  |
 | `PUBLIC_URL`             | (empty)               | Where people reach the app, for the links in webhooks and mails         |
@@ -695,6 +695,10 @@ More detail: [architecture](docs/architecture.md),
 - **Integration tests fail with "database does not exist"**: create the test
   database (`createdb labeling_test`) or use `docker-compose.dev.yml`, which
   creates it on first start, and point `TEST_DATABASE_URL` at it.
+- **Drafts, comments or uploads answer 403 (`cross_origin`) behind HTTPS**: the
+  server takes the request for plain HTTP and so for one from another site.
+  Set `TRUST_PROXY=true`, and have the proxy send `X-Forwarded-Proto` and the
+  `Host` the browser used. Caddy does both by itself.
 - **"Too many attempts" on sign-in**: ten wrong passwords lock that email
   from that client address for fifteen minutes (three while the email is
   being guessed at from many places), and the right password from another

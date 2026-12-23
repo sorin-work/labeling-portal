@@ -2100,7 +2100,9 @@ and edits per person per ten minutes), and `forgot`, `forgot-address`,
   peer, which `docker/server.mjs` (the production server, in place of
   `react-router-serve`, with the same static files and log) puts in the load
   context as `clientAddress`. With `TRUST_PROXY=true` it is the last
-  `X-Forwarded-For` entry instead; without it no header is believed. Behind a
+  `X-Forwarded-For` entry instead; without it no header is believed. The same
+  setting makes `X-Forwarded-Proto` the scheme of `request.url`, which
+  `requireSameOrigin` compares the calls of the pages with. Behind a
   proxy without `TRUST_PROXY` every client has the proxy's address, so one
   attacker can lock the owner out for fifteen minutes. Where there is no
   peer (the development server, tests) the address is `unknown` and the
