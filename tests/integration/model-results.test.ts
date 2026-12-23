@@ -47,7 +47,9 @@ const COLUMNS = { a: 'written_by_a', b: 'written_by_b' };
 
 /** Names that nothing else in the app contains. */
 const [FALCON, HERON, OSPREY] = ['falcon-7q', 'heron-9z', 'osprey-3x'];
-const SECRETS = [FALCON, HERON, OSPREY, COLUMNS.a, COLUMNS.b];
+/** The name of a model run (docs/architecture.md), and in its answers. */
+const MODEL_RUN = 'gyrfalcon-run';
+const SECRETS = [FALCON, HERON, OSPREY, COLUMNS.a, COLUMNS.b, MODEL_RUN];
 
 const row = (a: string | null, b: string | null, more: object = {}) => ({
   [schema.promptField]: 'What is a tide?',
@@ -592,6 +594,26 @@ async function busy() {
     include: { returns: true },
   });
 
+  // answers of a model to these tasks, which are for managers alone
+  const modelRun = await prisma.modelRun.create({
+    data: {
+      projectId: s.project.id,
+      name: MODEL_RUN,
+      scope: 'PROJECT',
+      state: 'READY',
+      fileName: 'answers.jsonl',
+      requestKey: 'model-run-1',
+      createdById: pm.id,
+      createdByName: 'Pat',
+      answers: {
+        create: [claimed, returned, accepted, waiting, stuck, finished].map((task) => ({
+          taskId: task.id,
+          answer: { ...answer('B'), rationale: MODEL_RUN },
+        })),
+      },
+    },
+  });
+
   const assignments = [claim.assignment, own.assignment, back, second, pending, done];
   const values: Record<string, string[]> = {
     projectId: [s.project.id, test.id],
@@ -605,6 +627,7 @@ async function busy() {
     returnId: verdict.returns.map((r) => r.id),
     userId: [ann.id],
     runId: ['none'],
+    modelRunId: [modelRun.id],
     templateId: ['none'],
     automationId: ['none'],
     webhookId: ['none'],
@@ -617,7 +640,8 @@ async function busy() {
     ...assignments.map((a) => `?assignmentId=${a.id}`),
     `?taskId=${returned.id}`,
   ];
-  const queries = { views: ['', `?${query}&view=${view.id}`], places };
+  const slice = new URLSearchParams({ run: JSON.stringify([modelRun.id, ['wrong']]) });
+  const queries = { views: ['', `?${query}&view=${view.id}`, `?${slice}`], places };
   return {
     ...s,
     client,
