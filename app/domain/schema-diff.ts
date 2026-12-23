@@ -311,7 +311,7 @@ function treeChanges(
     }
     return where;
   };
-  const use = (n: number) => `${answers(n)} ${n === 1 ? 'uses' : 'use'} it`;
+  const using = (n: number) => `${answers(n)} ${n === 1 ? 'uses' : 'use'} it`;
 
   const converted = isTree(before.labels) !== isTree(after.labels);
   if (converted) {
@@ -342,7 +342,7 @@ function treeChanges(
       breaking(
         field,
         `removed the label “${old.path(id)}”`,
-        `the label “${old.path(id)}” (id ${id}) cannot be removed while ${use(used)} (${places(where)})${keptHistory(where)}; it can be renamed or moved, as long as it keeps its id`,
+        `the label “${old.path(id)}” (id ${id}) cannot be removed while ${using(used)} (${places(where)})${keptHistory(where)}; it can be renamed or moved, as long as it keeps its id`,
         used,
       ),
     );
@@ -393,7 +393,7 @@ function treeChanges(
       breaking(
         field,
         `put labels under “${now.path(id)}”`,
-        `“${now.path(id)}” cannot get labels under it while ${use(used)} (${places(where)})${keptHistory(where)}, unless an answer may stop at a branch`,
+        `“${now.path(id)}” cannot get labels under it while ${using(used)} (${places(where)})${keptHistory(where)}, unless an answer may stop at a branch`,
         used,
       ),
     );
