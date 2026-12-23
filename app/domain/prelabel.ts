@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { validateAnswer, type Answer } from './answers';
 import { describeConversation } from './conversation';
 import { describeForm } from './form-answer';
-import { parseConversationAnswer, parseFormAnswer, parseGold } from './gold';
+import { decode, parseConversationAnswer, parseFormAnswer, parseGold } from './gold';
 import { answerLabels, findLabel, isTree, labelIds, labelText, mayAnswer } from './label-tree';
+import { describeRanking, validateRanking } from './ranking';
 import type { ClassificationSchema, SchemaKind, TaskSchema } from './task-schema';
 
 /**
@@ -299,6 +300,8 @@ export function parsePrediction(
       return parseFormAnswer(schema, raw, 'suggestion');
     case 'conversation':
       return parseConversationAnswer(schema, data, raw, 'suggestion');
+    case 'ranking':
+      return validateRanking(schema, data, decode(raw), 'suggestion');
     case 'text_classification':
     case 'image_classification':
     case 'ner':
@@ -343,5 +346,7 @@ export function describeSuggestion(
       return describeForm(schema, answer);
     case 'conversation':
       return describeConversation(schema, answer);
+    case 'ranking':
+      return describeRanking(schema, answer, data);
   }
 }

@@ -1,5 +1,7 @@
 import { MAX_TAGS } from '~/domain/conversation-schema';
 import { isTree, labelIds, type LabelSet } from '~/domain/label-tree';
+import { MAX_RESPONSES } from '~/domain/ranking-schema';
+import { MAX_RUBRIC } from '~/domain/rubric';
 import { attributeUse, type SchemaUsage } from '~/domain/schema-diff';
 import { ENTITY_COLORS } from '~/domain/palette';
 import {
@@ -72,7 +74,7 @@ export function KindEditor({
 
   /** Labels and entity types: names, with whatever else a row has beside them. */
   const nameList = <T,>(list: {
-    field: 'labels' | 'entities' | 'tags';
+    field: 'labels' | 'entities' | 'tags' | 'responseFields';
     legend: string;
     noun: string;
     hint: string;
@@ -96,6 +98,7 @@ export function KindEditor({
       labels?: LabelSet;
       entities?: Named[];
       tags?: string[];
+      responseFields?: string[];
       kind?: string;
     };
     const lost =
@@ -548,6 +551,61 @@ export function KindEditor({
             />
             {about('scale')}
           </div>
+        </div>
+      );
+    }
+    case 'ranking': {
+      const { responseFields } = draft;
+      return (
+        <div className="space-y-5">
+          {column('promptField', 'Column with the prompt', COLUMN_HINT)}
+          {nameList<string>({
+            field: 'responseFields',
+            legend: 'Columns with the responses',
+            hint: 'One column for each response. A row can leave some empty as long as two are there. Annotators see letters in an order of their own and not these names, but reviewers do see them: do not put the name of a model in one.',
+            noun: 'response',
+            max: MAX_RESPONSES,
+            items: responseFields,
+            nameOf: (field) => field,
+            named: (name, before) =>
+              name === '' && before === undefined
+                ? freshId(`response_${responseFields.length + 1}`, responseFields)
+                : name,
+          })}
+          <div>
+            <TickBox
+              label="Two responses can share a place"
+              checked={draft.allowTies ?? true}
+              onChange={(allowTies) => set({ allowTies })}
+            />
+            {about('allowTies')}
+          </div>
+          <div>
+            <RatingList
+              legend="Rubric"
+              hint="Every response gets a score from 1 to 5 on each of these. Leave it empty to ask for the order alone."
+              items={draft.dimensions ?? []}
+              problems={problems}
+              field="dimensions"
+              max={MAX_RUBRIC}
+              stored={(key) => usedBy(usage?.dimensions.get(key))}
+              say={builder.say}
+              onChange={(items, options) => set({ dimensions: items }, options)}
+            />
+            {about('dimensions')}
+          </div>
+          <NumberBox
+            label="Shortest reason (characters)"
+            hint="0 makes the reason optional. Empty is 20."
+            value={draft.minRationaleLength}
+            min={0}
+            max={2000}
+            placeholder="20"
+            problem={problemAt(problems, ['minRationaleLength'])}
+            onChange={(minRationaleLength) =>
+              set({ minRationaleLength }, { tag: 'minRationaleLength' })
+            }
+          />
         </div>
       );
     }

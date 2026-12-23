@@ -69,6 +69,7 @@ import {
   takeBackSubmission,
 } from '~/models/queue.server';
 import { pageTaskData } from '~/models/files.server';
+import { ownOrderData } from '~/models/ranking-order.server';
 import { workView } from '~/models/work-layout.server';
 
 import type { Route } from './+types/work';
@@ -103,9 +104,15 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   // A suggested answer, shown as a suggestion: it is the answer only once the
   // annotator takes it. Read like a draft, so a schema edit since cannot
   // offer something the schema refuses.
-  // without the columns that say which model wrote what
-  const data = withoutModels(project, task.data);
   const suggestion = fitDraft(schema, task.data, task.suggestion).answer;
+  // without the columns that say which model wrote what
+  const shown = await ownOrderData(
+    user.id,
+    project,
+    schema,
+    task,
+    withoutModels(project, await pageTaskData(user.id, project, task)),
+  );
   const lastSubmission = await prisma.assignment.findFirst({
     where: { projectId: project.id, userId: user.id, status: 'SUBMITTED' },
     orderBy: { submittedAt: 'desc' },
@@ -151,11 +158,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     task: {
       ref: assignmentRef(assignment.id),
       batch: task.batch.name,
-      data: withoutImportId(withoutModels(project, await pageTaskData(user.id, project, task))),
+      data: withoutImportId(shown),
     },
     suggestion: suggestion && {
       answer: suggestion,
-      text: describeSuggestion(schema, data, suggestion),
+      text: describeSuggestion(schema, shown, suggestion),
       // taken already, before a reload
       taken: assignment.fromSuggestion,
     },

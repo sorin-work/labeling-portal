@@ -16,6 +16,7 @@ import type {
   ConversationAnswer,
   FormAnswer,
   NerAnswer,
+  RankingAnswer,
 } from './answers';
 import { namedAttributes, type WithAttributes } from './attributes';
 import { ratingOf, turnsOf } from './conversation';
@@ -23,7 +24,8 @@ import type { Dimension } from './conversation-schema';
 import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
 import { readOptionalNumber } from './form-fields';
 import { isTree, labelText, outline } from './label-tree';
-import { imageFields, type TaskSchema } from './task-schema';
+import { letterOf, scoreOf } from './ranking';
+import { imageFields, type RankingSchema, type TaskSchema } from './task-schema';
 
 /** The models a manager can choose from; the first is the default. */
 export const LLM_MODELS = [
@@ -336,6 +338,32 @@ function readableAttributes(schema: TaskSchema, object: WithAttributes) {
   return named.length > 0 ? { attributes: Object.fromEntries(named) } : {};
 }
 
+/** The rationale names responses by the letters its author saw, so those are sent as well. */
+function readableRanking(schema: RankingSchema, answer: RankingAnswer): object {
+  const { ranking, rationale, shown } = answer;
+  return {
+    best_first: ranking,
+    ...(shown
+      ? {
+          called_in_the_rationale: Object.fromEntries(
+            shown.map((field, i) => [field, `Response ${letterOf(i)}`]),
+          ),
+        }
+      : {}),
+    ...(schema.dimensions.length > 0
+      ? {
+          scores_from_1_to_5: ranking.flat().map((field) => ({
+            response: field,
+            ...Object.fromEntries(
+              schema.dimensions.map((d) => [d.label, scoreOf(answer, field, d.key) ?? null]),
+            ),
+          })),
+        }
+      : {}),
+    rationale,
+  };
+}
+
 /** An answer with what its numbers stand for: a span carries its text. */
 function readableAnswer(schema: TaskSchema, data: Record<string, unknown>, answer: Answer): object {
   switch (schema.kind) {
@@ -405,6 +433,8 @@ function readableAnswer(schema: TaskSchema, data: Record<string, unknown>, answe
       };
     case 'pairwise':
       return answer;
+    case 'ranking':
+      return readableRanking(schema, answer as RankingAnswer);
   }
 }
 
@@ -430,6 +460,7 @@ function readableTask(schema: TaskSchema, data: Record<string, unknown>): Record
     case 'pairwise':
     case 'bbox':
     case 'form':
+    case 'ranking':
       return { ...data };
   }
 }

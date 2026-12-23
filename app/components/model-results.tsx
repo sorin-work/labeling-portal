@@ -11,6 +11,7 @@ import {
   type SideCount,
   type Standing,
 } from '~/domain/model-results';
+import type { RankingResults } from '~/domain/ranking-results';
 
 import { Alert } from './ui';
 
@@ -233,6 +234,112 @@ function leftOut(results: ModelResults): string[] {
   ];
 }
 
+function counted({ answers, tasks }: { answers: number; tasks: number }): string {
+  return `${count(answers, 'accepted answer')} to ${count(tasks, 'task')}. Each answer counts as it stands after review; gold tasks and test questions are left out.`;
+}
+
+function TooManyNames({ names }: { names: number }) {
+  return (
+    <Alert tone="info">
+      The columns hold {names.toLocaleString('en-US')} different names. With more than {MAX_MODELS}{' '}
+      they most likely do not say which model it was. Check the columns in the settings, or look at
+      a part of the tasks.
+    </Alert>
+  );
+}
+
+const place = (value: number) => value.toFixed(2);
+
+/** The results of a ranking: where each model came, on average. */
+export function RankingResultsView({
+  results,
+  dimensions,
+}: {
+  results: RankingResults;
+  dimensions: Array<{ key: string; label: string }>;
+}) {
+  if (results.tooMany) return <TooManyNames names={results.names} />;
+  const range = (value: Range | null, tasks: number, write: (value: number) => string) => (
+    <span className="block whitespace-nowrap text-xs text-slate-500">
+      {value ? span(value, write) : tasks < ENOUGH_TASKS ? 'too few tasks' : 'the same every time'}
+    </span>
+  );
+  return (
+    <div className="space-y-6">
+      <div className="space-y-1 text-sm text-slate-600">
+        <p>{counted(results)}</p>
+        {results.unnamed > 0 && (
+          <p>
+            {count(results.unnamed, 'response')} came from a row that does not say which model it
+            was. The others keep their places beside {results.unnamed === 1 ? 'it' : 'them'}.
+          </p>
+        )}
+      </div>
+      {results.models.length > 0 && (
+        <section className="space-y-3">
+          <h3 className={HEADING}>Order of the models</h3>
+          {results.uneven && (
+            <Alert tone="info">
+              The tasks do not all have the same number of responses, so an average place of 2 can
+              mean second of six or last of two. Go by the share a model was placed above.
+            </Alert>
+          )}
+          <Table
+            label="Order of the models"
+            head={['Model', 'Average place', 'Came first', 'Placed above', 'Responses', 'Tasks']}
+          >
+            {results.models.map((m) => (
+              <tr key={m.model}>
+                <th scope="row" className={ROW_HEAD}>
+                  {m.model}
+                </th>
+                <td className={TD}>
+                  <span className="font-medium">{place(m.place)}</span>
+                  {range(m.places, m.tasks, place)}
+                </td>
+                <td className={TD}>
+                  <span className="font-medium">{pct(m.first)}</span>
+                  {range(m.firsts, m.tasks, pct)}
+                </td>
+                <td className={TD}>{pct(m.above)}</td>
+                <td className={TD}>{m.responses}</td>
+                <td className={TD}>{m.tasks}</td>
+              </tr>
+            ))}
+          </Table>
+          <details className="text-sm text-slate-600">
+            <summary className="cursor-pointer font-medium text-slate-700">
+              How to read this
+            </summary>
+            <div className="mt-2 max-w-prose space-y-2">
+              <p>
+                <strong>Average place</strong> is 1 for a model that always came first. Two that
+                share a place get the mean of the places they fill, so two that share the first both
+                have 1.5.
+              </p>
+              <p>
+                <strong>Came first</strong> is the share of its responses that did. A first place
+                that two share counts one half for each.
+              </p>
+              <p>
+                <strong>Placed above</strong> is the share of the other responses of the same tasks
+                that people put below it, with a shared place as one half. The table is in this
+                order.
+              </p>
+              <p>
+                <strong>The ranges</strong> say how far chance alone could move a number, with the
+                tasks as what was drawn (95%). When those of two models overlap, the answers may not
+                settle which is better. Under {ENOUGH_TASKS} tasks a model gets none.
+              </p>
+            </div>
+          </details>
+        </section>
+      )}
+      <Scores scores={results.scores} dimensions={dimensions} />
+    </div>
+  );
+}
+
 export function ModelResultsView({
   results,
   dimensions,
@@ -245,20 +352,13 @@ export function ModelResultsView({
   return (
     <div className="space-y-6">
       <div className="space-y-1 text-sm text-slate-600">
-        <p>
-          {count(results.answers, 'accepted answer')} to {count(results.tasks, 'task')}. Each answer
-          counts as it stands after review; gold tasks and test questions are left out.
-        </p>
+        <p>{counted(results)}</p>
         {notes.map((note) => (
           <p key={note}>{note}</p>
         ))}
       </div>
       {tooMany ? (
-        <Alert tone="info">
-          The two columns hold {results.models.toLocaleString('en-US')} different names. With more
-          than {MAX_MODELS} they most likely do not say which model it was. Check the columns in the
-          settings, or look at a part of the tasks.
-        </Alert>
+        <TooManyNames names={results.models} />
       ) : (
         <>
           {groups.length > 0 && (

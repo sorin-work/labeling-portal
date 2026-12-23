@@ -10,7 +10,7 @@ import { Alert, Button, Card, Field, Input } from '~/components/ui';
 import { readAudience } from '~/domain/audience';
 import { duplicateNote, parseDuplicateChoice, type DuplicateReport } from '~/domain/duplicates';
 import { MAX_UPLOAD_BYTES, type ImportError } from '~/domain/import';
-import { savedColumns } from '~/domain/model-columns';
+import { listColumns, savedColumns } from '~/domain/model-columns';
 import { DEMO_IMPORT_BYTES, DEMO_IMPORT_ROWS } from '~/domain/public-demo';
 import { requiredFields } from '~/domain/task-schema';
 import { fileNote } from '~/domain/template';
@@ -99,8 +99,8 @@ export async function action({ request, params }: Route.ActionArgs) {
   const about = !models
     ? ''
     : models.unnamed === 0
-      ? ` Annotators and reviewers do not see ${models.columns.a} and ${models.columns.b}.`
-      : ` ${models.unnamed} ${models.unnamed === 1 ? 'row of the file does' : 'rows of the file do'} not say in ${models.columns.a} and ${models.columns.b} which models wrote the two sides, so the results by model leave ${models.unnamed === 1 ? 'it' : 'them'} out. Annotators and reviewers do not see the two columns.`;
+      ? ` Annotators and reviewers do not see ${listColumns(models.columns)}.`
+      : ` ${models.unnamed} ${models.unnamed === 1 ? 'row of the file does' : 'rows of the file do'} not say in ${listColumns(models.columns)} which model wrote each side, so the results by model leave ${models.unnamed === 1 ? 'it' : 'them'} out. Annotators and reviewers do not see these columns.`;
   return redirectWithFlash(
     request,
     `/projects/${params.projectId}/batches/${result.batch.id}`,
@@ -235,8 +235,7 @@ export default function NewBatch({ loaderData, actionData }: Route.ComponentProp
         </p>
         {models && (
           <p className="mt-2">
-            <code className="font-mono break-words">{models.a}</code> and{' '}
-            <code className="font-mono break-words">{models.b}</code> say which model wrote each
+            <span className="break-words">{listColumns(models)}</span> say which model wrote each
             side. They are kept for the results and hidden from annotators and reviewers. Any other
             column with a model&apos;s name in it is not hidden.
           </p>

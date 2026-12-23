@@ -382,6 +382,68 @@ Name the difference that decided it and where it is.
   ],
 };
 
+const responseRanking: BuiltinTemplate = {
+  ref: 'app-response-ranking',
+  name: 'Ranking of several responses',
+  description:
+    'Put up to four answers to the same prompt in order, for a reward model or to see which of several models does best.',
+  setup: setup({
+    overlap: 3,
+    timeLimitMinutes: 20,
+    reviewSamplePercent: 30,
+    agreementThreshold: 0.6,
+    dailyTaskLimit: 100,
+    checks: [notInSeconds(20)],
+    instructions: `# Putting responses in order
+
+Read the prompt and then **every** response before you place the first one. They come in a random order, and everybody sees another one, so what stands first means nothing.
+
+## How to order them
+
+1. Start with what is wrong. A response with a wrong fact, a wrong sum or code that does not run goes below every one without.
+2. Then ask who did what the prompt asked for. A response that ignores a part of it goes below one that does not.
+3. Only then compare how they are written. Longer is not better.
+
+Let two responses share a place when you would be just as happy to get either of them. Do not use it because it is hard to choose: read both once more.
+
+## The reason
+
+Say what decided the first and the last place, and name the responses by their letters.
+
+> Good: "C and A both get the sum right and C also shows the steps. B adds the discount back, so its price is wrong, which puts it last."
+
+> Not enough: "C is the best, B is the worst."`,
+    schema: {
+      kind: 'ranking',
+      promptField: 'prompt',
+      responseFields: ['response_1', 'response_2', 'response_3', 'response_4'],
+      allowTies: true,
+      dimensions: [],
+      minRationaleLength: 40,
+    },
+  }),
+  examples: [
+    {
+      prompt: 'A jacket costs 80 euros after a 20% discount. What did it cost before?',
+      response_1:
+        '80 euros is 80% of the old price, so the old price was 80 / 0.8 = **100 euros**.',
+      response_2:
+        'Add the 20% back: 80 + 16 = 96. The jacket cost **96 euros** before the discount.',
+      response_3: '100 euros.',
+      response_4: 'It depends on the shop. Discounts are often worked out in different ways.',
+    },
+    {
+      prompt: 'Name three things to check before buying a used bicycle.',
+      response_1:
+        'Look for cracks in the frame, see that the wheels run straight, and try the brakes and gears on a short ride.',
+      response_2: 'Check the frame, the colour and the brand.',
+      response_3:
+        'Make sure it is not stolen: ask for the receipt and compare the frame number. Then test the brakes, and look at how worn the chain is.',
+      response_4: '',
+    },
+  ],
+};
+
 const moderation: BuiltinTemplate = {
   ref: 'app-content-moderation',
   name: 'Content moderation',
@@ -1029,6 +1091,7 @@ export const BUILTIN_TEMPLATES: readonly BuiltinTemplate[] = [
   chatRating,
   conversations,
   modelComparison,
+  responseRanking,
   moderation,
   invoice,
   imageQuality,

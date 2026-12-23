@@ -274,6 +274,7 @@ async function holds(
 function comparesTwo(kind: TaskKind): boolean {
   switch (kind) {
     case 'PAIRWISE':
+    case 'RANKING':
       return true;
     case 'TEXT_CLASSIFICATION':
     case 'IMAGE_CLASSIFICATION':

@@ -5,6 +5,7 @@ import { formFields, formInputs, isFreeText, shownIds } from './form-answer';
 import type { FormInput, FormSchema, FormValue } from './form-schema';
 import { answerLabels, labelText } from './label-tree';
 import type { ModelColumns } from './model-columns';
+import type { RankingSchema } from './ranking-schema';
 import type { TaskSchema } from './task-schema';
 
 /** A value the example gold answer can have. Free text is not scored, so it gives none. */
@@ -89,6 +90,29 @@ function conversationRows(schema: ConversationSchema): Array<Record<string, unkn
   ];
 }
 
+/** The gold row leaves out a response where it can, since a row may. */
+function rankingRows(schema: RankingSchema): Array<Record<string, unknown>> {
+  const [first, second, ...rest] = schema.responseFields;
+  const texts = ['First response', 'Second response', 'Third response'];
+  return [
+    {
+      id: 'example-1',
+      [schema.promptField]: 'The user prompt',
+      ...Object.fromEntries(
+        schema.responseFields.map((field, i) => [field, texts[i] ?? `Response number ${i + 1}`]),
+      ),
+    },
+    {
+      id: 'gold-1',
+      [schema.promptField]: 'What is 2 + 2?',
+      [first]: '5',
+      [second]: '4',
+      ...Object.fromEntries(rest.map((field) => [field, ''])),
+      _gold: `${second} > ${first}`,
+    },
+  ];
+}
+
 /** Two example rows (one of them gold) showing the fields a project expects. */
 export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
   switch (schema.kind) {
@@ -158,8 +182,13 @@ export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
       return formRows(schema);
     case 'conversation':
       return conversationRows(schema);
+    case 'ranking':
+      return rankingRows(schema);
   }
 }
+
+/** As many as a ranking can have responses. */
+const EXAMPLE_MODELS = ['one', 'two', 'three', 'four', 'five', 'six'];
 
 export function sampleFile(
   schema: TaskSchema,
@@ -167,7 +196,14 @@ export function sampleFile(
   models: ModelColumns | null = null,
 ): string {
   const rows = sampleRows(schema).map((row) =>
-    models ? { ...row, [models.a]: 'model-one', [models.b]: 'model-two' } : row,
+    models
+      ? {
+          ...row,
+          ...Object.fromEntries(
+            Object.values(models).map((column, i) => [column, `model-${EXAMPLE_MODELS[i]}`]),
+          ),
+        }
+      : row,
   );
   if (format === 'jsonl') return rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   const header = [...new Set(rows.flatMap((r) => Object.keys(r)))];
@@ -196,5 +232,7 @@ export function fileNote(schema: TaskSchema): string | null {
     case 'bbox':
     case 'form':
       return null;
+    case 'ranking':
+      return `${schema.promptField} is the prompt, and each response has a column: ${schema.responseFields.join(', ')}. A row may leave some of these empty as long as two are there. An expected answer in _gold is an order, best first: “${rankingRows(schema)[1]._gold as string}”${schema.allowTies ? ', with = between two that share a place' : ''}. Annotators see the responses in an order of their own and not the names of the columns.`;
   }
 }

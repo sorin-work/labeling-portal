@@ -26,6 +26,7 @@ const PICKED: Record<TaskKind, string[][]> = {
   BBOX: [['boundary', 'missed', 'wrong_choice'], ['boundary']],
   FORM: [['wrong_choice'], ['instructions']],
   CONVERSATION: [['scores'], ['missed', 'scores']],
+  RANKING: [['rationale'], ['wrong_choice']],
 };
 
 export async function seedErrorCategories(prisma: PrismaClient, projectId: string, kind: TaskKind) {

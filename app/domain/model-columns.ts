@@ -1,28 +1,38 @@
+import { joinNames } from './audience';
 import { DEFAULT_COLUMNS, type TaskView } from './task-filters';
-import { requiredFields, type PairwiseSchema, type TaskSchema } from './task-schema';
+import { MAX_RESPONSES, MIN_RESPONSES } from './ranking-schema';
+import { shownFields, type TaskSchema } from './task-schema';
 
 /**
  * The columns of an imported row that say which model wrote each side of a
- * comparison. They are named in the project's settings and are there for the
+ * comparison: `a` and `b`, or each response of a ranking by its own column. They are named in the project's settings and are there for the
  * results. Whoever judges the work never gets them: someone who knows which
  * model wrote an answer judges the model and not the answer. `withoutModels`
  * is the one place that takes them out of a row, and everything that shows a
  * row to such a person calls it before the row leaves the server.
  */
-export type ModelColumns = {
-  /** the column with the model behind response A */
-  a: string;
-  /** and behind response B */
-  b: string;
-};
+export type ModelColumns = Record<string, string>;
 
 export const MAX_COLUMN_NAME = 100;
 
-/** The schema of a kind whose tasks have two sides to choose from, or null. */
-export function comparedSides(schema: TaskSchema): PairwiseSchema | null {
+/** One of the answers of a task that are judged against each other. */
+export type Side = {
+  /** what `ModelColumns` calls it */
+  key: string;
+  /** the column with the answer itself */
+  field: string;
+  /** as the settings and the import page name it */
+  name: string;
+};
+
+/** What is compared in the tasks of this kind, or null when nothing is. */
+export function comparedSides(schema: TaskSchema): Side[] | null {
   switch (schema.kind) {
     case 'pairwise':
-      return schema;
+      return [
+        { key: 'a', field: schema.responseAField, name: 'response A' },
+        { key: 'b', field: schema.responseBField, name: 'response B' },
+      ];
     case 'text_classification':
     case 'image_classification':
     case 'ner':
@@ -30,8 +40,14 @@ export function comparedSides(schema: TaskSchema): PairwiseSchema | null {
     case 'form':
     case 'conversation':
       return null;
+    // everyone sees an order of their own, so a letter would say nothing here
+    case 'ranking':
+      return schema.responseFields.map((field) => ({ key: field, field, name: field }));
   }
 }
+
+/** The columns for a sentence: `model_a and model_b`. */
+export const listColumns = (columns: ModelColumns): string => joinNames(Object.values(columns));
 
 /** `Model_A ` in a file is taken for `model_a`: a slip in a heading must not show the names. */
 const plain = (name: string) => name.trim().toLowerCase();
@@ -46,18 +62,25 @@ function nameProblem(name: string): string | null {
   return null;
 }
 
-/** The two names from anywhere, a template file for one. Whether the project can use them is `columnsProblem`. */
+/** The names from anywhere, a template file for one. Whether the project can use them is `columnsProblem`. */
 export function readColumns(value: unknown): Read<ModelColumns> {
-  const { a, b } = (value ?? {}) as Record<string, unknown>;
-  if (typeof a !== 'string' || typeof b !== 'string') {
-    return { ok: false, error: 'must have a column for a and one for b' };
+  const given = typeof value === 'object' && value !== null ? Object.entries(value) : [];
+  if (
+    given.length < MIN_RESPONSES ||
+    given.length > MAX_RESPONSES ||
+    !given.every((entry): entry is [string, string] => typeof entry[1] === 'string')
+  ) {
+    return { ok: false, error: 'must have a column for each side that is compared' };
   }
-  const columns = { a: a.trim(), b: b.trim() };
-  if (!columns.a || !columns.b) return { ok: false, error: 'needs both columns' };
-  const problem = nameProblem(columns.a) ?? nameProblem(columns.b);
-  if (problem) return { ok: false, error: problem };
-  if (plain(columns.a) === plain(columns.b)) {
-    return { ok: false, error: 'needs two different columns' };
+  const columns = Object.fromEntries(given.map(([side, name]) => [side, name.trim()]));
+  const names = Object.values(columns);
+  if (names.includes('')) return { ok: false, error: 'needs a column for every side' };
+  for (const name of names) {
+    const problem = nameProblem(name);
+    if (problem) return { ok: false, error: problem };
+  }
+  if (new Set(names.map(plain)).size < names.length) {
+    return { ok: false, error: 'needs a different column for each side' };
   }
   return { ok: true, value: columns };
 }
@@ -70,43 +93,53 @@ export function savedColumns(project: { modelColumns: unknown }): ModelColumns |
 }
 
 export function isModelColumn(columns: ModelColumns | null, field: string): boolean {
-  if (!columns) return false;
-  const name = plain(field);
-  return name === plain(columns.a) || name === plain(columns.b);
+  return columns !== null && Object.values(columns).some((name) => plain(name) === plain(field));
 }
 
 /** Why a project with this schema cannot have these columns, or null. */
 export function columnsProblem(columns: ModelColumns, schema: TaskSchema): string | null {
-  if (!comparedSides(schema)) return 'only a comparison of two answers has them';
-  const shown = requiredFields(schema).find((field) => isModelColumn(columns, field));
+  const sides = comparedSides(schema);
+  if (!sides) return 'only work that compares answers has them';
+  const without = sides.find(({ key }) => !Object.hasOwn(columns, key));
+  if (without) return `there is none for ${without.name}`;
+  if (Object.keys(columns).length > sides.length) return 'one is for a response that is not there';
+  const shown = shownFields(schema).find((field) => isModelColumn(columns, field));
   return shown === undefined ? null : `the task page shows ${shown}`;
 }
 
-export type ColumnErrors = { a?: string; b?: string };
+/** By the key of the side. */
+export type ColumnErrors = Record<string, string | undefined>;
 
-/** Reads the settings form. Both fields empty takes the setting away. */
+/** The name of the input for a side in the settings form. */
+export const columnInput = (side: string) =>
+  side === 'a' || side === 'b' ? `model${side.toUpperCase()}` : `model.${side}`;
+
+/** Reads the settings form. All fields empty takes the setting away. */
 export function parseColumnsForm(
   form: FormData,
   schema: TaskSchema,
 ): { ok: true; value: ModelColumns | null } | { ok: false; errors: ColumnErrors } {
-  const field = (name: string) => String(form.get(name) ?? '').trim();
-  const columns = { a: field('modelA'), b: field('modelB') };
-  if (!columns.a && !columns.b) return { ok: true, value: null };
+  const keys = (comparedSides(schema) ?? []).map(({ key }) => key);
+  const columns: ModelColumns = Object.fromEntries(
+    keys.map((key) => [key, String(form.get(columnInput(key)) ?? '').trim()]),
+  );
+  if (keys.every((key) => columns[key] === '')) return { ok: true, value: null };
   const errors: ColumnErrors = {};
-  for (const side of ['a', 'b'] as const) {
-    const name = columns[side];
-    const problem = !name
-      ? 'Name both columns, or leave both empty'
-      : (nameProblem(name) ??
-        (requiredFields(schema).some((shown) => plain(shown) === plain(name))
-          ? 'Annotators read this column on the task page, so it cannot be hidden'
-          : null));
-    if (problem) errors[side] = problem;
-  }
-  if (!errors.a && !errors.b && plain(columns.a) === plain(columns.b)) {
-    errors.b = 'Each side needs a column of its own';
-  }
-  return errors.a || errors.b ? { ok: false, errors } : { ok: true, value: columns };
+  keys.forEach((key, i) => {
+    const name = columns[key];
+    if (!name) {
+      errors[key] =
+        keys.length === 2
+          ? 'Name both columns, or leave both empty'
+          : 'Name every column, or leave all of them empty';
+    } else if (nameProblem(name)) errors[key] = nameProblem(name)!;
+    else if (shownFields(schema).some((shown) => plain(shown) === plain(name))) {
+      errors[key] = 'Annotators read this column on the task page, so it cannot be hidden';
+    } else if (keys.slice(0, i).some((other) => plain(columns[other]) === plain(name))) {
+      errors[key] = 'Each side needs a column of its own';
+    }
+  });
+  return Object.keys(errors).length > 0 ? { ok: false, errors } : { ok: true, value: columns };
 }
 
 /** A row without the columns that name the models. */
@@ -145,14 +178,23 @@ export function viewWithoutModels(project: { modelColumns: unknown }, asked: Tas
   };
 }
 
-/** The rows of an import that do not say which model wrote one side or the other. */
+/**
+ * The rows of an import that do not say which model wrote a side. With the
+ * schema, a response the row does not have needs no name.
+ */
 export function countUnnamed(
   columns: ModelColumns,
   rows: ReadonlyArray<{ data: Record<string, unknown>; gold?: unknown }>,
+  schema?: TaskSchema,
 ): number {
-  return rows.filter((row) => {
-    const { a, b } = modelsOf(columns, row.data);
-    return row.gold === undefined && (a === null || b === null);
+  const sides = schema ? comparedSides(schema) : null;
+  return rows.filter(({ data, gold }) => {
+    if (gold !== undefined) return false;
+    return Object.entries(modelsOf(columns, data)).some(([side, model]) => {
+      const field = sides?.find(({ key }) => key === side)?.field;
+      const there = field === undefined || String(data[field] ?? '').trim() !== '';
+      return model === null && there;
+    });
   }).length;
 }
 
@@ -160,11 +202,11 @@ export function countUnnamed(
 export function modelsOf(
   columns: ModelColumns,
   data: Record<string, unknown>,
-): { a: string | null; b: string | null } {
+): Record<string, string | null> {
   const name = (field: string) => {
     const value = data[field];
     const text = value == null || typeof value === 'object' ? '' : String(value).trim();
     return text === '' ? null : text;
   };
-  return { a: name(columns.a), b: name(columns.b) };
+  return Object.fromEntries(Object.entries(columns).map(([side, field]) => [side, name(field)]));
 }

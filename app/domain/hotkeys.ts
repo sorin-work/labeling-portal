@@ -2,10 +2,13 @@ import { hasAttributes, MAX_ATTRIBUTE_CHOICES, mostChoices } from './attributes'
 import { MAX_TAGS } from './conversation-schema';
 import { mostOptions } from './form-answer';
 import { isTree, labelTree, type Labeled, type LabelNode } from './label-tree';
+import { MAX_RESPONSES } from './ranking-schema';
+import { TOP_SCORE } from './rubric';
 import {
   isClassification,
   KIND_LABELS,
   type ConversationSchema,
+  type RankingSchema,
   type SchemaKind,
   type TaskSchema,
 } from './task-schema';
@@ -26,6 +29,9 @@ import {
  */
 
 export type Page = 'work' | 'review' | 'revise' | 'qualityAudit';
+
+/** A part of an interface whose digits mean something else than in the rest of it. */
+export type Within = 'attributes' | 'scores';
 
 export type KeyBinding = {
   action: string;
@@ -51,11 +57,12 @@ export type KeyBinding = {
   /** keeps acting while the key is held down (moving a box, zooming) */
   repeat?: boolean;
   /**
-   * Only while the focus is on the questions about one box or entity. In there
+   * Only while the focus is on the questions about one box or entity, or on
+   * the scores of a ranking. In there
    * the other interface keys rest, but for undo and redo: a digit answers the
    * question and does not change the label of the box it is about.
    */
-  within?: 'attributes';
+  within?: Within;
   /** page keys: not in there, where the key goes back to the box */
   outside?: 'attributes';
   /**
@@ -478,6 +485,49 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
     { action: 'wrongNowhere', keys: ['g'], label: 'It did not go wrong' },
     { action: 'rewrite', keys: ['w'], label: 'Write a better answer for this turn' },
   ],
+  // The arrows, `t` and Delete are for the response that has the focus in the
+  // order; a digit puts it there. Cut to what the project has (`interfaceKeys`).
+  ranking: [
+    {
+      action: 'pick',
+      keys: LABEL_KEYS.slice(0, MAX_RESPONSES),
+      label: 'Give response A, B, … the next place, or go to it if it has one',
+    },
+    {
+      action: 'better',
+      keys: ['ArrowLeft', 'ArrowUp'],
+      label: 'In the order: move the response one place up',
+    },
+    {
+      action: 'worse',
+      keys: ['ArrowRight', 'ArrowDown'],
+      label: 'In the order: move the response one place down',
+    },
+    {
+      action: 'tie',
+      keys: ['t'],
+      label: 'In the order: share the place above, or leave a shared place',
+    },
+    {
+      action: 'remove',
+      keys: ['Delete'],
+      label: 'In the order: take the response out again',
+      destructive: true,
+    },
+    { action: 'scores', keys: ['g'], label: 'Go to the scores' },
+    {
+      action: 'score',
+      keys: LABEL_KEYS.slice(0, TOP_SCORE),
+      label: 'In the scores: score the row that has focus, and move on',
+      within: 'scores',
+    },
+    {
+      action: 'order',
+      keys: ['g'],
+      label: 'In the scores: go back to the order',
+      within: 'scores',
+    },
+  ],
 };
 
 /**
@@ -606,6 +656,8 @@ function labelCount(schema: TaskSchema): number {
     // its keys have rows of their own
     case 'conversation':
       return 0;
+    case 'ranking':
+      return 0;
   }
 }
 
@@ -639,9 +691,27 @@ function conversationKeys(schema: ConversationSchema): KeyBinding[] {
   });
 }
 
+function rankingKeys(schema: RankingSchema): KeyBinding[] {
+  return INTERFACE_KEYS.ranking.flatMap((b): KeyBinding[] => {
+    switch (b.action) {
+      case 'pick':
+        return [{ ...b, keys: b.keys.slice(0, schema.responseFields.length) }];
+      case 'tie':
+        return schema.allowTies ? [b] : [];
+      case 'scores':
+      case 'score':
+      case 'order':
+        return schema.dimensions.length > 0 ? [b] : [];
+      default:
+        return [b];
+    }
+  });
+}
+
 /** The interface keys for one project: as many label keys as it has labels, no tie key without ties. */
 export function interfaceKeys(schema: TaskSchema): KeyBinding[] {
   if (schema.kind === 'conversation') return conversationKeys(schema);
+  if (schema.kind === 'ranking') return rankingKeys(schema);
   if (isClassification(schema) && isTree(schema.labels)) {
     return labelTreeKeys({ ...schema, labels: schema.labels });
   }
@@ -772,8 +842,8 @@ export type KeyContext = {
   typing: boolean;
   /** the key is being held down and this is one of its repeats */
   repeat?: boolean;
-  /** the focus is on the questions about one box or entity */
-  within?: 'attributes' | null;
+  /** the focus is on the questions about one box or entity, or on the scores of a ranking */
+  within?: Within | null;
 };
 
 function isLive(binding: KeyBinding, context: KeyContext): boolean {

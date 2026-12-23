@@ -14,7 +14,7 @@ import {
   type CheckSettings,
 } from './llm-check';
 import { NO_SUGGESTER, parseSuggestForm, suggesterFor, type SuggestSettings } from './llm-suggest';
-import { columnsProblem, readColumns, type ModelColumns } from './model-columns';
+import { columnsProblem, listColumns, readColumns, type ModelColumns } from './model-columns';
 import { parsePrelabel, PRELABEL_RULES, type PrelabelConfig } from './prelabel';
 import { projectFormSchema } from './project-form';
 import { parseGoldEvery, parseQueueOrder } from './queue-order';
@@ -365,7 +365,7 @@ const SETTINGS = {
     read: (value) => (value === null ? { ok: true, value: null } : readColumns(value)),
     about: (columns) =>
       columns &&
-      `The columns that say which model wrote each side, hidden from whoever judges the work: ${columns.a} and ${columns.b}`,
+      `The columns that say which model wrote each side, hidden from whoever judges the work: ${listColumns(columns)}`,
     fit: (value, { schema }) => {
       const read = value === null ? null : readColumns(value);
       return read?.ok && columnsProblem(read.value, schema)

@@ -62,6 +62,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'manageProjects');
   const schema = projectSchema(project);
+  const sides = comparedSides(schema);
   const { all, idle } = readChecks(project.checks, schema);
   return {
     project: {
@@ -110,9 +111,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       idle: Object.fromEntries(idle.map(({ check, reason }) => [check.id, reason])),
     },
     errorCategories: { list: projectCategories(project), required: project.errorCategoryRequired },
-    modelColumns: comparedSides(schema)
-      ? { saved: savedColumns(project), fields: await otherFields(project) }
-      : null,
+    modelColumns: sides && {
+      sides,
+      saved: savedColumns(project),
+      fields: await otherFields(project),
+    },
     // rows for the preview of the task builder
     previewTasks: await previewTasks(current.user.id, project),
     prelabel: {
@@ -435,7 +438,7 @@ export default function ProjectSettings({ loaderData, actionData }: Route.Compon
         />
         {modelColumns && (
           <ModelColumnsForm
-            key={`${modelColumns.saved?.a} ${modelColumns.saved?.b}`}
+            key={JSON.stringify(modelColumns.saved)}
             {...modelColumns}
             projectId={project.id}
             errors={

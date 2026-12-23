@@ -98,9 +98,10 @@ const ALL_KINDS: readonly SchemaKind[] = [
   'bbox',
   'form',
   'conversation',
+  'ranking',
 ];
 /** The kinds in which the annotator writes a text of their own. */
-const TEXT_KINDS: readonly SchemaKind[] = ['pairwise', 'form', 'conversation'];
+const TEXT_KINDS: readonly SchemaKind[] = ['pairwise', 'form', 'conversation', 'ranking'];
 /** A form or a conversation need not ask for a text. */
 const hasTexts = (parts: AnswerParts) => parts.texts.length > 0;
 

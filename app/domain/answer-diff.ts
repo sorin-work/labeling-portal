@@ -7,6 +7,7 @@ import type {
   FormAnswer,
   NerAnswer,
   PairwiseAnswer,
+  RankingAnswer,
   Preference,
   Span,
 } from './answers';
@@ -22,12 +23,14 @@ import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
 import type { FormSchema } from './form-schema';
 import { iou } from './geometry';
 import { labelText } from './label-tree';
+import { isPlaced, rankingText, scoreOf } from './ranking';
 import { spanText } from './spans';
 import type {
   BboxSchema,
   ClassificationSchema,
   NerSchema,
   PairwiseSchema,
+  RankingSchema,
   TaskSchema,
 } from './task-schema';
 
@@ -81,6 +84,8 @@ export function diffAnswers(
       return diffForm(schema, before as FormAnswer, after as FormAnswer);
     case 'conversation':
       return diffConversation(schema, before as ConversationAnswer, after as ConversationAnswer);
+    case 'ranking':
+      return diffRanking(schema, before as RankingAnswer, after as RankingAnswer);
   }
 }
 
@@ -508,15 +513,36 @@ function diffPairwise(
       );
     }
   }
-  if (before.rationale === after.rationale) same.push('Rationale');
-  else {
-    entries.push({
-      change: 'changed',
-      what: 'Rationale',
-      words: diffWords(before.rationale, after.rationale),
-    });
+  return withRationale({ entries, same }, before.rationale, after.rationale);
+}
+
+function withRationale({ entries, same }: AnswerDiff, before: string, after: string): AnswerDiff {
+  if (before === after) return { entries, same: [...same, 'Rationale'] };
+  const words = diffWords(before, after);
+  return { entries: [...entries, { change: 'changed', what: 'Rationale', words }], same };
+}
+
+/** By the names of the columns: two people had other letters for the same response. */
+function diffRanking(
+  schema: RankingSchema,
+  before: RankingAnswer,
+  after: RankingAnswer,
+): AnswerDiff {
+  const entries: DiffEntry[] = [];
+  const same: string[] = [];
+  const compare = (what: string, b: string, a: string) => {
+    if (a === b) same.push(`${what}: ${a}`);
+    else entries.push({ change: 'changed', what, before: b, after: a });
+  };
+  compare('Order', rankingText(before.ranking), rankingText(after.ranking));
+  const score = (answer: RankingAnswer, field: string, key: string) =>
+    String(scoreOf(answer, field, key) ?? 'no score');
+  for (const field of schema.responseFields.filter((name) => isPlaced(after.ranking, name))) {
+    for (const { key, label } of schema.dimensions) {
+      compare(`${label}, ${field}`, score(before, field, key), score(after, field, key));
+    }
   }
-  return { entries, same };
+  return withRationale({ entries, same }, before.rationale, after.rationale);
 }
 
 // ---------- words ----------

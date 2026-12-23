@@ -46,6 +46,7 @@ import { pageTaskData } from '~/models/files.server';
 import { instructionsNews } from '~/models/instructions.server';
 import { mayOpenProject, projectSchema } from '~/models/projects.server';
 import { resubmitAssignment } from '~/models/queue.server';
+import { ownOrderData } from '~/models/ranking-order.server';
 import { workView } from '~/models/work-layout.server';
 
 import type { Route } from './+types/my-work-revise';
@@ -100,6 +101,16 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     new Date(),
   );
   const instructionsChanged = await instructionsNews(assignment.project, user.id, assignment);
+  const data = await ownOrderData(
+    user.id,
+    assignment.project,
+    schema,
+    assignment.task,
+    withoutModels(
+      assignment.project,
+      await pageTaskData(user.id, assignment.project, assignment.task),
+    ),
+  );
   const mode = gold
     ? ('gold' as const)
     : assignment.reviewStatus === 'FIXED'
@@ -112,7 +123,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     corrected: (gold?.expected ?? fix?.correctedAnswer ?? null) as Answer | null,
     goldCheck: gold && {
       score: gold.score,
-      expected: describeGoldAnswer(schema, gold.expected),
+      expected: describeGoldAnswer(schema, gold.expected, data),
       attributes: tallyTotal(
         scoreAttributes(schema, assignment.answer as Answer, gold.expected as Answer),
       ),
@@ -129,12 +140,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       : {}),
     schema,
     checks: checksForPage(assignment),
-    data: withoutImportId(
-      withoutModels(
-        assignment.project,
-        await pageTaskData(user.id, assignment.project, assignment.task),
-      ),
-    ),
+    data: withoutImportId(data),
     answer: assignment.answer as Answer,
     draft: draft.answer,
     draftNote: droppedNote(schema, draft.dropped, draft.droppedValues),

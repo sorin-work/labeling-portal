@@ -32,6 +32,8 @@ import {
   type LlmErrorCode,
 } from './llm-check';
 import { MAX_SPANS } from './prelabel';
+import { presentResponses } from './ranking';
+import type { RankingSchema } from './ranking-schema';
 import type { ClassificationSchema, NerSchema, PairwiseSchema, TaskSchema } from './task-schema';
 
 /** `Task.suggestionSource` of what the model suggested. */
@@ -502,6 +504,59 @@ function pairwise(schema: PairwiseSchema): Suggester {
   };
 }
 
+/** A row can lack some of the responses, and the reply has a place for each: 0 for those. */
+const NO_PLACE = 0;
+
+/**
+ * Asked for places and not for a list: with every response required by name
+ * none can be forgotten or named twice.
+ */
+function ranking(schema: RankingSchema): Suggester {
+  const { responseFields, dimensions } = schema;
+  const each = (value: JsonSchema) =>
+    closed(Object.fromEntries(responseFields.map((name) => [name, value])));
+  const scores = closed(Object.fromEntries(dimensions.map(({ key }) => [key, oneOf(SCORES)])));
+  return {
+    guide: [
+      `Put the responses to the prompt in the field "${schema.promptField}" in order, from the best to the worst. Each response is in a field of its own: ${responseFields.map((name) => `"${name}"`).join(', ')}. A task may lack some of them.`,
+      ...(dimensions.length > 0
+        ? [
+            'Score each one from 1 (poor) to 5 (excellent) on each of these, and one that is not there with 1:',
+            ...dimensions.map(
+              (d) => `- "${d.key}": ${d.label}${d.description ? `. ${d.description}` : ''}`,
+            ),
+          ]
+        : []),
+      `"places" gives each response its place, 1 for the best, and ${NO_PLACE} to one that is not there. ${schema.allowTies ? 'Two that are about as good can have the same place.' : 'No two have the same place.'} The names of the fields and the order they come in say nothing about which is better. Give every response ${NO_PLACE} only when you cannot compare them.`,
+      `"rationale" says why in one to three sentences${schema.minRationaleLength > 0 ? ` of at least ${schema.minRationaleLength} characters together` : ''}, naming what in the responses decides it. Quote a response or describe it, and do not call it by its field: whoever reads this does not see those names.`,
+    ].join('\n'),
+    reply: closed({
+      ...(dimensions.length > 0 ? { scores: each(scores) } : {}),
+      rationale: text,
+      places: each(oneOf([NO_PLACE, ...responseFields.map((_, i) => i + 1)])),
+    }),
+    read(data, reply) {
+      const present = presentResponses(schema, data);
+      const placed = present.map((name) => ({ name, at: field(field(reply, 'places'), name) }));
+      if (!placed.every(({ at }) => Number.isInteger(at))) return { reason: NOT_AS_ASKED };
+      if (placed.some(({ at }) => at === NO_PLACE)) return { reason: UNDECIDED };
+      const places = [...new Set(placed.map(({ at }) => at as number))].sort((a, b) => a - b);
+      return {
+        answer: {
+          ranking: places.map((place) =>
+            placed.flatMap(({ name, at }) => (at === place ? [name] : [])),
+          ),
+          scores: Object.fromEntries(
+            present.map((name) => [name, field(field(reply, 'scores'), name)]),
+          ),
+          rationale: field(reply, 'rationale'),
+        },
+      };
+    },
+    usualOutput: 1000,
+  };
+}
+
 /** What one question of a form takes, in words. */
 function describeInput(input: FormInput): string {
   switch (input.type) {
@@ -656,6 +711,8 @@ export function suggesterFor(schema: TaskSchema): SuggesterFor {
       return { ok: true, suggester: entities(schema) };
     case 'pairwise':
       return { ok: true, suggester: pairwise(schema) };
+    case 'ranking':
+      return { ok: true, suggester: ranking(schema) };
     case 'form':
       return formFields(schema).some((c) => c.format === 'image')
         ? { ok: false, why: `This form shows a picture. ${NO_PICTURES}` }

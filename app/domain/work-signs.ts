@@ -5,6 +5,7 @@ import type {
   ConversationAnswer,
   NerAnswer,
   PairwiseAnswer,
+  RankingAnswer,
 } from './answers';
 import { categoricalValue } from './agreement';
 import { turnsOf, WENT_WELL, WENT_WRONG } from './conversation';
@@ -12,6 +13,7 @@ import { formFields, formInputs, isFreeText, shownValues, valueOf } from './form
 import type { FormAnswer } from './form-schema';
 import { scoreAgainstGold } from './gold';
 import { labelText } from './label-tree';
+import { orderOnScreen, scoreOf } from './ranking';
 import type { SignFacts, SignKind } from './sign-statistics';
 import { FASTEST_READING, LONG_TEXT } from './sign-statistics';
 import type { TaskSchema } from './task-schema';
@@ -30,6 +32,7 @@ import type { TaskSchema } from './task-schema';
  * | Pairwise comparison     | A, B or tie             | all three texts  | choice and scores  |
  * | Custom form             | the main question       | the texts shown  | all but free text  |
  * | Conversation rating     | whether it went wrong   | the turns        | ratings, tags, turn |
+ * | Ranking                 | the order, by letters   | all the texts    | order and scores   |
  */
 
 export const NOTHING_MARKED = 'Nothing marked';
@@ -76,6 +79,9 @@ export function countedAnswer(
       const value = categoricalValue(schema, answer as Answer);
       return one(value === null ? null : value === 'fine' ? WENT_WELL : WENT_WRONG);
     }
+    // by the letters on their own screen: a good answer has them in any order
+    case 'ranking':
+      return one(orderOnScreen(answer as RankingAnswer));
   }
 }
 
@@ -126,6 +132,15 @@ export function wrongAnswer(schema: TaskSchema, answer: Answer, right: Answer): 
         ratings(overall, schema.overall),
       ]);
     }
+    case 'ranking': {
+      const given = answer as RankingAnswer;
+      return JSON.stringify([
+        given.ranking,
+        given.ranking
+          .flat()
+          .map((field) => schema.dimensions.map(({ key }) => scoreOf(given, field, key) ?? null)),
+      ]);
+    }
   }
 }
 
@@ -155,6 +170,8 @@ export function readingFields(schema: TaskSchema): string[] | 'turns' | null {
     }
     case 'conversation':
       return 'turns';
+    case 'ranking':
+      return [schema.promptField, ...schema.responseFields];
   }
 }
 

@@ -14,6 +14,7 @@ import { categoryTable } from '~/domain/error-categories';
 import { SuggestionComparison } from '~/components/suggestion-comparison';
 import { LLM_SOURCE } from '~/domain/llm-suggest';
 import { comparedSides } from '~/domain/model-columns';
+import { MIN_RANKED_TASKS } from '~/domain/ranking';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { can } from '~/lib/permissions';
@@ -152,7 +153,17 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
       )}
       {loaderData.runsLink && <ModelRunsLink projectId={projectId} />}
       <div className="grid gap-4 sm:grid-cols-3">
-        {agreement.categorical ? (
+        {agreement.order ? (
+          <Stat
+            label="Kendall's W"
+            value={agreement.order.w === null ? '–' : agreement.order.w.toFixed(2)}
+            hint={
+              agreement.order.w === null
+                ? `Needs ${MIN_RANKED_TASKS} tasks that two or more people ranked; there ${agreement.order.tasks === 1 ? 'is' : 'are'} ${agreement.order.tasks}`
+                : `Over ${agreement.order.tasks} tasks. 1 is the same order every time; orders made up at random come to about ${agreement.order.byChance?.toFixed(2)}`
+            }
+          />
+        ) : agreement.categorical ? (
           <Stat
             label="Fleiss' kappa"
             value={agreement.fleiss === null ? '–' : agreement.fleiss.toFixed(2)}
@@ -344,6 +355,35 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {agreement.order && (
+        <section>
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+            Agreement of two people (Kendall&apos;s W)
+          </h2>
+          {agreement.order.pairs.length === 0 ? (
+            <p className="text-sm text-slate-500">
+              Pairs of annotators need at least {MIN_RANKED_TASKS} tasks in common.
+            </p>
+          ) : (
+            <>
+              <p className="mb-2 text-sm text-slate-600">
+                For two people 0.5 is what chance alone gives, and 0 is opposite orders.
+              </p>
+              <ul className="divide-y divide-slate-100 rounded-lg bg-white text-sm shadow-sm ring-1 ring-slate-200">
+                {agreement.order.pairs.map((p) => (
+                  <li key={`${p.a}-${p.b}`} className="flex justify-between gap-3 px-4 py-2">
+                    <span>
+                      {p.a} &amp; {p.b} <span className="text-slate-500">({p.shared} shared)</span>
+                    </span>
+                    <span>{p.w.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
       )}
 

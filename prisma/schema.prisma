@@ -15,6 +15,7 @@ enum TaskKind {
   BBOX
   FORM
   CONVERSATION
+  RANKING
 }
 
 enum ProjectStatus {

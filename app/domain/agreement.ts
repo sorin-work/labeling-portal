@@ -1,7 +1,14 @@
-import type { Answer, ClassificationAnswer, ConversationAnswer, PairwiseAnswer } from './answers';
+import type {
+  Answer,
+  ClassificationAnswer,
+  ConversationAnswer,
+  PairwiseAnswer,
+  RankingAnswer,
+} from './answers';
 import { mainQuestion, shownValues, valueOf } from './form-answer';
 import type { FormAnswer } from './form-schema';
 import { isTree, treeLikeness, type Likeness } from './label-tree';
+import type { Ranking } from './ranking-schema';
 import type { SchemaKind, TaskSchema } from './task-schema';
 
 /**
@@ -18,6 +25,9 @@ import type { SchemaKind, TaskSchema } from './task-schema';
  * A conversation has many ratings, and the number of a turn means something
  * else in every task. What can be compared across tasks is whether it went
  * wrong at all, so that is its category, where the project asks for it.
+ *
+ * The order of several responses is no category: two orders can be nearly the
+ * same. It gets Kendall's W instead (`rankingValue`).
  */
 export function categoricalValue(schema: TaskSchema, answer: Answer): string | null {
   switch (schema.kind) {
@@ -39,6 +49,24 @@ export function categoricalValue(schema: TaskSchema, answer: Answer): string | n
       if (!schema.markWrongTurn || wrongTurn === undefined) return null;
       return wrongTurn === null ? 'fine' : 'wrong';
     }
+    case 'ranking':
+      return null;
+  }
+}
+
+/** The order an answer gives, for the kind that gets Kendall's W and not kappa; else null. */
+export function rankingValue(schema: TaskSchema, answer: Answer): Ranking | null {
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+    case 'pairwise':
+    case 'ner':
+    case 'bbox':
+    case 'form':
+    case 'conversation':
+      return null;
+    case 'ranking':
+      return (answer as RankingAnswer).ranking;
   }
 }
 
@@ -55,6 +83,7 @@ const PROBES: Record<Exclude<SchemaKind, 'form'>, Answer> = {
   ner: { spans: [] },
   bbox: { boxes: [], imageWidth: 1, imageHeight: 1 },
   conversation: { turns: [], wrongTurn: null, overall: {} },
+  ranking: { ranking: [], scores: {}, rationale: '' },
 };
 
 /**
@@ -64,6 +93,12 @@ const PROBES: Record<Exclude<SchemaKind, 'form'>, Answer> = {
 export function isCategorical(schema: TaskSchema): boolean {
   if (schema.kind === 'form') return schema.mainInput !== undefined;
   return categoricalValue(schema, PROBES[schema.kind]) !== null;
+}
+
+/** True for the kinds that get Kendall's W; asked of `rankingValue` for the same reason. */
+export function isRanked(schema: TaskSchema): boolean {
+  if (schema.kind === 'form') return false;
+  return rankingValue(schema, PROBES[schema.kind]) !== null;
 }
 
 /**
@@ -99,6 +134,12 @@ export function agreementWords(schema: TaskSchema): {
         mean: 'Mean task agreement',
         meanHint: `${completed}, measured turn by turn. Kappa needs one category per task, which a conversation only has when the project asks where it went wrong`,
       };
+    case 'ranking':
+      return {
+        about: null,
+        mean: 'Mean task agreement',
+        meanHint: `${completed}: the pairs of responses that two people put in the same order`,
+      };
   }
 }
 
@@ -121,6 +162,7 @@ export function likenessFor(schema: TaskSchema): Likeness | null {
     case 'bbox':
     case 'form':
     case 'conversation':
+    case 'ranking':
       return null;
   }
 }

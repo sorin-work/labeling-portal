@@ -4,6 +4,7 @@ import { turnsOf } from './conversation';
 import { isAddress } from './files';
 import { goldFromConsensus, parseGold } from './gold';
 import { parsePrediction } from './prelabel';
+import { rowProblem } from './ranking';
 import { imageFields, requiredFields, type TaskSchema } from './task-schema';
 
 /**
@@ -553,6 +554,10 @@ function readRowData(
       }
       const read = turnsOf(schema, row);
       return read.ok ? { ok: true, data: row } : read;
+    }
+    case 'ranking': {
+      const problem = rowProblem(schema, data);
+      return problem ? { ok: false, error: problem } : { ok: true, data };
     }
     // images are checked with `imageFields`, texts can be anything
     case 'text_classification':

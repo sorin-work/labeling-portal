@@ -15,6 +15,7 @@ import { checkTitle } from './checks';
 import { describeCategoryChanges } from './error-categories';
 import { describeCheckChanges, llmModelName } from './llm-check';
 import { describeRunEvent, describeSuggestChanges } from './llm-suggest';
+import { listColumns, type ModelColumns } from './model-columns';
 import { toolName } from './moving/common';
 import { centsToDecimal, formatCents } from './payouts';
 import { spokenDuration } from './release-claim';
@@ -419,9 +420,8 @@ function sentenceOf(action: string, d: Detail): string {
       return `changed the review stages from ${list(d.from)} to ${list(d.to)}${moved}`;
     }
     case 'project.model_columns': {
-      const { a, b } = (d.to ?? {}) as { a?: unknown; b?: unknown };
       return d.to
-        ? `named ${String(a)} and ${String(b)} as the columns that say which model wrote each side`
+        ? `named ${listColumns(d.to as ModelColumns)} as the columns that say which model wrote each side`
         : 'stopped naming columns that say which model wrote each side, so they are shown with the tasks again';
     }
     case 'batch.prelabel':

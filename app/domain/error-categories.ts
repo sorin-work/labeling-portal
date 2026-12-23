@@ -39,8 +39,8 @@ export const ERROR_CATEGORIES: readonly StandardCategory[] = [
   { key: 'missed', label: 'Something was missed', kinds: MARKED },
   { key: 'extra', label: 'Something extra', kinds: MARKED },
   { key: 'boundary', label: 'Wrong edges or position', kinds: ['ner', 'bbox'] },
-  { key: 'scores', label: 'Scores do not fit', kinds: ['pairwise', 'conversation'] },
-  { key: 'rationale', label: 'Weak or wrong rationale', kinds: ['pairwise'] },
+  { key: 'scores', label: 'Scores do not fit', kinds: ['pairwise', 'conversation', 'ranking'] },
+  { key: 'rationale', label: 'Weak or wrong rationale', kinds: ['pairwise', 'ranking'] },
   { key: 'instructions', label: 'Instructions not followed' },
   { key: 'other', label: 'Something else', needsNote: true },
 ];

@@ -181,7 +181,7 @@ export async function importFile(
     ...result,
     ...(kept && input.uploads?.length ? { unusedFiles: kept.unused } : {}),
     ...(columns && !qualification
-      ? { models: { columns, unnamed: countUnnamed(columns, outcome.rows) } }
+      ? { models: { columns, unnamed: countUnnamed(columns, outcome.rows, schema) } }
       : {}),
   };
 }

@@ -30,6 +30,7 @@ export function pictureFields(schema: TaskSchema): string[] {
     case 'ner':
     case 'pairwise':
     case 'conversation':
+    case 'ranking':
       return [];
   }
 }
@@ -55,6 +56,7 @@ function resultBoxes(schema: TaskSchema, result: unknown): TaskPicture['boxes'] 
     case 'ner':
     case 'pairwise':
     case 'conversation':
+    case 'ranking':
       return null;
   }
 }

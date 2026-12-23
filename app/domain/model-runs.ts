@@ -6,6 +6,7 @@ import type {
   ConversationAnswer,
   NerAnswer,
   PairwiseAnswer,
+  RankingAnswer,
   Span,
 } from './answers';
 import { bestPairs, sameLabelOverlap } from './consensus';
@@ -15,6 +16,8 @@ import { formInputs, isFreeText, shownValues, valueOf } from './form-answer';
 import type { FormAnswer, FormInput, FormSchema, FormValue } from './form-schema';
 import { iou } from './geometry';
 import { scoreAgainstGold } from './gold';
+import { midRanks } from './ranking';
+import type { Ranking } from './ranking-schema';
 import type { TaskSchema } from './task-schema';
 import { isTree, labelIds, labelText } from './label-tree';
 
@@ -86,6 +89,8 @@ const TURN = 'turn.';
 const WHOLE = 'whole.';
 const FINE = 'fine';
 const WRONG = 'wrong';
+const BEST = 'best';
+const PAIR = 'pair';
 
 function questionPart(input: FormInput): RunPart | null {
   const base = { key: input.id, title: input.label };
@@ -191,6 +196,11 @@ export function runParts(schema: TaskSchema): RunPart[] {
         ...ratings(schema.overall, WHOLE, 'as a whole'),
       ];
     }
+    case 'ranking':
+      return [
+        { key: BEST, title: 'The best response', type: 'value', values: [] },
+        { key: PAIR, title: 'Two responses in the same order', type: 'value', values: [] },
+      ];
   }
 }
 
@@ -222,6 +232,8 @@ export function aboutRight(schema: TaskSchema): string {
       return 'A task is right when the model answered every question like the result. Free text is not compared, and neither are questions the result leaves open.';
     case 'conversation':
       return 'A task is right when all ratings, all tags and the turn where it went wrong are the same as in the result, which is a lot to ask. The parts below say more. Rewritten answers are not compared.';
+    case 'ranking':
+      return 'A task is right when the model puts all the responses in the same order, those that share a place included. The mean score counts every two responses in the right order, as in a gold task, and one the model is half right about when only one side has the two in one place. Scores and reasons are not compared.';
   }
 }
 
@@ -344,6 +356,27 @@ function conversationCells(
   return [...cells, ...rated(schema.overall, WHOLE, want.overall, model.overall)];
 }
 
+/** Whether the first place is the same, and of every two responses whether they are in the same order. */
+function rankingCells(truth: Ranking, model: Ranking): RunCell[] {
+  const cell = (p: string, same: boolean): RunCell => ({
+    p,
+    t: ANY_VALUE,
+    m: same ? ANY_VALUE : null,
+    n: 1,
+  });
+  const [right, given] = [midRanks(truth), midRanks(model)];
+  const fields = [...right.keys()].filter((field) => given.has(field));
+  const order = (ranks: Map<string, number>, a: string, b: string) =>
+    Math.sign(ranks.get(a)! - ranks.get(b)!);
+  const best = (ranking: Ranking) => [...(ranking.at(0) ?? [])].sort().join('\n');
+  return [
+    cell(BEST, best(truth) === best(model)),
+    ...fields.flatMap((a, i) =>
+      fields.slice(i + 1).map((b) => cell(PAIR, order(right, a, b) === order(given, a, b))),
+    ),
+  ];
+}
+
 function cellsOf(schema: TaskSchema, truth: Answer, model: Answer): RunCell[] {
   switch (schema.kind) {
     case 'text_classification':
@@ -375,6 +408,8 @@ function cellsOf(schema: TaskSchema, truth: Answer, model: Answer): RunCell[] {
       return formCells(schema, truth as FormAnswer, model as FormAnswer);
     case 'conversation':
       return conversationCells(schema, truth as ConversationAnswer, model as ConversationAnswer);
+    case 'ranking':
+      return rankingCells((truth as RankingAnswer).ranking, (model as RankingAnswer).ranking);
   }
 }
 
@@ -403,6 +438,7 @@ function comparable(schema: TaskSchema, truth: Answer): boolean {
     case 'ner':
     case 'bbox':
     case 'pairwise':
+    case 'ranking':
       return true;
     case 'form':
       return formCells(schema, truth as FormAnswer, { values: {} }).length > 0;

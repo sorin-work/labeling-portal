@@ -1,6 +1,6 @@
 import { Form, Link } from 'react-router';
 
-import { ModelResultsView } from '~/components/model-results';
+import { ModelResultsView, RankingResultsView } from '~/components/model-results';
 import { Button, EmptyState, Field, Input } from '~/components/ui';
 import { comparedSides, savedColumns } from '~/domain/model-columns';
 import { resultsQuery } from '~/domain/model-results';
@@ -13,6 +13,7 @@ import {
   otherFields,
   projectResults,
   readResultsFilter,
+  type ProjectResults as FoundResults,
 } from '~/models/model-results.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 
@@ -31,7 +32,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'exportLabels');
   if (!comparedSides(projectSchema(project))) {
-    throw notFound('Only a project that compares two answers has results by model');
+    throw notFound('Only a project that compares answers has results by model');
   }
   const filter = readResultsFilter(new URL(request.url).searchParams);
   if (!savedColumns(project)) {
@@ -56,6 +57,14 @@ const SELECT = 'block w-full rounded-md border-0 px-3 py-2 text-sm shadow-sm rin
 /** The two that make sense for "only code questions". The address takes the rest as well. */
 const OPS = ['is', 'contains'] as const;
 
+function Results(found: FoundResults) {
+  return found.kind === 'ranking' ? (
+    <RankingResultsView results={found.results} dimensions={found.dimensions} />
+  ) : (
+    <ModelResultsView results={found.results} dimensions={found.dimensions} />
+  );
+}
+
 export default function ProjectResults({ loaderData }: Route.ComponentProps) {
   const { projectId, filter, fields, values, found } = loaderData;
   const download = (table: 'models' | 'pairs') =>
@@ -78,9 +87,11 @@ export default function ProjectResults({ loaderData }: Route.ComponentProps) {
             <a href={download('models')} className="text-indigo-700 hover:underline">
               Download the order (CSV)
             </a>
-            <a href={download('pairs')} className="text-indigo-700 hover:underline">
-              Download the pairs (CSV)
-            </a>
+            {found.kind === 'pairwise' && (
+              <a href={download('pairs')} className="text-indigo-700 hover:underline">
+                Download the pairs (CSV)
+              </a>
+            )}
           </p>
         )}
       </div>
@@ -96,8 +107,8 @@ export default function ProjectResults({ loaderData }: Route.ComponentProps) {
             </Link>
           }
         >
-          Say which two columns of the import file hold the model behind each response, and this
-          page shows which model wins. The columns are hidden from annotators and reviewers.
+          Say which columns of the import file hold the model behind each response, and this page
+          shows which model wins. The columns are hidden from annotators and reviewers.
         </EmptyState>
       ) : (
         <>
@@ -166,7 +177,7 @@ export default function ProjectResults({ loaderData }: Route.ComponentProps) {
                 : 'Results appear once answers are accepted.'}
             </EmptyState>
           ) : (
-            <ModelResultsView results={found.results} dimensions={found.dimensions} />
+            <Results {...found} />
           )}
         </>
       )}

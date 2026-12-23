@@ -2,9 +2,10 @@ import { useDeferredValue, useMemo, useState } from 'react';
 
 import { validateAnswer, type Answer } from '~/domain/answers';
 import { fitDraft } from '~/domain/drafts';
+import { asAnnotator } from '~/domain/ranking';
 import { exampleRow, previewSchema, type TaskDraft } from '~/domain/task-builder';
 import { labelIds } from '~/domain/label-tree';
-import { requiredFields, type TaskSchema } from '~/domain/task-schema';
+import { requiredFields, shownFields, type TaskSchema } from '~/domain/task-schema';
 
 import { LabelingInterface } from '../labeling';
 import { KeyScopeProvider, useKeyScope } from '../labeling/use-hotkeys';
@@ -28,6 +29,8 @@ function namesOf(schema: TaskSchema): string {
     case 'pairwise':
       return schema.dimensions.map((d) => d.key).join('\n');
     case 'conversation':
+      return '';
+    case 'ranking':
       return '';
     case 'text_classification':
     case 'image_classification':
@@ -76,14 +79,18 @@ export function Preview({
   const scope = useKeyScope();
 
   const example = useMemo(() => (schema ? exampleRow(schema) : {}), [schema]);
-  const data = useMemo(() => task?.data ?? { ...example, ...own }, [task, example, own]);
+  const data = useMemo(() => {
+    const row = task?.data ?? { ...example, ...own };
+    return schema?.kind === 'ranking' ? asAnnotator(schema, row) : row;
+  }, [schema, task, example, own]);
   // what was tried and still fits the page as it is now
   const answer = useMemo(
     () => (schema && value ? fitDraft(schema, data, value).answer : null),
     [schema, data, value],
   );
-  const columns = schema ? requiredFields(schema) : [];
-  const missing = task ? columns.filter((column) => !(column in task.data)) : [];
+  const columns = schema ? shownFields(schema) : [];
+  const needed = schema ? requiredFields(schema) : [];
+  const missing = task ? needed.filter((column) => !(column in task.data)) : [];
 
   const startOver = () => {
     setValue(null);

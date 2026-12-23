@@ -6,6 +6,7 @@ import { fitConversation } from './conversation';
 import { fitForm } from './form-answer';
 import { storedBox } from './geometry';
 import { mayAnswer } from './label-tree';
+import { fitRanking } from './ranking';
 import { addSpan } from './spans';
 import type {
   BboxSchema,
@@ -199,6 +200,8 @@ export function fitDraft(schema: TaskSchema, data: unknown, stored: unknown): Fi
       return fitForm(schema, stored) ?? NOTHING;
     case 'conversation':
       return fitConversation(schema, data, stored) ?? NOTHING;
+    case 'ranking':
+      return fitRanking(schema, data, stored) ?? NOTHING;
   }
 }
 
@@ -210,6 +213,7 @@ const DRAFT_PARTS: Record<TaskSchema['kind'], [string, string]> = {
   bbox: ['box', 'boxes'],
   form: ['entry', 'entries'],
   conversation: ['entry', 'entries'],
+  ranking: ['entry', 'entries'],
 };
 
 /** What to tell the annotator when parts of a restored draft were left out. */

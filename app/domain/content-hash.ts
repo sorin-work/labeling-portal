@@ -48,6 +48,11 @@ function shownFields(schema: TaskSchema): ShownField[] {
       return [{ field: schema.imageField, as: 'address' }];
     case 'conversation':
       return [{ field: schema.turnsField, as: 'turns' }];
+    case 'ranking':
+      return [schema.promptField, ...schema.responseFields].map((field) => ({
+        field,
+        as: 'words',
+      }));
     case 'form': {
       // a field can be shown more than once; the strictest reading holds
       const strictness: Reading[] = ['words', 'code', 'address'];

@@ -19,6 +19,7 @@ import {
   type InterfaceHit,
   type KeyContext,
   type Page,
+  type Within,
 } from '~/domain/hotkeys';
 import type { TaskSchema } from '~/domain/task-schema';
 import { onMac } from '~/lib/platform';
@@ -126,6 +127,12 @@ export function inAttributes(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('[data-attributes]') !== null;
 }
 
+/** The part of an interface with keys of its own that the element is in, or null. */
+function partOf(target: EventTarget | null): Within | null {
+  if (inAttributes(target)) return 'attributes';
+  return target instanceof Element && target.closest('[data-scores]') ? 'scores' : null;
+}
+
 /**
  * Calls `onKey` with the key-map name of each key press that is meant for the
  * app. Layout effects here and below: a page listens from the moment it is on
@@ -152,7 +159,7 @@ function useKeys(onKey: (key: string, context: KeyContext) => boolean | void, en
         dialog: shared.dialogs > 0,
         typing: isTextEntry(target),
         repeat: event.repeat,
-        within: inAttributes(event.target) ? ('attributes' as const) : null,
+        within: partOf(event.target),
       };
       if (handler.current(key, context)) event.preventDefault();
     };

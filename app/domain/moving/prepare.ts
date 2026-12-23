@@ -3,6 +3,7 @@ import { consensus } from '../consensus';
 import { goldFromConsensus } from '../gold';
 import { jsonShapeProblem, MAX_IMPORT_ROWS, type ImportRow } from '../import';
 import { parsePrediction } from '../prelabel';
+import { validateRanking } from '../ranking';
 import { imageFields, requiredFields, type TaskSchema } from '../task-schema';
 
 import {
@@ -51,6 +52,7 @@ type Checked = { ok: true; answer: Answer } | { ok: false; error: string };
 
 /** A merged answer can be one that nobody could hand in: means of scores, a question left out. */
 function checkMerged(schema: TaskSchema, data: Record<string, unknown>, value: unknown): Checked {
+  if (schema.kind === 'ranking') return validateRanking(schema, data, value, 'merged');
   if (schema.kind !== 'pairwise') return parsePrediction(schema, data, value);
   const { preference, scores, rationale } = (value ?? {}) as Partial<PairwiseAnswer>;
   if (preference !== 'A' && preference !== 'B' && (preference !== 'tie' || !schema.allowTie)) {

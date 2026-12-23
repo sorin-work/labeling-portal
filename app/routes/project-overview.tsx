@@ -52,6 +52,14 @@ function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
           ...schema.overall.map((d) => `${d.label}, the whole conversation`),
         ],
       };
+    case 'ranking':
+      return {
+        title: 'What to say about it',
+        items: [
+          `The order of up to ${schema.responseFields.length} responses${schema.allowTies ? ', ties allowed' : ''}`,
+          ...schema.dimensions.map((d) => `${d.label}, each response`),
+        ],
+      };
   }
 }
 import { requireUser } from '~/lib/auth.server';

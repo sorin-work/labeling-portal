@@ -20,6 +20,7 @@ import {
   type FormSchema,
   type NerSchema,
   type PairwiseSchema,
+  type RankingSchema,
   type TaskSchema,
   type ClassificationSchema,
 } from './task-schema';
@@ -60,11 +61,11 @@ export type SchemaUsage = {
   names: ReadonlyMap<string, AnswerCounts>;
   /** Classification answers with two or more labels. */
   multiLabel: AnswerCounts;
-  /** Pairwise answers whose preference is a tie. */
+  /** Pairwise answers whose preference is a tie, and rankings with a shared place. */
   ties: AnswerCounts;
-  /** Pairwise answers that carry rubric scores. Gold answers only hold a preference. */
+  /** Pairwise answers and rankings that carry rubric scores. Gold answers do not. */
   scored: AnswerCounts;
-  /** Rubric dimension key -> scored answers with a score for it on both sides. */
+  /** Rubric dimension key -> scored answers with a score for it. */
   dimensions: ReadonlyMap<string, AnswerCounts>;
   /** Form input id -> stored answers with a value for it. */
   inputs: ReadonlyMap<string, AnswerCounts>;
@@ -514,8 +515,8 @@ function nerChanges(before: NerSchema, after: NerSchema, usage: SchemaUsage): Sc
  * only leaves numbers behind that nothing reads any more.
  */
 function dimensionChanges(
-  before: PairwiseSchema,
-  after: PairwiseSchema,
+  before: Pick<PairwiseSchema, 'dimensions'>,
+  after: Pick<PairwiseSchema, 'dimensions'>,
   usage: SchemaUsage,
 ): SchemaChange[] {
   const field = 'dimensions';
@@ -598,6 +599,65 @@ function pairwiseChanges(
     );
   }
   if (!before.allowTie && after.allowTie) changes.push(safe('allowTie', 'turned on “allowTie”'));
+  if (before.minRationaleLength !== after.minRationaleLength) {
+    changes.push(
+      safe(
+        'minRationaleLength',
+        `changed minRationaleLength from ${before.minRationaleLength} to ${after.minRationaleLength}`,
+      ),
+    );
+  }
+  return changes;
+}
+
+/** The answers a ranking without a rubric has no scores on: all but those that never have any. */
+const withoutGold = ({ gold: _, goldHistory: __, consensus: ___, ...rest }: AnswerCounts) => rest;
+
+function rankingChanges(
+  before: RankingSchema,
+  after: RankingSchema,
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const scored = before.dimensions.length === 0 ? withoutGold(usage.answers) : usage.scored;
+  const changes = [
+    ...fieldChange('promptField', before.promptField, after.promptField, usage),
+    ...dimensionChanges(before, after, { ...usage, scored }),
+  ];
+  const [had, has] = [before.responseFields, after.responseFields];
+  const added = has.filter((name) => !had.includes(name)).map((name) => `added “${name}”`);
+  const removed = had.filter((name) => !has.includes(name)).map((name) => `removed “${name}”`);
+  if (added.length + removed.length > 0) {
+    const summary = `changed the responses: ${[...added, ...removed].join(', ')}`;
+    changes.push(
+      usage.tasks === 0
+        ? safe('responseFields', summary)
+        : breaking(
+            'responseFields',
+            summary,
+            `the responses cannot change after ${usage.tasks === 1 ? '1 task was' : `${usage.tasks} tasks were`} imported: an order covers exactly the ones a task has`,
+            usage.tasks,
+          ),
+    );
+  } else if (reordered(had, has)) {
+    changes.push(safe('responseFields', 'reordered the responses'));
+  }
+  if (before.allowTies && !after.allowTies) {
+    const summary = 'turned off “allowTies”';
+    const ties = total(usage.ties);
+    changes.push(
+      ties === 0
+        ? safe('allowTies', summary)
+        : breaking(
+            'allowTies',
+            summary,
+            `“allowTies” cannot be turned off while ${answers(ties)} ${ties === 1 ? 'has' : 'have'} responses that share a place (${places(usage.ties)})`,
+            ties,
+          ),
+    );
+  }
+  if (!before.allowTies && after.allowTies) {
+    changes.push(safe('allowTies', 'turned on “allowTies”'));
+  }
   if (before.minRationaleLength !== after.minRationaleLength) {
     changes.push(
       safe(
@@ -1237,6 +1297,8 @@ export function diffSchema(
       return nerChanges(before, after as NerSchema, usage);
     case 'pairwise':
       return pairwiseChanges(before, after as PairwiseSchema, usage);
+    case 'ranking':
+      return rankingChanges(before, after as RankingSchema, usage);
     case 'bbox':
       return bboxChanges(before, after as BboxSchema, usage);
     case 'form':

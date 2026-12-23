@@ -62,6 +62,7 @@ async function textCondition(
     case 'pairwise':
     case 'bbox':
     case 'form':
+    case 'ranking':
       return { data: { path: [mainField(schema)], string_contains: q } };
     // a list of turns, which Prisma cannot look into
     case 'conversation':

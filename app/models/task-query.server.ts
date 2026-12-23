@@ -85,6 +85,9 @@ function hasLabel(schema: TaskSchema, label: string): Prisma.Sql {
         return { boxes: [{ label }] };
       case 'pairwise':
         return { preference: label };
+      // an order is no label: `resultLabels` names none
+      case 'ranking':
+        return null;
       case 'conversation':
         if (schema.tags.includes(label)) return { turns: [{ tags: [label] }] };
         return schema.markWrongTurn && label === WENT_WELL ? { wrongTurn: null } : null;
@@ -130,6 +133,7 @@ export function searchedText(schema: TaskSchema): Prisma.Sql {
     case 'pairwise':
     case 'bbox':
     case 'form':
+    case 'ranking':
       return Prisma.sql`(t.data ->> ${field}::text)`;
     case 'conversation': {
       const turns = Prisma.sql`t.data -> ${field}::text`;
@@ -642,6 +646,9 @@ export function resultLabels(schema: TaskSchema): string[] {
       return unique(mainChoices(schema)?.choices.map((c) => c.label) ?? []);
     case 'conversation':
       return unique([...schema.tags, ...(schema.markWrongTurn ? [WENT_WRONG, WENT_WELL] : [])]);
+    // columns differ in what they hold from task to task, so none is a label
+    case 'ranking':
+      return [];
   }
 }
 

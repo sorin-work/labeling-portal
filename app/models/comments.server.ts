@@ -6,6 +6,7 @@ import {
   COMMENT_WINDOW_MINUTES,
   COMMENTS_PER_WINDOW,
   cut,
+  blindFields,
   describeAnchor,
   editRefusal,
   editUntil,
@@ -288,7 +289,7 @@ function threadView(
     openedBy: thread.openedBy.name,
     openedByMe: thread.openedById === viewer.userId,
     anchor,
-    anchorText: describeAnchor(anchor),
+    anchorText: describeAnchor(anchor, own ? blindFields(projectSchema(project)) : []),
     anchorChange: anchorChange(
       anchor,
       thread.task.data as Record<string, unknown>,
@@ -1068,7 +1069,10 @@ function listed(row: ListRow, viewer: { userId: string }) {
     id: row.id,
     status: row.status,
     preview: taskPreview(projectSchema(row.project), row.task.data, 90),
-    anchorText: describeAnchor(shownAnchor(row.project, row.anchor)),
+    anchorText: describeAnchor(
+      shownAnchor(row.project, row.anchor),
+      row.assignment?.userId === viewer.userId ? blindFields(projectSchema(row.project)) : [],
+    ),
     comments: row._count.comments,
     lastAt: row.lastCommentAt,
     ...(row.clientSeesAt ? { toClients: true } : {}),

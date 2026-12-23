@@ -9,6 +9,7 @@ import {
   type ConversationAnswer,
   type NerAnswer,
   type PairwiseAnswer,
+  type RankingAnswer,
 } from './answers';
 import { compareAttributes } from './attributes';
 import { boxF1, matchedObjects, spanF1 } from './consensus';
@@ -37,9 +38,10 @@ import {
 import type { FormAnswer, FormSchema } from './form-schema';
 import { round } from './geometry';
 import { findLabel, isTree, labelText, sharedPart, type LabelNode } from './label-tree';
+import { describeRanking, orderLikeness, validateRanking } from './ranking';
 import type { TaskSchema } from './task-schema';
 
-function decode(raw: unknown): unknown {
+export function decode(raw: unknown): unknown {
   if (typeof raw !== 'string') return raw;
   const text = raw.trim();
   if (text.startsWith('{') || text.startsWith('[')) {
@@ -128,7 +130,8 @@ function readTreeLabels(
  * forms are accepted: "label" or "a|b" for classification, with the path or
  * the id of a label where the labels are a tree, "A", "B" or "tie"
  * for pairwise preferences, the main question's answer for a form, and the
- * turn where it went wrong, or "none", for a conversation. The attributes of
+ * turn where it went wrong, or "none", for a conversation, and
+ * `response_b > response_a = response_c` for a ranking. The attributes of
  * a box or an entity may be left open, required ones too: what is open is
  * then not scored.
  */
@@ -177,6 +180,8 @@ export function parseGold(
       return parseFormAnswer(schema, value, 'gold');
     case 'conversation':
       return parseConversationAnswer(schema, data, value, 'gold');
+    case 'ranking':
+      return validateRanking(schema, data, value, 'gold');
   }
 }
 
@@ -197,6 +202,7 @@ export function goldFromConsensus(
     case 'ner':
     case 'pairwise':
     case 'bbox':
+    case 'ranking':
       return parseGold(schema, data, consensus);
     case 'form':
       return onlyFreeText(schema, consensus) ? null : parseGold(schema, data, consensus);
@@ -321,6 +327,7 @@ function scoreConversation(
  * - boxes: F1 of boxes matched by label and IoU >= 0.5
  * - forms: the share of scored inputs that match (`scoreForm`)
  * - conversations: turn by turn, then averaged (`scoreConversation`)
+ * - rankings: the pairs of responses put in the same order (`orderLikeness`)
  *
  * The attributes of boxes and entities are not in it. They have a count of
  * their own (`scoreAttributes`), or one missed box would be wrong once for
@@ -352,6 +359,11 @@ export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answe
       return scoreForm(schema, answer as FormAnswer, gold as FormAnswer);
     case 'conversation':
       return scoreConversation(schema, answer as ConversationAnswer, gold as ConversationAnswer);
+    case 'ranking':
+      return round(
+        orderLikeness((answer as RankingAnswer).ranking, (gold as RankingAnswer).ranking),
+        4,
+      );
   }
 }
 
@@ -390,8 +402,12 @@ function tally(names: string[]): string {
   return [...counts.entries()].map(([name, n]) => `${n} ${name}`).join(', ');
 }
 
-/** A gold answer in a few words, for the history of a gold task and the activity log. */
-export function describeGoldAnswer(schema: TaskSchema, answer: unknown): string {
+/**
+ * A gold answer in a few words, for the history of a gold task and the
+ * activity log. With the `data` of an annotator's own page a ranking is told
+ * in the letters they see there.
+ */
+export function describeGoldAnswer(schema: TaskSchema, answer: unknown, data?: unknown): string {
   if (!answer || typeof answer !== 'object') return 'nothing';
   switch (schema.kind) {
     case 'text_classification':
@@ -417,6 +433,8 @@ export function describeGoldAnswer(schema: TaskSchema, answer: unknown): string 
       return describeForm(schema, answer);
     case 'conversation':
       return describeConversation(schema, answer);
+    case 'ranking':
+      return describeRanking(schema, answer, data);
   }
 }
 

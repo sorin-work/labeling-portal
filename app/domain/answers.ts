@@ -14,6 +14,8 @@ import {
   settleLabels,
   type LabelNode,
 } from './label-tree';
+import { validateRanking } from './ranking';
+import type { RankingAnswer } from './ranking-schema';
 
 import type {
   BboxSchema,
@@ -42,9 +44,15 @@ export type Box = {
   attributes?: AttributeValues;
 };
 export type BboxAnswer = { boxes: Box[]; imageWidth: number; imageHeight: number };
-export type { ConversationAnswer, FormAnswer };
+export type { ConversationAnswer, FormAnswer, RankingAnswer };
 export type Answer =
-  ClassificationAnswer | NerAnswer | PairwiseAnswer | BboxAnswer | FormAnswer | ConversationAnswer;
+  | ClassificationAnswer
+  | NerAnswer
+  | PairwiseAnswer
+  | BboxAnswer
+  | FormAnswer
+  | ConversationAnswer
+  | RankingAnswer;
 
 export type AnswerResult<T = Answer> = { ok: true; answer: T } | { ok: false; error: string };
 
@@ -233,6 +241,8 @@ export function validateAnswer(
       return validateForm(schema, input);
     case 'conversation':
       return validateConversation(schema, data, input);
+    case 'ranking':
+      return validateRanking(schema, data, input);
   }
 }
 
@@ -242,7 +252,8 @@ export type ImageSize = { width: number; height: number };
  * The answer that says "nothing to label here", for the kinds where that is
  * an answer: a text without entities, an image without objects. Gold scoring
  * and consensus count two such answers as full agreement. A classification
- * needs a label and a comparison needs a preference, so they have none. A
+ * needs a label, a comparison a preference and a ranking an order, so they
+ * have none. A
  * form has one only when none of the questions it starts with is required.
  * A conversation has one when nothing in it has to be rated: no tag fits.
  * For boxes the answer carries the image size, which is only known once the
@@ -266,6 +277,8 @@ export function emptyAnswer(schema: TaskSchema, image?: ImageSize | null): Answe
       const asked = schema.dimensions.length + schema.overall.length > 0 || schema.markWrongTurn;
       return asked ? null : { turns: [], overall: {} };
     }
+    case 'ranking':
+      return null;
   }
 }
 

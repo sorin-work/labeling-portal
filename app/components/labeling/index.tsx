@@ -7,6 +7,7 @@ import type {
   ImageSize,
   NerAnswer,
   PairwiseAnswer,
+  RankingAnswer,
 } from '~/domain/answers';
 import type { TaskSchema } from '~/domain/task-schema';
 
@@ -16,6 +17,7 @@ import { CustomForm } from './form';
 import { ImageClassification } from './image-classification';
 import { NerSpans } from './ner';
 import { PairwiseRubric } from './pairwise';
+import { ResponseRanking } from './ranking';
 import { TextClassification } from './text-classification';
 
 export type LabelingProps<S extends TaskSchema = TaskSchema, A = Answer> = {
@@ -104,6 +106,15 @@ export function LabelingInterface(props: LabelingProps) {
           {...props}
           schema={schema}
           value={value as FormAnswer | null}
+          onChange={onChange}
+        />
+      );
+    case 'ranking':
+      return (
+        <ResponseRanking
+          {...props}
+          schema={schema}
+          value={value as RankingAnswer | null}
           onChange={onChange}
         />
       );

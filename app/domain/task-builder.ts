@@ -174,6 +174,14 @@ const draftShape = z.discriminatedUnion(
       rewrite: flag,
       overall: ratingList,
     }),
+    z.looseObject({
+      kind: z.literal('ranking'),
+      promptField: text,
+      responseFields: names,
+      allowTies: flag,
+      dimensions: ratingList,
+      minRationaleLength: optionalNumber,
+    }),
   ],
   { error: 'no labeling kind of this name' },
 );
@@ -976,6 +984,16 @@ const EXAMPLE_TEXTS = {
   image: EXAMPLE_PICTURE,
 };
 
+/** One for each response a ranking can have. */
+const EXAMPLE_ADVICE = [
+  'Cut the stems at an angle, change the water every two days and keep them out of the sun.',
+  'Put them in water.',
+  'Use lukewarm water and take off the leaves that would stand in it.',
+  'Flowers are the reproductive parts of plants. There are about 300,000 species of them.',
+  'Add a spoon of sugar and a few drops of bleach, and cut the stems again after three days.',
+  'Keep them in the freezer.',
+];
+
 /** Values for every column a page reads, for a preview without a task. */
 export function exampleRow(schema: TaskSchema): Record<string, string> {
   switch (schema.kind) {
@@ -1002,5 +1020,10 @@ export function exampleRow(schema: TaskSchema): Record<string, string> {
     case 'conversation':
       // as text, the way a cell of a CSV file holds it, so it can be edited here
       return { [schema.turnsField]: JSON.stringify(exampleTurns(), null, 2) };
+    case 'ranking':
+      return {
+        [schema.promptField]: 'How do I keep cut flowers fresh for longer?',
+        ...Object.fromEntries(schema.responseFields.map((field, i) => [field, EXAMPLE_ADVICE[i]])),
+      };
   }
 }

@@ -150,6 +150,7 @@ function schemaTexts(schema: TaskSchema): string[] {
     case 'pairwise':
     case 'bbox':
     case 'conversation':
+    case 'ranking':
       return [];
   }
 }

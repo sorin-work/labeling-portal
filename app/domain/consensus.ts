@@ -7,6 +7,7 @@ import type {
   NerAnswer,
   PairwiseAnswer,
   Preference,
+  RankingAnswer,
   Span,
 } from './answers';
 import { mergeAttributes, withAttributes } from './attributes';
@@ -24,6 +25,7 @@ import {
   withBranches,
   type LabelNode,
 } from './label-tree';
+import { mergeRankings } from './ranking';
 import type { BboxSchema, NerSchema, TaskSchema } from './task-schema';
 
 export type Consensus = {
@@ -583,5 +585,9 @@ export function consensus(schema: TaskSchema, answers: Answer[]): Consensus {
       return formConsensus(schema, answers as FormAnswer[]);
     case 'conversation':
       return conversationConsensus(schema, answers as ConversationAnswer[]);
+    case 'ranking': {
+      const { answer, agreement } = mergeRankings(schema, answers as RankingAnswer[]);
+      return { answer, agreement: round(agreement, 4), annotators: answers.length };
+    }
   }
 }

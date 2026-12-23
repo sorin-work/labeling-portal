@@ -15,6 +15,8 @@ import {
   type LabelNode,
   type LabelSet,
 } from './label-tree';
+import { rankingSchema, type RankingSchema } from './ranking-schema';
+import { fieldName, rubricDimensions, uniqueBy, uniqueDimensions } from './rubric';
 
 /**
  * A project's task schema says which labeling interface annotators get and
@@ -22,33 +24,12 @@ import {
  * project and edited as JSON by project managers.
  */
 
-const fieldName = z
-  .string()
-  .trim()
-  .min(1, 'Field names cannot be empty')
-  .max(64)
-  .regex(/^[A-Za-z_][A-Za-z0-9_.-]*$/, 'Field names may use letters, digits, _ . and -');
-
 const labelName = z.string().trim().min(1, 'Labels cannot be empty').max(64);
 
 const hexColor = z
   .string()
   .regex(/^#[0-9a-fA-F]{6}$/, 'Colours must look like #a1b2c3')
   .optional();
-
-function uniqueBy<T>(key: (item: T) => string, message: string) {
-  return (items: T[], ctx: z.RefinementCtx) => {
-    const seen = new Set<string>();
-    for (const item of items) {
-      const k = key(item).toLowerCase();
-      if (seen.has(k)) {
-        ctx.addIssue({ code: 'custom', message: `${message}: ${key(item)}` });
-        return;
-      }
-      seen.add(k);
-    }
-  };
-}
 
 const labelList = z
   .array(labelName)
@@ -200,17 +181,9 @@ export const pairwiseSchema = z.object({
   promptField: fieldName,
   responseAField: fieldName,
   responseBField: fieldName,
-  dimensions: z
-    .array(
-      z.object({
-        key: fieldName,
-        label: z.string().trim().min(1).max(80),
-        description: z.string().trim().max(500).optional(),
-      }),
-    )
+  dimensions: rubricDimensions
     .min(1, 'Add at least one rubric dimension')
-    .max(10)
-    .superRefine(uniqueBy((d) => d.key, 'Duplicate dimension key')),
+    .superRefine(uniqueDimensions),
   allowTie: z.boolean().default(true),
   minRationaleLength: z.number().int().min(0).max(2000).default(20),
 });
@@ -263,6 +236,7 @@ export const taskSchema = z.discriminatedUnion('kind', [
   bboxSchema,
   formSchema,
   conversationSchema,
+  rankingSchema,
 ]);
 
 export type TaskSchema = z.infer<typeof taskSchema>;
@@ -273,7 +247,7 @@ export type ClassificationSchema = TextClassificationSchema | ImageClassificatio
 export type NerSchema = z.infer<typeof nerSchema>;
 export type PairwiseSchema = z.infer<typeof pairwiseSchema>;
 export type BboxSchema = z.infer<typeof bboxSchema>;
-export type { ConversationSchema, FormSchema };
+export type { ConversationSchema, FormSchema, RankingSchema };
 export type SchemaKind = TaskSchema['kind'];
 
 export const KIND_TO_ENUM = {
@@ -284,6 +258,7 @@ export const KIND_TO_ENUM = {
   bbox: 'BBOX',
   form: 'FORM',
   conversation: 'CONVERSATION',
+  ranking: 'RANKING',
 } as const satisfies Record<SchemaKind, string>;
 
 export const KIND_LABELS: Record<SchemaKind, string> = {
@@ -294,6 +269,7 @@ export const KIND_LABELS: Record<SchemaKind, string> = {
   bbox: 'Bounding boxes',
   form: 'Custom form',
   conversation: 'Conversation rating',
+  ranking: 'Ranking',
 };
 
 export type ParseResult = { ok: true; schema: TaskSchema } | { ok: false; errors: string[] };
@@ -318,7 +294,10 @@ export function parseTaskSchema(input: unknown): ParseResult {
   };
 }
 
-/** The row fields an imported task must have for this schema. */
+/**
+ * The row fields an imported task must have for this schema. A ranking also
+ * needs two of its responses, whichever they are (`readRowData` in `import.ts`).
+ */
 export function requiredFields(schema: TaskSchema): string[] {
   switch (schema.kind) {
     case 'text_classification':
@@ -333,6 +312,24 @@ export function requiredFields(schema: TaskSchema): string[] {
       return [...new Set(formFields(schema).map((c) => c.field))];
     case 'conversation':
       return [schema.turnsField];
+    case 'ranking':
+      return [schema.promptField];
+  }
+}
+
+/** Every row field the task page shows, those a row may leave out included. */
+export function shownFields(schema: TaskSchema): string[] {
+  switch (schema.kind) {
+    case 'text_classification':
+    case 'image_classification':
+    case 'ner':
+    case 'pairwise':
+    case 'bbox':
+    case 'form':
+    case 'conversation':
+      return requiredFields(schema);
+    case 'ranking':
+      return [schema.promptField, ...schema.responseFields];
   }
 }
 
@@ -358,6 +355,8 @@ export function mainField(schema: TaskSchema): string {
     }
     case 'conversation':
       return schema.turnsField;
+    case 'ranking':
+      return schema.promptField;
   }
 }
 
@@ -387,6 +386,8 @@ export function imageFields(schema: TaskSchema): string[] {
     case 'ner':
     case 'pairwise':
       return [];
+    case 'ranking':
+      return [];
   }
 }
 
@@ -398,6 +399,7 @@ export const SCHEMA_TEMPLATES: {
   bbox: BboxSchema;
   form: FormSchema;
   conversation: ConversationSchema;
+  ranking: RankingSchema;
 } = {
   text_classification: {
     kind: 'text_classification',
@@ -497,5 +499,13 @@ export const SCHEMA_TEMPLATES: {
     overall: [
       { key: 'overall', label: 'Overall', description: 'Did the user get what they needed?' },
     ],
+  },
+  ranking: {
+    kind: 'ranking',
+    promptField: 'prompt',
+    responseFields: ['response_1', 'response_2', 'response_3', 'response_4'],
+    allowTies: true,
+    dimensions: [],
+    minRationaleLength: 20,
   },
 };

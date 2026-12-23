@@ -15,6 +15,7 @@ import type { Answer, BboxAnswer, Box, NerAnswer, Span } from './answers';
 import { turnName, turnsOf, type Role } from './conversation';
 import { iou, round } from './geometry';
 import { withoutImportId } from './import';
+import { SHOWN_KEY, shownResponses } from './ranking';
 import type { TaskSchema } from './task-schema';
 
 export const MAX_COMMENT_LENGTH = 2000;
@@ -441,13 +442,18 @@ export function readAnchor(value: unknown): Anchor {
 const boxText = (box: Pick<Box, 'x' | 'y' | 'w' | 'h' | 'label'>) =>
   `${box.label} box at ${Math.round(box.x)}, ${Math.round(box.y)} (${Math.round(box.w)} × ${Math.round(box.h)})`;
 
-/** What a thread points at, in words. */
-export function describeAnchor(anchor: Anchor): string {
+/**
+ * What a thread points at, in words. An annotator ranks responses without the
+ * names of their columns (`blind`), and what is quoted says which one it is.
+ */
+export function describeAnchor(anchor: Anchor, blind: readonly string[] = []): string {
   switch (anchor.on) {
     case 'task':
       return 'The whole task';
-    case 'field':
-      return anchor.quote ? `${anchor.field}: “${anchor.quote}”` : `${anchor.field} (empty)`;
+    case 'field': {
+      const name = blind.includes(anchor.field) ? 'A response' : anchor.field;
+      return anchor.quote ? `${name}: “${anchor.quote}”` : `${name} (empty)`;
+    }
     case 'span':
       return `${anchor.label} “${anchor.quote}”`;
     case 'box':
@@ -549,7 +555,21 @@ export function anchorChoices(
       })),
     };
   }
+  if (schema.kind === 'ranking') {
+    const names = new Map(shownResponses(schema, data, null).map((r) => [r.field, r.name]));
+    return {
+      fields: fields
+        .filter(({ label }) => label !== SHOWN_KEY)
+        .map(({ value, label }) => ({ value, label: names.get(label) ?? label })),
+      marks: [],
+    };
+  }
   return { fields, marks: [] };
+}
+
+/** The columns whose names an annotator of the project does not get to see. */
+export function blindFields(schema: TaskSchema): readonly string[] {
+  return schema.kind === 'ranking' ? schema.responseFields : [];
 }
 
 /** Spans and boxes are part of the answer they were picked from; the rest is part of the task. */
@@ -581,6 +601,7 @@ export function marksName(schema: TaskSchema): string {
     case 'image_classification':
     case 'pairwise':
     case 'form':
+    case 'ranking':
       return 'Parts';
   }
 }

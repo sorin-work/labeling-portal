@@ -336,6 +336,7 @@ export function contentField(schema: TaskSchema): string | null {
     case 'pairwise':
     case 'form':
     case 'conversation':
+    case 'ranking':
       return null;
   }
 }
@@ -381,6 +382,7 @@ export function schemaLabels(schema: TaskSchema): string[] {
     case 'pairwise':
     case 'form':
     case 'conversation':
+    case 'ranking':
       return [];
   }
 }

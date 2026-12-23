@@ -1,7 +1,8 @@
-import { requiredFields, type TaskSchema } from '~/domain/task-schema';
+import { SHOWN_KEY } from '~/domain/ranking';
+import { shownFields, type TaskSchema } from '~/domain/task-schema';
 
 // box imports carry the image size, which the interface reads itself
-const HIDDEN = new Set(['id']);
+const HIDDEN = new Set(['id', SHOWN_KEY]);
 const HIDDEN_FOR_BOXES = new Set(['width', 'height']);
 
 /** Extra columns from the import (source, url, language, ...) shown as context. */
@@ -12,7 +13,7 @@ export function TaskContext({
   schema: TaskSchema;
   data: Record<string, unknown>;
 }) {
-  const used = new Set(requiredFields(schema));
+  const used = new Set(shownFields(schema));
   const extra = Object.entries(data).filter(
     ([key, value]) =>
       !used.has(key) &&

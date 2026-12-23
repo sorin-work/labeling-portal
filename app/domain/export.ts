@@ -7,6 +7,7 @@ import type {
   ConversationAnswer,
   NerAnswer,
   PairwiseAnswer,
+  RankingAnswer,
 } from './answers';
 import { describeAttributes, hasAttributes, type AttributeValues } from './attributes';
 import { ratingOf } from './conversation';
@@ -14,8 +15,9 @@ import { toCsvLine, type CsvCell } from './csv';
 import { formInputs, valueOf } from './form-answer';
 import type { FormAnswer, FormValue } from './form-schema';
 import { isTree, labelNames, PATH_SEPARATOR } from './label-tree';
+import { preferencePairs, rankingText, scoreOf } from './ranking';
 import { spanText } from './spans';
-import type { SchemaKind, TaskSchema } from './task-schema';
+import type { RankingSchema, SchemaKind, TaskSchema } from './task-schema';
 import { bioTags } from './tokenize';
 import { ZipWriter } from './zip';
 
@@ -197,6 +199,14 @@ export function answerColumns(schema: TaskSchema): string[] {
         ...schema.dimensions.flatMap((d) => [`a_${d.key}`, `b_${d.key}`]),
         'rationale',
       ];
+    case 'ranking':
+      return [
+        'ranking',
+        ...schema.responseFields.flatMap((field) =>
+          schema.dimensions.map((d) => `${field}_${d.key}`),
+        ),
+        'rationale',
+      ];
     case 'bbox':
       return ['boxes'];
     // the prefix keeps an input called `answer` or `batch` apart from the fixed columns
@@ -257,6 +267,16 @@ export function answerCells(
         p.preference,
         ...schema.dimensions.flatMap((d) => [p.scores.a[d.key] ?? '', p.scores.b[d.key] ?? '']),
         p.rationale,
+      ];
+    }
+    case 'ranking': {
+      const given = answer as RankingAnswer;
+      return [
+        rankingText(given.ranking),
+        ...schema.responseFields.flatMap((field) =>
+          schema.dimensions.map((d) => scoreOf(given, field, d.key) ?? ''),
+        ),
+        given.rationale,
       ];
     }
     case 'bbox':
@@ -377,6 +397,35 @@ async function* writeCsv(
     yield csvRows(schema, task, versions)
       .map((row) => toCsvLine(row))
       .join('');
+  }
+}
+
+// Preference pairs ----------------------------------------------------------
+
+/** A line for every two responses of which the task's one label puts one higher. */
+export function pairLines(schema: RankingSchema, task: ExportTask): string {
+  const label = finalLabel(task) as RankingAnswer | null;
+  if (!label) return '';
+  return preferencePairs(schema, task.data, label.ranking)
+    .map(
+      (pair) =>
+        `${JSON.stringify({
+          ...pair,
+          task_id: task.id,
+          external_id: task.externalId,
+          ...(task.split ? { split: task.split } : {}),
+        })}\n`,
+    )
+    .join('');
+}
+
+async function* writePairs({ schema }: ExportContext, tasks: AsyncIterable<ExportTask>) {
+  if (schema.kind !== 'ranking') {
+    throw new Error('Preference pairs are only available for ranking projects');
+  }
+  for await (const task of tasks) {
+    const lines = pairLines(schema, task);
+    if (lines) yield lines;
   }
 }
 
@@ -764,6 +813,16 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
     extension: 'conll',
     needs: 'labels',
     write: writeConll,
+  },
+  {
+    name: 'pairs',
+    label: 'Preference pairs',
+    hint: 'JSON Lines with prompt, chosen and rejected, one line for every two responses of a task that are not in the same place. Ties are left out, since neither is better.',
+    kinds: ['ranking'],
+    contentType: 'application/x-ndjson; charset=utf-8',
+    extension: 'pairs.jsonl',
+    needs: 'labels',
+    write: writePairs,
   },
 ];
 

@@ -25,6 +25,7 @@ export function RatingList({
   field,
   items,
   problems,
+  max = MAX_DIMENSIONS,
   stored,
   say,
   onChange,
@@ -35,6 +36,7 @@ export function RatingList({
   field: string;
   items: Item[];
   problems: readonly DraftProblem[];
+  max?: number;
   /** how many stored answers have a rating under a key */
   stored: (key: string) => number;
   say: (said: string) => void;
@@ -49,12 +51,12 @@ export function RatingList({
       hint={hint}
       noun="rating"
       names={items.map((d) => d.label)}
-      max={MAX_DIMENSIONS}
+      max={max}
       problem={problemAt(problems, [field])}
       say={say}
       onAdd={(at, pasted) => {
         const taken = items.map((d) => d.key);
-        const added = (pasted ?? ['']).slice(0, MAX_DIMENSIONS - items.length).map((label) => {
+        const added = (pasted ?? ['']).slice(0, max - items.length).map((label) => {
           const key = freshId(idFrom(label, 'rating'), taken);
           taken.push(key);
           return { key, label };

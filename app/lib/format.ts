@@ -24,6 +24,7 @@ export const KIND_NAMES: Record<TaskKind, string> = {
   BBOX: 'Bounding boxes',
   FORM: 'Custom form',
   CONVERSATION: 'Conversation rating',
+  RANKING: 'Ranking',
 };
 
 export const STATUS_TONES: Record<ProjectStatus, 'slate' | 'emerald' | 'amber' | 'rose'> = {

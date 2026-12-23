@@ -1,8 +1,7 @@
 import { Prisma, type Project } from '@prisma/client';
 
-import type { PairwiseAnswer } from '~/domain/answers';
+import type { PairwiseAnswer, RankingAnswer } from '~/domain/answers';
 import {
-  comparedSides,
   modelsOf,
   parseColumnsForm,
   savedColumns,
@@ -10,13 +9,10 @@ import {
   type ColumnErrors,
   type ModelColumns,
 } from '~/domain/model-columns';
-import {
-  modelResults,
-  type ModelAnswer,
-  type ModelResults,
-  type ResultTable,
-} from '~/domain/model-results';
+import { modelResults, type ModelResults, type ResultTable } from '~/domain/model-results';
 import { finalAnswer } from '~/domain/outcome';
+import { rankingResults, type RankingResults } from '~/domain/ranking-results';
+import { shownFields } from '~/domain/task-schema';
 import { readTaskView, type FieldFilter } from '~/domain/task-filters';
 import { prisma } from '~/lib/db.server';
 
@@ -45,7 +41,7 @@ export async function setModelColumns(
     if (!parsed.ok) return parsed;
     const before = savedColumns(project);
     const columns = parsed.value;
-    if (before?.a === columns?.a && before?.b === columns?.b) {
+    if (sameColumns(before, columns)) {
       return { ok: true, changed: false, before, columns };
     }
     await tx.project.update({
@@ -63,13 +59,19 @@ export async function setModelColumns(
   });
 }
 
+/** The database gives the sides back in an order of its own. */
+const sameColumns = (one: ModelColumns | null, other: ModelColumns | null) =>
+  one === null || other === null
+    ? one === other
+    : Object.keys(one).length === Object.keys(other).length &&
+      Object.entries(one).every(([side, column]) => other[side] === column);
+
 /** The fields of the imported rows that are neither shown to annotators nor name a model. */
 export async function otherFields(project: Project): Promise<string[]> {
-  const sides = comparedSides(projectSchema(project));
   const fields = Object.keys(
     withoutModels(project, Object.fromEntries((await taskFields(project)).map((f) => [f, null]))),
   );
-  const shown = sides ? [sides.promptField, sides.responseAField, sides.responseBField] : [];
+  const shown = shownFields(projectSchema(project));
   return fields.filter((field) => field !== 'id' && !shown.includes(field));
 }
 
@@ -91,31 +93,40 @@ export async function fieldValues(projectId: string, field: string): Promise<str
   return rows.map((row) => row.value);
 }
 
+/** What of an answer says which model is better. */
+type Verdict = Partial<PairwiseAnswer> & Partial<Pick<RankingAnswer, 'ranking'>>;
+
 /**
  * The accepted answers to the project's regular tasks as they count in the
- * end (`finalAnswer`), with the models behind the two sides. Gold tasks and
+ * end (`finalAnswer`), with the models behind what was compared. Gold tasks and
  * test questions stay out: their answers check people. How a task was settled
  * in adjudication is no further answer. Read in two statements, like the
  * quality page: the answers, then the reviews of those that were corrected,
  * since nothing else changes what an answer says.
  */
-async function acceptedComparisons(
+async function acceptedVerdicts(
   project: Pick<Project, 'id'>,
   columns: ModelColumns,
   filter: FieldFilter | null,
-): Promise<ModelAnswer[]> {
+): Promise<Array<{ taskId: string; models: Record<string, string | null>; final: Verdict }>> {
   const where = Prisma.sql`a."projectId" = ${project.id} AND ${ACCEPTED_SQL}
     AND NOT t."isGold" AND NOT t."isQualification"
     AND ${filter ? fieldCondition(filter) : Prisma.sql`TRUE`}`;
   // the rationale is the bulk of an answer and says nothing here
   const verdict = (answer: Prisma.Sql) =>
-    Prisma.sql`jsonb_build_object('preference', ${answer} -> 'preference', 'scores', ${answer} -> 'scores')`;
+    Prisma.sql`jsonb_build_object('preference', ${answer} -> 'preference',
+      'ranking', ${answer} -> 'ranking', 'scores', ${answer} -> 'scores')`;
+  const names = Prisma.join(
+    Object.entries(columns).map(
+      ([side, column]) => Prisma.sql`${side}::text, left(t.data ->> ${column}::text, 200)`,
+    ),
+  );
   const [rows, reviews] = await Promise.all([
     prisma.$queryRaw<
-      Array<{ id: string; taskId: string; a: string | null; b: string | null; answer: unknown }>
+      Array<{ id: string; taskId: string; models: Record<string, unknown>; answer: unknown }>
     >`
       SELECT a.id, a."taskId", ${verdict(Prisma.sql`a.answer`)} AS answer,
-        left(t.data ->> ${columns.a}::text, 200) AS a, left(t.data ->> ${columns.b}::text, 200) AS b
+        jsonb_build_object(${names}) AS models
       FROM "Assignment" a JOIN "Task" t ON t.id = a."taskId"
       WHERE ${where}`,
     prisma.$queryRaw<
@@ -142,44 +153,40 @@ async function acceptedComparisons(
     if (list) list.push(review);
     else byAnswer.set(review.assignmentId, [review]);
   }
-  return rows.flatMap((row) => {
-    const final = finalAnswer<Partial<PairwiseAnswer>>(row.answer, byAnswer.get(row.id) ?? []);
-    if (!final.preference) return [];
-    return [
-      {
-        taskId: row.taskId,
-        ...modelsOf({ a: 'a', b: 'b' }, { a: row.a, b: row.b }),
-        preference: final.preference,
-        scores: final.scores,
-      },
-    ];
-  });
+  const sides = Object.fromEntries(Object.keys(columns).map((side) => [side, side]));
+  return rows.map((row) => ({
+    taskId: row.taskId,
+    models: modelsOf(sides, row.models),
+    final: finalAnswer<Verdict>(row.answer, byAnswer.get(row.id) ?? []),
+  }));
 }
 
 export type ProjectResults = {
   columns: ModelColumns;
   dimensions: Array<{ key: string; label: string }>;
-  results: ModelResults;
-};
+} & ({ kind: 'pairwise'; results: ModelResults } | { kind: 'ranking'; results: RankingResults });
 
-/** The results of a comparison project, or null when it has no sides or names no columns. */
+/** The results of a project that compares answers, or null when it does not or names no columns. */
 export async function projectResults(
   project: Project,
   filter: FieldFilter | null,
 ): Promise<ProjectResults | null> {
-  const sides = comparedSides(projectSchema(project));
+  const schema = projectSchema(project);
   const columns = savedColumns(project);
-  if (!sides || !columns) return null;
-  const answers = await acceptedComparisons(project, columns, filter);
-  const dimensions = sides.dimensions.map(({ key, label }) => ({ key, label }));
-  return {
-    columns,
-    dimensions,
-    results: modelResults(
-      answers,
-      dimensions.map((d) => d.key),
-    ),
-  };
+  if ((schema.kind !== 'pairwise' && schema.kind !== 'ranking') || !columns) return null;
+  const answers = await acceptedVerdicts(project, columns, filter);
+  const dimensions = schema.dimensions.map(({ key, label }) => ({ key, label }));
+  const keys = dimensions.map((d) => d.key);
+  if (schema.kind === 'ranking') {
+    const ranked = answers.flatMap(({ taskId, models, final: { ranking, scores } }) =>
+      ranking ? [{ taskId, models, ranking, scores }] : [],
+    );
+    return { kind: 'ranking', columns, dimensions, results: rankingResults(ranked, keys) };
+  }
+  const compared = answers.flatMap(({ taskId, models, final: { preference, scores } }) =>
+    preference ? [{ taskId, a: models.a, b: models.b, preference, scores }] : [],
+  );
+  return { kind: 'pairwise', columns, dimensions, results: modelResults(compared, keys) };
 }
 
 /** The download in the audit trail, with what it held. */

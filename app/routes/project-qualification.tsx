@@ -15,6 +15,7 @@ import { forbidden } from '~/lib/http';
 import { can } from '~/lib/permissions';
 import { pageData } from '~/models/files.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
+import { withOwnOrder } from '~/models/ranking-order.server';
 import {
   qualificationStatus,
   qualificationTasks,
@@ -31,6 +32,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   if (!can(current.membership.role, 'annotate')) throw forbidden();
   const project = await requireProject(current, params.projectId);
+  const schema = projectSchema(project);
   const status = await qualificationStatus(project, current.user.id);
   const tasks =
     status.qualified || status.attemptsLeft === 0 ? [] : await qualificationTasks(project.id);
@@ -38,15 +40,20 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   return {
     userId: current.user.id,
     project: { id: project.id, name: project.name },
-    schema: projectSchema(project),
+    schema,
     status,
     justFailed: result === 'failed',
     instructionsHtml: renderMarkdown(project.instructions),
     // never send gold answers to the browser
-    tasks: (await pageData(current.user.id, project, tasks)).map((shown, i) => ({
-      id: tasks[i].id,
-      data: withoutModels(project, shown),
-    })),
+    tasks: await withOwnOrder(
+      current.user.id,
+      project,
+      schema,
+      (await pageData(current.user.id, project, tasks)).map((shown, i) => ({
+        id: tasks[i].id,
+        data: withoutModels(project, shown),
+      })),
+    ),
   };
 }
 

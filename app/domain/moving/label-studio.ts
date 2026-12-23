@@ -929,7 +929,8 @@ async function answerWith(
     }
     case 'pairwise':
     case 'conversation':
-      // `findPlans` makes neither: Label Studio's comparison goes into a form
+    case 'ranking':
+      // `findPlans` makes none of them: Label Studio's comparison goes into a form
       return { ok: false, error: 'This kind of question cannot be taken over.' };
   }
 }

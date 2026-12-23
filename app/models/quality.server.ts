@@ -5,13 +5,17 @@ import {
   categoricalValue,
   fleissKappa,
   isCategorical,
+  isRanked,
   likenessFor,
   pairwiseKappas,
+  rankingValue,
 } from '~/domain/agreement';
 import type { Answer } from '~/domain/answers';
 import { round } from '~/domain/geometry';
 import { isGoldFlagged } from '~/domain/gold';
 import { countedDecisions, finalAnswer, standingReviews } from '~/domain/outcome';
+import { concordance, pairConcordance } from '~/domain/ranking';
+import type { Ranking } from '~/domain/ranking-schema';
 import { prisma, utc } from '~/lib/db.server';
 
 import { projectSchema } from './projects.server';
@@ -83,14 +87,14 @@ type QualityRow = {
  * The submitted and skipped assignments of a project with what the quality
  * page needs of them, in two statements: the assignments joined to their
  * annotator and task, then the reviews of those assignments. Answers (and
- * corrected answers) are only read for categorical projects, where kappa
+ * corrected answers) are only read where kappa or, for rankings, Kendall's W
  * needs them. A project with hundreds of thousands of answers is read in a
  * few seconds this way, where loading the same rows as nested relations took
  * minutes.
  */
-async function loadQualityRows(projectId: string, categorical: boolean): Promise<QualityRow[]> {
-  const answer = categorical ? Prisma.sql`a.answer` : Prisma.sql`NULL::jsonb`;
-  const corrected = categorical ? Prisma.sql`r."correctedAnswer"` : Prisma.sql`NULL::jsonb`;
+async function loadQualityRows(projectId: string, answers: boolean): Promise<QualityRow[]> {
+  const answer = answers ? Prisma.sql`a.answer` : Prisma.sql`NULL::jsonb`;
+  const corrected = answers ? Prisma.sql`r."correctedAnswer"` : Prisma.sql`NULL::jsonb`;
   const [rows, reviews] = await Promise.all([
     prisma.$queryRaw<
       Array<
@@ -136,17 +140,44 @@ export function exactShare(scores: readonly number[]): number | null {
   return round(scores.filter((score) => score === 1).length / scores.length, 4);
 }
 
+/** Kendall's W over the project and for each two people, by the rules of `domain/ranking.ts`. */
+function orderAgreement(
+  rankings: ReadonlyMap<string, ReadonlyMap<string, Ranking>>,
+  names: ReadonlyMap<string, string>,
+) {
+  const perTask = new Map<string, Ranking[]>();
+  for (const mine of rankings.values()) {
+    for (const [taskId, ranking] of mine) {
+      perTask.set(taskId, [...(perTask.get(taskId) ?? []), ranking]);
+    }
+  }
+  const { w, byChance, tasks } = concordance(perTask.values());
+  return {
+    w: w === null ? null : round(w, 3),
+    byChance: byChance === null ? null : round(byChance, 3),
+    tasks,
+    pairs: pairConcordance(rankings).map((p) => ({
+      ...p,
+      a: names.get(p.a) ?? p.a,
+      b: names.get(p.b) ?? p.b,
+      w: round(p.w, 3),
+    })),
+  };
+}
+
 export async function projectQuality(project: Project) {
   const schema = projectSchema(project);
   const categorical = isCategorical(schema);
   const likeness = likenessFor(schema);
-  const assignments = await loadQualityRows(project.id, categorical);
+  const ranked = isRanked(schema);
+  const assignments = await loadQualityRows(project.id, categorical || ranked);
 
   type Acc = AnnotatorStats & { seconds: number[]; scores: number[]; gold: number[] };
   const byUser = new Map<string, Acc>();
   const skipReasons = new Map<string, number>();
   const ratings = new Map<string, Map<string, string>>();
   const perTask = new Map<string, string[]>();
+  const rankings = new Map<string, Map<string, Ranking>>();
 
   for (const a of assignments) {
     const stats =
@@ -212,16 +243,18 @@ export async function projectQuality(project: Project) {
       if (review.qaScore !== null) stats.scores.push(review.qaScore);
     }
 
-    const value =
-      categorical && a.answer
-        ? categoricalValue(
-            schema,
-            finalAnswer<Answer>(
-              a.answer,
-              a.reviews.map((r) => ({ ...r, correctedAnswer: r.correctedAnswer ?? null })),
-            ),
+    const final =
+      (categorical || ranked) && a.answer
+        ? finalAnswer<Answer>(
+            a.answer,
+            a.reviews.map((r) => ({ ...r, correctedAnswer: r.correctedAnswer ?? null })),
           )
         : null;
+    const order = final && rankingValue(schema, final);
+    if (order) {
+      rankings.set(a.userId, (rankings.get(a.userId) ?? new Map()).set(a.taskId, order));
+    }
+    const value = final && categoricalValue(schema, final);
     if (value !== null) {
       const mine = ratings.get(a.userId) ?? new Map<string, string>();
       mine.set(a.taskId, value);
@@ -299,6 +332,7 @@ export async function projectQuality(project: Project) {
       // labels in a tree: the kappa for which only the same answer counts
       ...(likeness ? { exactFleiss: exactFleiss === null ? null : round(exactFleiss, 3) } : {}),
       pairs,
+      ...(ranked ? { order: orderAgreement(rankings, names) } : {}),
       meanTaskAgreement:
         completed._avg.agreement === null ? null : round(completed._avg.agreement, 3),
       completedTasks: completed._count._all,

@@ -6,12 +6,14 @@ import type {
   FormAnswer,
   NerAnswer,
   PairwiseAnswer,
+  RankingAnswer,
 } from './answers';
 import { WENT_WELL, WENT_WRONG } from './conversation';
 import type { ConversationSchema } from './conversation-schema';
 import { formInputs, isFreeText, valueOf } from './form-answer';
 import type { FormInput, FormSchema } from './form-schema';
 import { labelIds, labelText, withBranches } from './label-tree';
+import type { RankingSchema } from './ranking-schema';
 import type { TaskSchema } from './task-schema';
 
 /**
@@ -168,6 +170,27 @@ function conversationParts(schema: ConversationSchema): AnswerParts {
   };
 }
 
+/**
+ * A ranking: whether any place is shared, and the rationale. Which response
+ * came first is no choice a rule could be about, since it is another one in
+ * every task.
+ */
+function rankingParts(schema: RankingSchema): AnswerParts {
+  return {
+    choices: schema.allowTies ? [{ key: 'tie', name: 'A shared place' }] : [],
+    texts: [{ key: 'rationale', name: 'Rationale' }],
+    severalChoices: false,
+    marks: null,
+    read: (answer) => {
+      const { ranking, rationale } = answer as RankingAnswer;
+      return {
+        chosen: count(ranking.some((group) => group.length > 1) ? ['tie'] : []),
+        written: new Map([['rationale', String(rationale ?? '')]]),
+      };
+    },
+  };
+}
+
 export function answerParts(schema: TaskSchema): AnswerParts {
   switch (schema.kind) {
     case 'text_classification':
@@ -230,5 +253,7 @@ export function answerParts(schema: TaskSchema): AnswerParts {
       return formParts(schema);
     case 'conversation':
       return conversationParts(schema);
+    case 'ranking':
+      return rankingParts(schema);
   }
 }

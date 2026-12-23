@@ -2,7 +2,7 @@ import { Prisma, type PrismaClient, type Project, type ProjectStatus } from '@pr
 
 import { settingsChanges } from '~/domain/activity';
 import { labelsWithAttributes } from '~/domain/attributes';
-import { columnsProblem, savedColumns } from '~/domain/model-columns';
+import { columnsProblem, listColumns, savedColumns } from '~/domain/model-columns';
 import { parsePrelabel } from '~/domain/prelabel';
 import { PLAIN_CHANGE, type InstructionChange } from '~/domain/instructions';
 import type { ProjectInput } from '~/domain/project-form';
@@ -383,7 +383,16 @@ export function schemaUsageSql(projectId: string, schema?: TaskSchema): Prisma.S
       SELECT s.id, s.source, s.n,
         ${objectAt(Prisma.sql`s.answer->'scores'->'a'`)} AS a,
         ${objectAt(Prisma.sql`s.answer->'scores'->'b'`)} AS b
+      FROM answers s WHERE s.answer->'ranking' IS NULL
+      UNION ALL
+      -- a ranking has every response scored on the same rubric: the first will do
+      SELECT s.id, s.source, s.n, r.scores, r.scores
       FROM answers s
+      CROSS JOIN LATERAL (
+        SELECT ${objectAt(Prisma.sql`e.value`)} AS scores
+        FROM jsonb_each(${objectAt(Prisma.sql`s.answer->'scores'`)}) e LIMIT 1
+      ) r
+      WHERE s.answer->'ranking' IS NOT NULL
     ),
     scored AS (
       SELECT id, source, n, a, b FROM scores WHERE a <> '{}'::jsonb OR b <> '{}'::jsonb
@@ -424,7 +433,12 @@ export function schemaUsageSql(projectId: string, schema?: TaskSchema): Prisma.S
     GROUP BY source
     UNION ALL
     SELECT 'ties', NULL, source, sum(n)::int
-    FROM answers WHERE answer->>'preference' = 'tie' GROUP BY source
+    FROM answers a
+    WHERE answer->>'preference' = 'tie' OR EXISTS (
+      SELECT 1 FROM jsonb_array_elements(${arrayAt(Prisma.sql`a.answer->'ranking'`)}) place
+      WHERE jsonb_array_length(${arrayAt(Prisma.sql`place.value`)}) > 1
+    )
+    GROUP BY source
     UNION ALL
     SELECT 'scored', NULL, source, sum(n)::int FROM scored GROUP BY source
     UNION ALL
@@ -565,7 +579,7 @@ export async function updateProject(
       return {
         ok: false,
         breaking: [],
-        reason: `Not saved. ${columns.a} and ${columns.b} are the columns that say which model wrote each side, and ${clash}. Change them under “Results by model” first.`,
+        reason: `Not saved. ${listColumns(columns)} are the columns that say which model wrote each side, and ${clash}. Change them under “Results by model” first.`,
       };
     }
 

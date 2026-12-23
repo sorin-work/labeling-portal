@@ -120,6 +120,8 @@ export function agreementExplained(schema: TaskSchema | null): string {
       return 'Averaged over the questions that at least two annotators were asked, free text left out: the share behind the most given answer, for a multiple choice the share behind each chosen answer, and for a rating how close the ratings are (4 and 5 out of 5 are 75% alike).';
     case 'conversation':
       return 'Measured on every turn and then averaged: how close the ratings are (4 and 5 out of 5 are 75% alike) and the share behind each chosen tag. The turns together, the ratings of the whole and the turn where it went wrong count the same. Rewrites are left out.';
+    case 'ranking':
+      return 'For every two responses, whether two annotators put them in the same order, averaged over the pairs of responses and the pairs of annotators. A tie against an order counts half. The same order is 100%, one turned around 0%.';
   }
 }
 

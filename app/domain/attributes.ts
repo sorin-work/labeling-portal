@@ -90,6 +90,7 @@ export function attributesOf(schema: TaskSchema, label: string): Attribute[] {
     case 'pairwise':
     case 'form':
     case 'conversation':
+    case 'ranking':
       return NONE;
   }
 }

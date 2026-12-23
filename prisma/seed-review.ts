@@ -48,6 +48,8 @@ const WORK: Record<TaskKind, Piece[]> = {
   FORM: [],
   // and so has the conversation project (seed-conversation.ts)
   CONVERSATION: [],
+  // and so has the ranking project (seed-ranking.ts)
+  RANKING: [],
   TEXT_CLASSIFICATION: [
     {
       task: 'rev-023',
