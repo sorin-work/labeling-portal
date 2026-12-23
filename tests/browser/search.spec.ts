@@ -17,7 +17,8 @@ async function search(page: Page, text: string, first: RegExp) {
   await page.keyboard.press('Control+k');
   await expect(field(page)).toBeFocused();
   await page.keyboard.type(text);
-  await expect(page.getByRole('option', { selected: true })).toHaveText(first);
+  const results = page.getByRole('listbox', { name: 'Results' });
+  await expect(results.getByRole('option', { selected: true })).toHaveText(first);
 }
 
 test('one field leads to projects, tasks and work, and pauses a project', async ({ as }) => {
@@ -51,7 +52,9 @@ test('one field leads to projects, tasks and work, and pauses a project', async 
   await open(manager, '/');
   await search(manager, ref, new RegExp(`^Submission ${ref}`));
   await manager.keyboard.press('Enter');
-  await expect(manager.getByText('It is lit.').first()).toBeVisible();
+  await expect(manager).toHaveURL(new RegExp(`${project}/tasks/[a-z0-9]+$`));
+  await expect(manager.getByRole('heading', { name: /^Task #1/ })).toBeVisible();
+  await expect(manager.getByText(`ref ${ref}`)).toBeVisible();
   await expect(manager.locator('main')).toBeFocused();
 
   // from the task: this project's own pages, and what can be done to it
@@ -60,7 +63,7 @@ test('one field leads to projects, tasks and work, and pauses a project', async 
   await expect(manager).toHaveURL(`${project}/quality`);
   await search(manager, 'pause', /^Pause this project/);
   await manager.keyboard.press('Enter');
-  await expect(manager.getByText('Press Enter again')).toBeVisible();
+  await expect(manager.getByText('Press Enter again, or click again')).toBeVisible();
   await manager.keyboard.press('Enter');
   await expect(manager.getByText('Paused: nobody can claim new tasks.')).toBeVisible();
 
@@ -84,7 +87,8 @@ test('an approval that waits for Enter is called off by the search', async ({ as
   const project = await createProject(manager, name);
   await launch(manager, project, [{ text: 'It is dark.' }], [PEOPLE.ANNOTATOR, PEOPLE.REVIEWER]);
   await startLabeling(annotator, project);
-  await annotator.getByRole('radio').first().check();
+  await annotator.keyboard.press('1');
+  await expect(annotator.getByRole('radio').first()).toBeChecked();
   await annotator.getByRole('button', { name: 'Submit and next' }).click();
   await expect(annotator.getByRole('heading', { level: 1, name })).toBeVisible();
 
