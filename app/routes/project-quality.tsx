@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 
+import { AttributeQuality } from '~/components/attribute-quality';
 import { BarChart } from '~/components/bar-chart';
 import { CategoryCounts } from '~/components/category-counts';
 import { CheckCounts } from '~/components/check-counts';
@@ -15,6 +16,7 @@ import { comparedSides } from '~/domain/model-columns';
 import { requireUser } from '~/lib/auth.server';
 import { projectTitle } from '~/lib/meta';
 import { can } from '~/lib/permissions';
+import { attributeQuality } from '~/models/attribute-quality.server';
 import { checkCounts } from '~/models/checks.server';
 import { categoryCounts, projectCategories } from '~/models/error-categories.server';
 import { lowestGoldTasks } from '~/models/gold.server';
@@ -33,17 +35,27 @@ export function meta({ matches }: Route.MetaArgs) {
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [quality, daily, lowestGold, suggestions, checks, { counts, ...found }, byVersion, groups] =
-    await Promise.all([
-      projectQuality(project),
-      dailyThroughput(project.id),
-      lowestGoldTasks(project),
-      suggestionQuality(project),
-      checkCounts(project),
-      categoryCounts(project.id),
-      qualityByVersion(project.id),
-      suggestionGroups(project.id),
-    ]);
+  const [
+    quality,
+    daily,
+    lowestGold,
+    suggestions,
+    checks,
+    { counts, ...found },
+    byVersion,
+    groups,
+    attributes,
+  ] = await Promise.all([
+    projectQuality(project),
+    dailyThroughput(project.id),
+    lowestGoldTasks(project),
+    suggestionQuality(project),
+    checkCounts(project),
+    categoryCounts(project.id),
+    qualityByVersion(project.id),
+    suggestionGroups(project.id),
+    attributeQuality(project),
+  ]);
   return {
     ...quality,
     daily,
@@ -58,6 +70,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       comparedSides(projectSchema(project)) !== null &&
       can(current.membership.role, 'exportLabels'),
     ...(byVersion.length > 0 ? { byVersion } : {}),
+    ...(attributes ? { attributes } : {}),
   };
 }
 
@@ -267,6 +280,8 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           </table>
         </div>
       </section>
+
+      {loaderData.attributes && <AttributeQuality quality={loaderData.attributes} />}
 
       <CategoryCounts {...loaderData.wrong} projectId={projectId} />
 

@@ -815,6 +815,14 @@ Do not guess what the product is or whether the customer is right.`,
   ],
 };
 
+const cutOff = { key: 'partly_hidden', label: 'Partly hidden', type: 'yes_no' };
+const facing = {
+  key: 'seen_from',
+  label: 'Seen from',
+  type: 'single_choice',
+  choices: ['the front', 'the back', 'the side'],
+};
+
 const streetObjects: BuiltinTemplate = {
   ref: 'app-street-objects',
   name: 'Objects in street scenes',
@@ -848,9 +856,16 @@ Draw one box around **every** object of these types, from the front of the pictu
 
 ## Hidden and cut-off objects
 
-- Partly hidden: draw the box around what you **can** see.
+- Partly hidden: draw the box around what you **can** see, and say so beside the box.
 - Less than about a fifth is visible: leave it out.
 - At the edge of the picture: the box ends at the edge.
+
+## What is asked beside a box
+
+- **Light**, for a traffic light: always answer it.
+- **Partly hidden** means that another object or the edge of the picture covers a part. Leave it alone when nothing does.
+- **Seen from** is the side that faces the camera. In between, take the side you see more of.
+- **Number plate**: only when every character can be read.
 
 ## People and vehicles together
 
@@ -869,6 +884,21 @@ Zoom in for the small ones, and leave out anything smaller than about 8 pixels. 
         'traffic sign',
       ],
       minBoxSize: 8,
+      attributes: {
+        car: [cutOff, facing, { key: 'plate', label: 'Number plate', type: 'short_text' }],
+        'truck or bus': [cutOff, facing],
+        person: [cutOff],
+        'bicycle or motorbike': [cutOff],
+        'traffic light': [
+          {
+            key: 'light',
+            label: 'Light',
+            type: 'single_choice',
+            choices: ['red', 'amber', 'green', 'off or not visible'],
+            required: true,
+          },
+        ],
+      },
     },
   }),
   examples: [{ image_url: '/demo/street-1.svg' }, { image_url: '/demo/street-3.svg' }],

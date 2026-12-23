@@ -29,7 +29,8 @@ import { parseConfirmed } from '~/domain/checks';
 import { annotatorDisputeState, DISPUTE_REFUSALS, parseDisputeReason } from '~/domain/disputes';
 import { droppedNote, fitDraft } from '~/domain/drafts';
 import { shownCategories } from '~/domain/error-categories';
-import { describeGoldAnswer, formatGoldScore, goldFeedback } from '~/domain/gold';
+import { tallyTotal } from '~/domain/attributes';
+import { describeGoldAnswer, formatGoldScore, goldFeedback, scoreAttributes } from '~/domain/gold';
 import { withoutImportId } from '~/domain/import';
 import { renderMarkdown } from '~/domain/markdown';
 import { withoutModels } from '~/domain/model-columns';
@@ -112,6 +113,9 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     goldCheck: gold && {
       score: gold.score,
       expected: describeGoldAnswer(schema, gold.expected),
+      attributes: tallyTotal(
+        scoreAttributes(schema, assignment.answer as Answer, gold.expected as Answer),
+      ),
     },
     id: assignment.id,
     projectName: assignment.project.name,
@@ -133,7 +137,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     ),
     answer: assignment.answer as Answer,
     draft: draft.answer,
-    draftNote: droppedNote(schema, draft.dropped),
+    draftNote: droppedNote(schema, draft.dropped, draft.droppedValues),
     draftSeconds: assignment.draftSeconds,
     feedback: decision?.feedback ?? '',
     categories: shownCategories(decision, projectCategories(assignment.project)),
@@ -275,7 +279,10 @@ function RevisePage({ loaderData, actionData, view }: Route.ComponentProps & { v
           <p className="rounded-md bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200">
             This was a gold task: it has a known answer and is mixed into the queue to measure
             accuracy. You scored {formatGoldScore(goldCheck.score)}; the expected answer was{' '}
-            {goldCheck.expected}. Gold tasks are paid like any other task, whatever the score.
+            {goldCheck.expected}.{' '}
+            {goldCheck.attributes &&
+              `Of the attributes of what you both marked, ${goldCheck.attributes.same} of ${goldCheck.attributes.total} are as expected; they are not part of the score. `}
+            Gold tasks are paid like any other task, whatever the score.
           </p>
         )}
         <PickedCategories labels={loaderData.categories} />

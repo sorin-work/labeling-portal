@@ -11,7 +11,8 @@ import { formatDuration } from '~/components/use-active-time';
 import { consensusSource, parseAdjudicationNote } from '~/domain/adjudication';
 import { parseAnswerJson, type Answer } from '~/domain/answers';
 import { pickedLabels } from '~/domain/error-categories';
-import { formatGoldScore, parseGoldReason } from '~/domain/gold';
+import { tallyTotal } from '~/domain/attributes';
+import { formatGoldScore, parseGoldReason, scoreAttributes } from '~/domain/gold';
 import { finalAnswer, isAccepted, isWaitingForReview, standingFix } from '~/domain/outcome';
 import { withoutModels } from '~/domain/model-columns';
 import { assignmentRef } from '~/domain/reference';
@@ -179,6 +180,17 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       activeSeconds: a.activeSeconds,
       llmCheck: checks.get(a.id) ?? null,
       goldScore: task.isGold ? a.goldScore : null,
+      // what was said about the boxes or entities, apart from the score for the places
+      goldAttributes:
+        task.isGold && a.goldScore !== null && a.answer && task.goldAnswer
+          ? tallyTotal(
+              scoreAttributes(
+                projectSchema(project),
+                a.answer as unknown as Answer,
+                task.goldAnswer as unknown as Answer,
+              ),
+            )
+          : null,
       skipReason: a.skipReason,
       // a manager can take a claim back; the question says what the annotator loses
       release:
@@ -617,6 +629,11 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
                     Gold {formatGoldScore(a.goldScore)}
                   </Badge>
                 )}
+                {a.goldAttributes && (
+                  <Badge tone="slate">
+                    Attributes {a.goldAttributes.same} of {a.goldAttributes.total}
+                  </Badge>
+                )}
                 <span className="text-slate-500">
                   {formatDuration(a.activeSeconds)} ·{' '}
                   {a.submittedAt ? formatDateTime(a.submittedAt) : ''}
@@ -694,7 +711,8 @@ export default function TaskDetail({ loaderData, actionData }: Route.ComponentPr
       )}
 
       <CommentPanel
-        key={task.id}
+        // not the key of the gold or adjudication panel above: React keeps one of them twice
+        key={`comments-${task.id}`}
         place={{ taskId: task.id }}
         schema={schema}
         data={task.data}
