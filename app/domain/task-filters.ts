@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { readRunFilter, writeRunFilter, type RunFilter } from './model-run-slices';
 import { STAGE_KEYS, TASK_STAGES, type TaskStage } from './task-stage';
 
 /**
@@ -76,6 +77,8 @@ export type TaskFilter = {
   from: string | null;
   to: string | null;
   fields: FieldFilter[];
+  /** the tasks behind a number of a model run; for managers alone (`viewWithoutModels`) */
+  run: RunFilter | null;
 };
 
 export const SORT_KEYS = ['position', 'id', 'status', 'agreement', 'completed', 'changed'] as const;
@@ -192,6 +195,8 @@ const column = z.string().refine((key) => {
   return key.startsWith('data.') && fieldName.safeParse(key.slice(5)).success;
 });
 
+const runFilter = z.string().nullable().transform(readRunFilter);
+
 const filterSchema = z.object({
   q: text(MAX_TEXT).transform((s) => s.trim()),
   batches: listOf(id),
@@ -229,6 +234,7 @@ const filterSchema = z.object({
       }
       return kept.slice(0, MAX_FIELD_FILTERS);
     }),
+  run: runFilter,
 });
 
 /** Puts a range the right way round when both ends are there. */
@@ -256,6 +262,7 @@ export function readTaskView(params: URLSearchParams): TaskView {
     from: params.get('from'),
     to: params.get('to'),
     fields: names.map((field, i) => ({ field, op: ops[i], value: values[i] ?? '' })),
+    run: params.get('run'),
   });
   [filter.agreementMin, filter.agreementMax] = ordered(filter.agreementMin, filter.agreementMax);
   [filter.from, filter.to] = ordered(filter.from, filter.to);
@@ -303,6 +310,7 @@ function writeFilter(params: URLSearchParams, filter: TaskFilter) {
     params.append('op', op);
     params.append('value', value);
   }
+  if (filter.run) params.set('run', writeRunFilter(filter.run));
 }
 
 /** The filters alone: what a bulk action and the download are about. */
@@ -466,6 +474,8 @@ export function filterParts(
     annotator: (id: string) => string;
     status: (status: TaskFilter['status'][number]) => string;
     review: (status: TaskFilter['review'][number]) => string;
+    /** a slice of a model run (`runFilterWords` in models/model-runs.server.ts) */
+    run: string | null;
   },
 ): FilterPart[] {
   const parts: FilterPart[] = [];
@@ -508,5 +518,6 @@ export function filterParts(
       fields: filter.fields.filter((_, j) => j !== i),
     });
   });
+  if (filter.run) add(names.run ?? 'Compared with a model', { run: null });
   return parts;
 }

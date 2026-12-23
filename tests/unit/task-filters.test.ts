@@ -47,6 +47,7 @@ const full: TaskView = {
       { field: 'a.b[0]=', op: 'contains', value: '100%&x=y' },
       { field: 'source', op: 'empty', value: '' },
     ],
+    run: { run: 'run1', slice: { of: 'cell', part: 'label', truth: 'a “b”', model: null } },
   },
   sort: { key: 'agreement', desc: true },
   columns: ['task', 'data.lang', 'data.a.b[0]=', 'agreement'],
@@ -198,7 +199,9 @@ describe('small readers', () => {
       annotator: () => 'Ana',
       status: (s) => s.toLowerCase(),
       review: (s) => s.toLowerCase(),
+      run: 'Model run “cedar-1”: tasks the model got wrong',
     });
+    expect(parts.map((p) => p.label)).toContain('Model run “cedar-1”: tasks the model got wrong');
     expect(parts.map((p) => p.label)).toContain('Agreement: 0% to 66%');
     expect(parts.map((p) => p.label)).toContain('Annotator: Ana');
     // taking them away one after the other ends at no filter
@@ -209,6 +212,7 @@ describe('small readers', () => {
         annotator: String,
         status: String,
         review: String,
+        run: null,
       });
       expect(now).toHaveLength(n);
       filter = now[0].without;

@@ -320,7 +320,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
     <div>
       <PageHeader
         title={batch.name}
-        subtitle={`${batch.format} import · ${formatDate(batch.createdAt)} · ${page.total} tasks`}
+        subtitle={`${batch.format === 'TASKS' ? 'Made from tasks of other batches' : `${batch.format} import`} · ${formatDate(batch.createdAt)} · ${page.total} tasks`}
         actions={
           <Form
             method="post"
@@ -416,6 +416,12 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
             `; ${standing.claims} being worked on${batch.pausedAt ? ', which can be finished' : ''}`}
           .
         </p>
+        <Link
+          to={`/projects/${projectId}/quality/runs/new?batch=${batch.id}`}
+          className="text-indigo-700 hover:underline"
+        >
+          Compare a model with this batch
+        </Link>
       </div>
       {loaderData.problem && (
         <div className="mb-4">

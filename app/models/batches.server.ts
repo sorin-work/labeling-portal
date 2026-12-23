@@ -54,7 +54,7 @@ export type CreateBatchResult =
   | { ok: false; error: 'audience'; message: string };
 
 /** What a line number of a file in this format counts. */
-const lineUnit = (format: ImportFormat) => (format === 'JSON' ? 'item' : 'line');
+const lineUnit = (format: Batch['format']) => (format === 'JSON' ? 'item' : 'line');
 
 /**
  * The batch an earlier upload with this key made, as its first result said,

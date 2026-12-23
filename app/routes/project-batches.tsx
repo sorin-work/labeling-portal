@@ -82,7 +82,9 @@ export default function ProjectBatches({ loaderData }: Route.ComponentProps) {
                       </div>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-slate-500">{batch.format}</td>
+                  <td className="px-4 py-3 text-slate-500">
+                    {batch.format === 'TASKS' ? '–' : batch.format}
+                  </td>
                   <td className="px-4 py-3 text-slate-500">{formatDate(batch.createdAt)}</td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">

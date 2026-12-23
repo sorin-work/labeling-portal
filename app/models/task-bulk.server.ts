@@ -55,8 +55,12 @@ function leftOut(entries: Array<[number, string]>): LeftOut[] {
 
 // Moving to another batch -------------------------------------------------------
 
+/** A batch by its id, or the name of one that the move itself makes. */
+export type MoveTarget = string | { name: string };
+
 export type MovePlan = {
-  target: { id: string; name: string };
+  /** without an id while the batch is still to be made */
+  target: { id: string | null; name: string };
   /** the tasks that would move */
   ids: string[];
   numbers: number[];
@@ -86,12 +90,15 @@ export async function moveTargets(projectId: string) {
  * target is for. `key` stands for that in the digest: the audience of a batch
  * may change between the question and the answer.
  */
-async function audienceCheck(projectId: string, targetId: string, from: string[], db: Db) {
+async function audienceCheck(projectId: string, target: string | null, from: string[], db: Db) {
+  const targetId = target ?? 'new';
   const rows = await db.batch.findMany({
     where: { projectId, id: { in: [targetId, ...from] } },
     select: { id: true, audience: true },
   });
-  const audiences = await audiencesOf(rows, db);
+  // a new batch is for everyone, as an import makes it
+  const made = target === null ? [{ id: targetId, audience: 'EVERYONE' as const }] : [];
+  const audiences = await audiencesOf([...rows, ...made], db);
   const key = (id: string) => audiences.get(id)?.key;
   const differs = new Set(from.filter((id) => key(id) !== key(targetId)));
   return {
@@ -130,22 +137,29 @@ type MoveRow = {
 export async function planMove(
   project: Project,
   selection: TaskSelection,
-  targetId: string,
+  to: MoveTarget,
   now = new Date(),
   db: Db = prisma,
 ): Promise<{ ok: true; plan: MovePlan } | ({ ok: false } & BulkRefusal)> {
-  const target = await db.batch.findFirst({
-    where: { id: targetId, projectId: project.id },
-    select: { id: true, name: true, pausedAt: true },
-  });
+  if (typeof to === 'object' && !to.name) return refuse('Give the new batch a name.');
+  const target =
+    typeof to === 'object'
+      ? { id: null, name: to.name, pausedAt: null }
+      : await db.batch.findFirst({
+          where: { id: to, projectId: project.id },
+          select: { id: true, name: true, pausedAt: true },
+        });
   if (!target)
     return { ok: false, error: 'not_found', message: 'That batch is not there any more.' };
-  if ((await db.task.count({ where: { batchId: target.id, isQualification: true } })) > 0) {
+  if (
+    target.id !== null &&
+    (await db.task.count({ where: { batchId: target.id, isQualification: true } })) > 0
+  ) {
     return refuse('Tasks cannot be moved into a batch of the qualification test.');
   }
   // what a client accepted or sent back is the batch as it was then
   const decided = await decidedBatches(db, project.id);
-  if (decided.has(target.id)) {
+  if (target.id !== null && decided.has(target.id)) {
     return refuse(`The client has decided on “${target.name}”, so no tasks can be moved into it.`);
   }
   const rows = await db.$queryRaw<MoveRow[]>`
@@ -175,9 +189,12 @@ export async function planMove(
   const waiting = rest.filter((r) => r.ruleRunning);
   const free = rest.filter((r) => !r.ruleRunning);
   const openMoving = free.filter((r) => r.open);
-  const openThere = await db.task.count({
-    where: { batchId: target.id, status: 'OPEN', isGold: false, isQualification: false },
-  });
+  const openThere =
+    target.id === null
+      ? 0
+      : await db.task.count({
+          where: { batchId: target.id, status: 'OPEN', isGold: false, isQualification: false },
+        });
   const goldAlone = openThere + openMoving.length === 0;
   const moving = goldAlone ? free.filter((r) => !r.gold) : free;
   const ids = moving.map((r) => r.id);
@@ -255,7 +272,13 @@ export async function planMove(
         ],
       ]),
       notes,
-      digest: digestOf(['move', target.id, target.pausedAt !== null, audience.key], ids),
+      digest: digestOf(
+        target.id === null
+          ? // where from as well: posted again, the tasks are in the new batch already
+            ['move to new', target.name, [...from.keys()].sort(), audience.key]
+          : ['move', target.id, target.pausedAt !== null, audience.key],
+        ids,
+      ),
     },
   };
 }
@@ -276,7 +299,7 @@ export type MoveResult =
 export async function moveTasks(
   project: Project,
   selection: TaskSelection,
-  targetId: string,
+  to: MoveTarget,
   confirmed: string,
   actorId: string,
   now = new Date(),
@@ -285,7 +308,7 @@ export async function moveTasks(
     prisma.$transaction(
       async (tx): Promise<MoveResult> => {
         // refuse and compare first, so a selection that is too large or stale locks nothing
-        const before = await planMove(project, selection, targetId, now, tx);
+        const before = await planMove(project, selection, to, now, tx);
         if (!before.ok) return before;
         if (before.plan.digest !== confirmed) {
           return { ok: false, error: 'changed', plan: before.plan };
@@ -295,18 +318,29 @@ export async function moveTasks(
         await tx.$queryRaw`
           SELECT id FROM "Batch"
           WHERE "projectId" = ${project.id}
-            AND id = ANY(${[targetId, ...before.plan.from.map((b) => b.id)]}::text[])
+            AND id = ANY(${[
+              ...(typeof to === 'string' ? [to] : []),
+              ...before.plan.from.map((b) => b.id),
+            ]}::text[])
           ORDER BY id FOR SHARE`;
         await tx.$queryRaw`
           SELECT id FROM "Task" WHERE id = ANY(${before.plan.ids}::text[])
           ORDER BY id FOR NO KEY UPDATE`;
-        const locked = await planMove(project, selection, targetId, now, tx);
+        const locked = await planMove(project, selection, to, now, tx);
         if (!locked.ok) return locked;
         // the same digest is the same set of ids, so every task about to be written is locked
         if (locked.plan.digest !== confirmed) {
           return { ok: false, error: 'changed', plan: locked.plan };
         }
-        const { plan } = locked;
+        const targetId =
+          typeof to === 'string'
+            ? to
+            : (
+                await tx.batch.create({
+                  data: { projectId: project.id, name: to.name, format: 'TASKS' },
+                })
+              ).id;
+        const plan = { ...locked.plan, target: { id: targetId, name: locked.plan.target.name } };
         const losing = await batchesLosingOpenTasks(tx, project.id, plan.ids, targetId);
         await tx.$executeRaw`
           UPDATE "Task" SET "batchId" = ${targetId}
@@ -320,6 +354,7 @@ export async function moveTasks(
             tasks: plan.ids.length,
             to: plan.target.name,
             toBatchId: plan.target.id,
+            ...(typeof to === 'string' ? {} : { newBatch: true }),
             from: plan.from.map((b) => ({ batchId: b.id, name: b.name, tasks: b.tasks })),
             numbers: numberRanges(plan.numbers),
           },

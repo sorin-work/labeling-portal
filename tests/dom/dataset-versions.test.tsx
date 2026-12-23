@@ -67,6 +67,7 @@ function versionPage(
     projectId: 'p1',
     can: { change: true, delete: true },
     version: {
+      id: 'v3',
       number: 3,
       name: 'May delivery',
       note: 'For the pilot',
