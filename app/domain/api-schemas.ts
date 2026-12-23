@@ -232,6 +232,18 @@ export const batchList = z.object({
   ),
 });
 
+// For the scope `read`, so it says no more than an export of the batch does:
+// how many gold tasks there are is for `manage`.
+export const batchProgress = z.object({
+  batch: z.object({
+    id,
+    name: z.string(),
+    tasks: count.describe('Regular tasks, without gold tasks and qualification questions.'),
+    complete: count.describe('The batch is done when this is as many as `tasks`.'),
+    adjudication: count,
+  }),
+});
+
 export const batchChange = z
   .strictObject({
     priority: z.number().int().min(-MAX_BATCH_PRIORITY).max(MAX_BATCH_PRIORITY).optional(),

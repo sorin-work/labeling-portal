@@ -37,6 +37,9 @@ const OLD: CallName[] = ['listProjects', 'getProject', 'importBatch', 'exportLab
 /** Newer, and open to `READ`: it could download the labels in them before. */
 const VERSIONS: CallName[] = ['listVersions', 'getVersion', 'exportVersion'];
 
+/** Newer too: it could count the tasks in an export of the batch by their status before. */
+const PROGRESS: CallName[] = ['getBatch'];
+
 const SCHEMA = {
   kind: 'text_classification',
   textField: 'text',
@@ -103,6 +106,7 @@ const WORKING: Record<CallName, (s: Setup, etag: string) => CallOptions> = {
     body: 'text\nhello\n',
     headers: { 'Content-Type': 'text/csv' },
   }),
+  getBatch: (s) => ({ params: { projectId: s.project.id, batchId: s.batchId } }),
   changeBatch: (s) => ({
     params: { projectId: s.project.id, batchId: s.batchId },
     body: { priority: 5, paused: true },
@@ -159,8 +163,9 @@ describe('who may call what', () => {
   );
 
   it('gives tokens from before there were scopes no call they did not have', () => {
+    const known = [...OLD, ...VERSIONS, ...PROGRESS];
     for (const name of NAMES) {
-      expect(entry(name).scope === 'MANAGE', name).toBe(![...OLD, ...VERSIONS].includes(name));
+      expect(entry(name).scope === 'MANAGE', name).toBe(!known.includes(name));
     }
   });
 
@@ -637,6 +642,20 @@ describe('batches', () => {
     expect((await change({ priority: 101 })).status).toBe(400);
   });
 
+  it('say how far they are without the gold tasks in them', async () => {
+    const s = await setup();
+    const params = { projectId: s.project.id, batchId: s.batchId };
+    const read = async () => (await callApi('getBatch', { token: s.token, params })).json;
+    const change = (id: string, data: object) => prisma.task.update({ where: { id }, data });
+    expect(await read()).toEqual({
+      batch: { id: s.batchId, name: expect.any(String), tasks: 3, complete: 0, adjudication: 0 },
+    });
+    await change(s.tasks[0].id, { isGold: true, goldAnswer: { labels: ['positive'] } });
+    await change(s.tasks[1].id, { status: 'COMPLETE' });
+    await change(s.tasks[2].id, { status: 'ADJUDICATION' });
+    expect(await read()).toMatchObject({ batch: { tasks: 2, complete: 1, adjudication: 1 } });
+  });
+
   it('of another project are not there', async () => {
     const s = await setup();
     const other = await createTestProject(s.org.id, { name: 'Other' });
@@ -645,6 +664,7 @@ describe('batches', () => {
     const call = (name: CallName, body?: object) => callApi(name, { token: s.token, params, body });
     expect((await call('changeBatch', { paused: true })).status).toBe(404);
     expect((await call('listUnsuggested')).status).toBe(404);
+    expect((await call('getBatch')).status).toBe(404);
     const suggestions = [{ id: task.id, answer: 'positive' }];
     expect((await call('handInSuggestions', { suggestions })).status).toBe(404);
     // nor a task of it, in a batch of this one

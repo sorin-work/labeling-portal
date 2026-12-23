@@ -15,6 +15,7 @@ Every call with its scope, its parameters and what it can answer. How they are m
 | `GET /api/v1/projects/{projectId}/people`                         | manage | List people with their numbers      |
 | `GET /api/v1/projects/{projectId}/batches`                        | manage | List batches                        |
 | `POST /api/v1/projects/{projectId}/batches`                       | import | Import a batch of tasks             |
+| `GET /api/v1/projects/{projectId}/batches/{batchId}`              | read   | Read how far a batch is             |
 | `PATCH /api/v1/projects/{projectId}/batches/{batchId}`            | manage | Pause, resume or prioritise a batch |
 | `GET /api/v1/projects/{projectId}/batches/{batchId}/unsuggested`  | manage | List tasks without a suggestion     |
 | `POST /api/v1/projects/{projectId}/batches/{batchId}/suggestions` | manage | Hand in suggested answers           |
@@ -190,6 +191,20 @@ The body is the file itself, in any format the import page takes, with the same 
 | 413    | The body is larger than 5 MB.                                                                                                  |
 | 422    | The Idempotency-Key was used for another request.                                                                              |
 | 429    | Too many requests with this token.                                                                                             |
+
+## Read how far a batch is
+
+`GET /api/v1/projects/{projectId}/batches/{batchId}`
+
+Its tasks and how many of them are complete, for a script that waits for the last one. For project managers and admins.
+
+| Status | When                                                               |
+| ------ | ------------------------------------------------------------------ |
+| 200    | The batch                                                          |
+| 401    | No token, or one that is unknown, revoked or expired.              |
+| 403    | The token does not have the scope, or your role may not do this.   |
+| 404    | No such project in your organisation, or nothing by that id in it. |
+| 429    | Too many requests with this token.                                 |
 
 ## Pause, resume or prioritise a batch
 
