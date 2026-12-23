@@ -40,18 +40,18 @@ deletes them.
 The list is `DEMO_OFF` in `app/domain/public-demo.ts`. Pages show a sentence in
 place of the form, and the server refuses the rest.
 
-| Off                       | Because                                                  |
-| ------------------------- | -------------------------------------------------------- |
-| Webhooks                  | They would send requests to any address a stranger types |
-| Mail                      | The same, to any mailbox                                 |
-| API tokens and the API    | A way in that outlives the browser                       |
-| The language model        | Every call costs money                                   |
-| Pictures from other sites | The demo would load whatever somebody links to           |
-| Files of their own        | Nobody looks at what is stored                           |
-| Large imports             | At most 200 rows and 256 KB, and 3,000 tasks in all      |
-| People                    | Adding, removing and changing roles                      |
-| Passwords, two-step       | Nobody has a password; a second step would only lock out |
-| Signing out everywhere    | There is no way back in                                  |
+| Off                                       | Because                                                  |
+| ----------------------------------------- | -------------------------------------------------------- |
+| Webhooks                                  | They would send requests to any address a stranger types |
+| Mail                                      | The same, to any mailbox                                 |
+| API tokens and the API                    | A way in that outlives the browser                       |
+| The language model                        | Every call costs money                                   |
+| Pictures from other sites                 | The demo would load whatever somebody links to           |
+| Files of their own, exports on a schedule | Nobody looks at what is stored                           |
+| Large imports                             | At most 200 rows and 256 KB, and 3,000 tasks in all      |
+| People                                    | Adding, removing and changing roles                      |
+| Passwords, two-step                       | Nobody has a password; a second step would only lock out |
+| Signing out everywhere                    | There is no way back in                                  |
 
 The visitor is never the admin, so what only admins open (people, the audit
 trail, closing the pay) is out of reach as well.
