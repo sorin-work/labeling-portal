@@ -1,3 +1,4 @@
+import { log, logCrashes } from '~/lib/log.server';
 import { processDueJobs, startJobLoop, type JobHandlers, type JobLoop } from '~/lib/jobs.server';
 
 import {
@@ -33,6 +34,7 @@ import {
   mailOrgDayJob,
 } from './mail-notices.server';
 import { MAIL_INVITE_JOB, MAIL_RESET_JOB, mailInviteJob, mailResetJob } from './mail.server';
+import { serveWorkerMetrics } from './metrics.server';
 import { PRELABEL_JOB, prelabelJob } from './prelabel.server';
 import { WEBHOOK_CLEANUP_JOB, WEBHOOK_JOB, webhookCleanupJob, webhookJob } from './webhooks.server';
 import {
@@ -91,16 +93,19 @@ export function jobsInWeb(): boolean {
  * lease to run out, and another process takes the job.
  */
 export async function runJobWorker(): Promise<void> {
+  logCrashes();
+  const metrics = serveWorkerMetrics();
   const loop = startJobs();
   // the loop's timer does not hold the process; this does, until a signal
   const alive = setInterval(() => {}, 1 << 30);
-  console.log('job worker started');
+  log('info', 'worker started');
   await new Promise<void>((resolve) => {
     for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => resolve());
   });
-  console.log('job worker stopping');
+  log('info', 'worker stopping');
   clearInterval(alive);
   await loop.stop();
+  await metrics?.close();
   const { prisma } = await import('~/lib/db.server');
   await prisma.$disconnect();
 }
