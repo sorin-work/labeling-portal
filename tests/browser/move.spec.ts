@@ -35,7 +35,7 @@ test('labels from Label Studio become finished tasks of a new project', async ({
   await expect(page.getByText(/is not “Mira Holm”/)).toBeVisible();
   await expectNoSidewaysScrolling(page);
 
-  await page.getByRole('link', { name: '1', exact: true }).click();
+  await page.getByRole('link', { name: 'Mira Holm moved to Lund.' }).click();
   await expect(page.getByText('From Label Studio')).toBeVisible();
   await expectNoSidewaysScrolling(page);
 
