@@ -719,6 +719,8 @@ the period of its approval.
 
 ### Fixes
 
+- The Docker image starts with the demo data again; a file the demo needs was not
+  in it
 - A key pressed the moment a page appears is no longer lost
 - The quality page, the members page and the results of a quality audit fit
   on a phone
@@ -756,8 +758,6 @@ the period of its approval.
 - An approved answer is not exported with the score of an earlier send-back
   when the server's clock was set back in between
 - The gold panel on the task page no longer shows twice
-- The Docker image starts with the demo data again; a file the demo needs
-  was not in it
 - Behind an HTTPS proxy, with `TRUST_PROXY=true`, drafts, comments, uploads
   and the other background calls of a page are no longer refused with 403
 
