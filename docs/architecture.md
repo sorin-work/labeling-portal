@@ -893,6 +893,10 @@ meanings on one page.
   as a schema may have labels. `r` joined the list with box editing, so
   labels 24 to 30 moved one letter on: they were `r` to `y` and are now `t`
   to `z`.
+- **Labels in a tree** have keys of their own (`LABEL_TREE_KEYS`): `1` to `9`
+  for the rows on the screen, of a level or of a search, `0` to stop at the
+  open branch, `u` to go up and `f` for the search. A row past the ninth has
+  no key: a letter would change its label with every level.
 - **What is not a shortcut.** Anything with Ctrl, Cmd or Alt belongs to the
   browser and to screen readers; the exceptions are Ctrl or Cmd with Enter and
   with Z, which the browser only uses inside text boxes. A key that is held
@@ -3031,6 +3035,22 @@ so an audit never stands in the way of an edit.
 | Remove a rubric dimension                          | Saved, with a warning when stored answers have its scores |
 | Anything else                                      | Saved                                                     |
 
+For labels in a tree, by the id of each label:
+
+| Edit                                     | Outcome                                                              |
+| ---------------------------------------- | -------------------------------------------------------------------- |
+| Rename a label                           | Saved: answers hold its id                                           |
+| Move a label                             | Saved, with a warning when stored answers have it or one under it    |
+| Remove a label, or change its id         | Refused while a stored answer uses it                                |
+| Put labels under one that had none       | Refused while a stored answer uses it, unless answers may stop there |
+| `stopAtBranch` off                       | Refused while a stored answer stops at a branch                      |
+| Add or reorder labels, `stopAtBranch` on | Saved                                                                |
+| Make a list a tree, or a tree a list     | As above, with the names of the list as ids, and a warning           |
+
+The warnings are about numbers that were worked out before: gold scores and the
+agreement of finished tasks stay what they were, while the quality page works
+out kappa with the tree as it is now.
+
 For a custom form, by the id of each component:
 
 | Edit                                                          | Outcome                                                                         |
@@ -3133,6 +3153,14 @@ projects and in the settings. The edits are pure code in
   conditions on it away and says so. Moving something above what it waits for
   keeps the condition and reports it, because a move passes through such
   orders.
+- **A tree of labels** is edited as text (`label-tree-editor.tsx`, read by
+  `domain/label-tree-text.ts`). Lines that cannot be read never reach the
+  draft, and the project is not saved while they stand there. Every label is
+  shown with its id in brackets, which is how a rename is told from a removal
+  plus an addition; without the id a label is known by its place. A new label
+  never takes an id the text before it had for another one, so stored answers
+  do not change their meaning unnoticed. A list that becomes a tree keeps its
+  names as ids.
 - **Outside the `<form>`.** The preview is full of boxes that must not be
   posted and an Enter that must not save the project, and a form cannot hold
   another one. So the builder stands before the project's `<form>`, which
@@ -3274,6 +3302,35 @@ the kind with `===` or ask for one field and have to be checked by hand:
 default, so a new kind does not compile until it is decided whether it gets
 kappa. The quality page asks `isCategorical`, which is derived from
 `categoricalValue` and is not a second list.
+
+## Labels in a tree
+
+`labels` of the two classification kinds is a list of names or a tree of
+`{id, name, children}`. A list is read, stored, scored and exported as it was
+before there were trees. `app/domain/label-tree.ts` has everything that is
+asked about either: which labels can be an answer (`answerLabels`), what one is
+called (`labelText`), what somebody meant (`findLabel`), what two answers share
+(`sharedPart`) and the search.
+
+- **Ids, not names.** Two branches can both have "Other". Answers, drafts,
+  the content hash, webhooks and the API carry ids; people read paths. Code
+  that shows a label goes through `labelText`, which gives the name back for a
+  list, so nothing has to ask which of the two it has.
+- **The deepest label only.** An answer never holds a branch next to something
+  in it (`settleLabels`). Filters, checks and scores add the branches
+  themselves: a filter or a check on "Shoes" is met by every shoe.
+- **Half right** is one function, `sharedPart`, for gold scores, consensus,
+  agreement and kappa. [Quality](quality.md) has the formula. Chance for the
+  weighted kappa is counted per label instead of per pair of answers, or a
+  project with thousands of different answers would take seconds.
+- **The page** (`tree-choices.tsx`) shows one level, or what the search found,
+  as one list with one tab stop. The arrows walk it, right opens a branch and
+  left goes back up. Enter in the search takes the first result and never hands
+  the task in. When the answer changes from outside, as with a suggestion, the
+  level it is on opens. What was picked stands above with its path, since the
+  list may show another branch. A live region says each step.
+- **A language model** gets the tree as indented lines with the ids. One that
+  suggests answers with ids; one that checks is shown the paths of the answer.
 
 ## Custom forms
 
