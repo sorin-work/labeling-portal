@@ -193,6 +193,14 @@ describe('labels in a tree on the labeling page', () => {
     await expectAccessible();
   });
 
+  it('shows a picked branch among the search results as one to open', async () => {
+    const { user } = show({ stopAtBranch: true }, { start: { labels: ['boots'] } });
+    await user.type(search(), 'boots');
+    const row = screen.getByRole('button', { name: /Boots.*1 picked/ });
+    expect(row.className).toContain('bg-white');
+    expect(row.innerHTML).not.toContain('text-indigo-100');
+  });
+
   it('collects several labels, from more than one branch', async () => {
     const { user, answers } = show({ multiple: true, stopAtBranch: true });
     await user.keyboard('12');

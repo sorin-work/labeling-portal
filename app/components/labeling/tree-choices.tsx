@@ -399,6 +399,8 @@ function Row({
   onChoose: () => void;
 }) {
   const branch = label.children.length > 0;
+  // a branch is opened from here; that it was picked shows at its own level
+  const chosen = picked && !branch;
   return (
     <button
       type="button"
@@ -406,15 +408,15 @@ function Row({
       tabIndex={current ? 0 : -1}
       aria-pressed={branch ? undefined : picked}
       onClick={onChoose}
-      className={cx(rowClass, picked && !branch ? pickedClass : openClass)}
+      className={cx(rowClass, chosen ? pickedClass : openClass)}
     >
-      <Key active={picked && !branch}>{index < 9 ? String(index + 1) : ''}</Key>
+      <Key active={chosen}>{index < 9 ? String(index + 1) : ''}</Key>
       <span className="min-w-0 flex-1 break-words">
         {path && label.names.length > 1 && (
           <span
             className={cx(
               'block text-xs font-normal',
-              picked ? 'text-indigo-100' : 'text-slate-500',
+              chosen ? 'text-indigo-100' : 'text-slate-500',
             )}
           >
             {label.names.slice(0, -1).join(PATH_SEPARATOR)}
@@ -433,7 +435,7 @@ function Row({
           {labelCount(label.under)} <span aria-hidden>›</span>
         </span>
       ) : (
-        picked && <span aria-hidden>✓</span>
+        chosen && <span aria-hidden>✓</span>
       )}
     </button>
   );
