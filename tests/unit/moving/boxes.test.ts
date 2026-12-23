@@ -49,6 +49,50 @@ describe('COCO', () => {
     expect(from.notes.join(' ')).toContain('1 outline left out');
   });
 
+  it('takes what is said about a box when the project asks for it, and counts the rest', async () => {
+    const file = bytes(
+      JSON.stringify({
+        images: [{ id: 1, file_name: '/a.jpg', width: 100, height: 100, task_id: 't1' }],
+        categories: [{ id: 1, name: 'car' }],
+        annotations: [
+          {
+            id: 1,
+            image_id: 1,
+            category_id: 1,
+            bbox: [1, 1, 10, 10],
+            attributes: { hidden: true, view: 'above', occluded: false },
+          },
+        ],
+      }),
+    );
+    const target: TaskSchema = {
+      kind: 'bbox',
+      imageField: 'image_url',
+      labels: ['car'],
+      minBoxSize: 4,
+      attributes: {
+        car: [
+          { key: 'hidden', label: 'Half hidden', type: 'yes_no', required: true },
+          {
+            key: 'view',
+            label: 'View',
+            type: 'single_choice',
+            choices: ['front', 'side'],
+            required: false,
+          },
+        ],
+      },
+    };
+    const into = await found(file, 'x.json', { target });
+    expect(prepared(into).rows[0].result).toMatchObject({
+      boxes: [{ label: 'car', attributes: { hidden: true } }],
+    });
+    // a view there is not, and something nobody asks for
+    expect(into.notes.join(' ')).toContain('2 attributes of boxes left out');
+    const fresh = await found(file, 'x.json');
+    expect(fresh.notes.join(' ')).toContain('3 attributes of boxes left out: a new project');
+  });
+
   it('takes the size the person gives, and what an empty picture means', async () => {
     const from = await found(fixture('coco.json'), 'x.json', { size: { width: 100, height: 90 } });
     expect(prepared(from).rows[3].result).toMatchObject({ imageWidth: 100, imageHeight: 90 });

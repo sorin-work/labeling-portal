@@ -193,7 +193,12 @@ const Legend = ({ wording }: { wording: Wording }) => (
 function spanNote(entry: DiffEntry, side: 'before' | 'after' | 'both', wording: Wording): string {
   const before = entry.spans?.before?.label;
   const after = entry.spans?.after?.label;
-  if (side === 'both') return `${wording.now} ${after}, ${wording.then} ${before}`;
+  if (side === 'both') {
+    // the same span with the same type: what is said about it differs
+    return after === before
+      ? `${after}: attributes`
+      : `${wording.now} ${after}, ${wording.then} ${before}`;
+  }
   if (entry.change !== 'changed')
     return `${wording[entry.change].toLowerCase()}: ${after ?? before}`;
   return side === 'after' ? `${wording.now} ${after}` : `${wording.then} ${before}`;

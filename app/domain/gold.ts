@@ -10,7 +10,8 @@ import {
   type NerAnswer,
   type PairwiseAnswer,
 } from './answers';
-import { boxF1, spanF1 } from './consensus';
+import { compareAttributes } from './attributes';
+import { boxF1, matchedObjects, spanF1 } from './consensus';
 import {
   asked,
   describeConversation,
@@ -104,7 +105,9 @@ export function parseConversationAnswer(
  * Reads a gold answer from an import row. Besides full answer objects, short
  * forms are accepted: "label" or "a|b" for classification, "A", "B" or "tie"
  * for pairwise preferences, the main question's answer for a form, and the
- * turn where it went wrong, or "none", for a conversation.
+ * turn where it went wrong, or "none", for a conversation. The attributes of
+ * a box or an entity may be left open, required ones too: what is open is
+ * then not scored.
  */
 export function parseGold(
   schema: TaskSchema,
@@ -120,7 +123,7 @@ export function parseGold(
         typeof value === 'string' ? { labels: value.split('|').map((l) => l.trim()) } : value,
       );
     case 'ner':
-      return validateNer(schema, data, value);
+      return validateNer(schema, data, value, true);
     case 'pairwise': {
       const preference =
         typeof value === 'string' ? value : (value as { preference?: unknown } | null)?.preference;
@@ -135,11 +138,15 @@ export function parseGold(
     }
     case 'bbox': {
       const box = (value ?? {}) as Record<string, unknown>;
-      return validateBbox(schema, {
-        imageWidth: Number(data.width) || undefined,
-        imageHeight: Number(data.height) || undefined,
-        ...box,
-      });
+      return validateBbox(
+        schema,
+        {
+          imageWidth: Number(data.width) || undefined,
+          imageHeight: Number(data.height) || undefined,
+          ...box,
+        },
+        true,
+      );
     }
     case 'form':
       return parseFormAnswer(schema, value, 'gold');
@@ -287,6 +294,10 @@ function scoreConversation(
  * - boxes: F1 of boxes matched by label and IoU >= 0.5
  * - forms: the share of scored inputs that match (`scoreForm`)
  * - conversations: turn by turn, then averaged (`scoreConversation`)
+ *
+ * The attributes of boxes and entities are not in it. They have a count of
+ * their own (`scoreAttributes`), or one missed box would be wrong once for
+ * its place and once more for everything that is said about it.
  */
 export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answer): number {
   switch (schema.kind) {
@@ -311,6 +322,14 @@ export function scoreAgainstGold(schema: TaskSchema, answer: Answer, gold: Answe
     case 'conversation':
       return scoreConversation(schema, answer as ConversationAnswer, gold as ConversationAnswer);
   }
+}
+
+/**
+ * How the attributes compare with those of the gold answer, on the boxes or
+ * entities both have. What the gold answer leaves open is not counted.
+ */
+export function scoreAttributes(schema: TaskSchema, answer: Answer, gold: Answer) {
+  return compareAttributes(schema, matchedObjects(schema, gold, answer), { expected: true });
 }
 
 /** True when two stored answers are the same, whatever order their keys are in. */

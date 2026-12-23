@@ -1,5 +1,5 @@
 import { act, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { NO_CHOICE } from '~/domain/work-layout';
 import MyWorkRevise, { type loader as reviseLoader } from '~/routes/my-work-revise';
@@ -103,6 +103,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
     activeSeconds: 80,
     llmCheck: check,
     goldScore: null,
+    goldAttributes: null,
     skipReason: null,
     release: null,
     spotCheckable: false,
@@ -181,6 +182,44 @@ describe('more pages have no axe violations', () => {
   }
 });
 
+describe('a gold task', () => {
+  it('shows its panel once, and the attributes beside the score', async () => {
+    const problems = vi.spyOn(console, 'error');
+    const page = task('bbox');
+    renderPage({
+      path: '/projects/:projectId/tasks/:taskId',
+      url: '/projects/p1/tasks/t1',
+      Component: TaskDetail,
+      loaderData: {
+        ...page,
+        gold: {
+          isGold: true,
+          isQualification: false,
+          answer: answers.bbox as never,
+          retiredAt: null,
+          source: null,
+          copies: [],
+          revisions: [],
+          rescore: null,
+          retireImpact: null,
+          names: {},
+        },
+        assignments: page.assignments.map((a, i) => ({
+          ...a,
+          goldScore: 1,
+          goldAttributes: i === 0 ? { same: 3, total: 4 } : null,
+        })),
+      } satisfies Data<typeof taskLoader>,
+      inProject: true,
+    });
+    await screen.findByText('Attributes 3 of 4');
+    expect(screen.getAllByText('Gold task')).toHaveLength(1);
+    await expectAccessible();
+    expect(problems.mock.calls.filter(([words]) => /same key/.test(String(words)))).toEqual([]);
+    problems.mockRestore();
+  });
+});
+
 const settings: Data<typeof settingsLoader> = {
   modelColumns: { saved: { a: 'model_a', b: 'model_b' }, fields: ['model_a', 'model_b', 'topic'] },
   version: 'v1',
@@ -230,6 +269,8 @@ const settings: Data<typeof settingsLoader> = {
     dimensions: new Map(),
     inputs: new Map(),
     options: new Map(),
+    attributes: new Map(),
+    attributeGaps: new Map(),
   },
   checks: {
     schema: KINDS.ner.schema,

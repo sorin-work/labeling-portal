@@ -139,6 +139,17 @@ scored from 0 to 1:
   and the turn where it went wrong (right or wrong) count the same. Rewrites
   are never scored.
 
+**Attributes** of boxes and entities are not in the score. It is about the
+place and the label, and a box that was missed would otherwise be wrong once
+for itself and again for everything that is said about it. They are counted
+on their own (`scoreAttributes`), on the objects both answers have: how many
+of the values the gold answer gives are the same, texts compared without
+regard to capitals and spaces. A value the annotator left open counts as
+wrong, one the gold answer leaves open is not counted. The task page and the
+annotator's gold check say it beside the score ("Attributes 3 of 4"), and the
+quality page adds it up. Nothing else uses it: the qualification test and the
+gold flag go by the score alone.
+
 The qualification test uses the same scores; the attempt passes when the
 average, in percent, reaches the project's pass mark.
 
@@ -269,7 +280,13 @@ says so and shows the mean agreement of its completed tasks.
 
 Image classification counts as categorical, like text classification: its
 label sets get kappa. Entity and box projects use F1 between annotators
-instead; the page shows the mean agreement of completed tasks. Which kinds
+instead; the page shows the mean agreement of completed tasks. When the
+project has attributes, a table of its own says for each of them how often two
+annotators who both have the object say the same, and how often the value is
+right on gold tasks (`attributeQuality`, worked out when the page is opened
+from the latest 1,000 tasks of each sort). An object only one of them has is
+in the F1 and not in this table. When both left an attribute open, it is not
+counted. Which kinds
 are categorical is decided by `categoricalValue` in
 `app/domain/agreement.ts`, which names every kind and has no default.
 `isCategorical`, which the quality page asks, is derived from it, so the
@@ -580,6 +597,14 @@ merged:
 - Entities: spans marked by a majority of annotators.
 - Boxes: boxes clustered by label and overlap; clusters drawn by a majority are
   averaged.
+- Attributes of the spans and boxes that were merged: the value most of the
+  annotators who have the object gave. Leaving it open counts like a value, so
+  one of three does not speak for the others. A tie leaves it open, a required
+  one too: an open attribute in a result says that nobody knows, and the task
+  page shows it. Texts are the same when they differ only in capitals and
+  spaces, and the result has the spelling most of them
+  used. With one answer its
+  values are the result.
 - Custom forms: question by question.
   - Single choice and yes/no: the most given answer, none on a tie. Multiple
     choice: the choices more than half picked.
@@ -640,7 +665,7 @@ is sent on like a tie. The number is the agreement each kind already has: the
 share behind the most chosen label or preference for single-label and pairwise
 projects (50% for one against one, 67% for two against one), the mean share
 behind each chosen label for multi-label projects, and span or box F1 averaged
-over every pair of annotators. With an overlap of 1 the setting does nothing.
+over every pair of annotators. Attributes are not part of it. With an overlap of 1 the setting does nothing.
 
 Tasks waiting for adjudication are listed on the **Adjudication** tab, the
 longest waiting first. A task there has no consensus: what a majority of its

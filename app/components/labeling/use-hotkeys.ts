@@ -121,6 +121,11 @@ export function focusTarget(target: EventTarget | null): FocusTarget | null {
   };
 }
 
+/** True inside the questions about one box or entity (`AttributePanel`). */
+export function inAttributes(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[data-attributes]') !== null;
+}
+
 /**
  * Calls `onKey` with the key-map name of each key press that is meant for the
  * app. Layout effects here and below: a page listens from the moment it is on
@@ -147,6 +152,7 @@ function useKeys(onKey: (key: string, context: KeyContext) => boolean | void, en
         dialog: shared.dialogs > 0,
         typing: isTextEntry(target),
         repeat: event.repeat,
+        within: inAttributes(event.target) ? ('attributes' as const) : null,
       };
       if (handler.current(key, context)) event.preventDefault();
     };

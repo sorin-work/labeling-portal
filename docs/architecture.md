@@ -1610,7 +1610,9 @@ What a keyboard or screen reader user gets, and where it is checked.
   (`use-dialog-focus.ts`), unless the person moved it on themselves. Every
   focusable element shows the `:focus-visible` ring from `app.css`;
   visually hidden radio buttons draw it on their visible part, and a box on
-  the picture draws a dashed ring, since SVG shows no outline.
+  the picture draws a dashed ring, since SVG shows no outline. The questions
+  about a box or an entity give focus back to it, or to the button in the
+  list they were opened from.
 - **The search** (Ctrl+K) is a combobox in a modal dialog, see
   [Search](#search).
 - **What is said aloud.** One live region per interface: the word or words
@@ -1713,6 +1715,40 @@ pure code: the geometry in `app/domain/geometry.ts`, undo in
 - **Touch and pen** use the same pointer events. A picture that can be edited
   or is zoomed sets `touch-action: none`, so a finger draws and moves instead
   of scrolling the page. There is no pinch zoom.
+
+## Attributes of boxes and entities
+
+A label can ask for more about each of its objects. `app/domain/attributes.ts`
+holds the whole of it, for both kinds: the schema of the list, reading and
+checking values, what a new label keeps, merging, comparing and the words.
+The values are in the box or span itself (`attributes`, by key). An object
+about which nothing was said has no such property, and a schema without
+attributes parses to what it was, so projects without them store and export
+what they always did.
+
+- **One place asks.** `components/labeling/attribute-panel.tsx` floats beside
+  the object, right, left or under it, in the box around the picture or the
+  text. The interface decides when it opens: after drawing or marking, or
+  after a new label, when something required is open. When nothing is, the
+  focus stays where it was and drawing goes on as before; a note at the box
+  says that `a` opens the questions. The list of objects has a button with
+  what was said, and the panel goes back to where it was opened from.
+- **Keys.** The rows are in the key map with `within: 'attributes'` and count
+  only while the focus is in the panel, where the other keys of the interface
+  rest: a digit answers there, and relabels everywhere else. The panel handles
+  them itself, so Enter in its text box can never hand in a form around it.
+  Undo and redo work in it too.
+- **Another label** (`relabelled`) keeps the values the new one also has: the
+  same key and type, and a choice that is in its list. The others go. Values
+  are part of the object and the object part of the history, so undo brings
+  them back with the label.
+- **Missing answers.** `validateAnswer` refuses a required attribute that is
+  open and names the object, so the server decides as for everything else. The
+  page says how many are open before that. Gold answers and suggestions may
+  leave them open (`allowOpen`).
+- **A draft** keeps what still fits the schema and says what had to go.
+- **Scores** come from `matchedObjects` in `domain/consensus.ts`, the same
+  pairs the F1 counts. See [quality.md](quality.md).
 
 ## Duplicates on import
 
@@ -3328,6 +3364,21 @@ so an audit never stands in the way of an edit.
 | Add a rubric dimension                             | Refused while a stored answer with scores has none for it |
 | Remove a rubric dimension                          | Saved, with a warning when stored answers have its scores |
 | Anything else                                      | Saved                                                     |
+
+For the attributes of a label, by their key (`attributeChanges`). The label
+itself follows the table above, and the attributes of a new label are saved:
+
+| Edit                                               | Outcome                                                   |
+| -------------------------------------------------- | --------------------------------------------------------- |
+| Remove one, change its key or its type             | Refused while a stored answer has a value for it          |
+| Remove or rename a choice                          | Refused while a stored answer uses it                     |
+| Add a required one, or make one required           | Refused while a full answer has such an object without it |
+| Its name, the order, a new choice, an optional one | Saved                                                     |
+
+A full answer is a submission, a correction, an answer in a dispute or one of a
+qualification attempt. Gold
+answers, suggestions and results may leave a required attribute open, so they
+do not stand in the way.
 
 For a custom form, by the id of each component:
 

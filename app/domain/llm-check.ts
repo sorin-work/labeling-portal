@@ -10,6 +10,7 @@
 import { z } from 'zod';
 
 import type { Answer, BboxAnswer, ConversationAnswer, FormAnswer, NerAnswer } from './answers';
+import { namedAttributes, type WithAttributes } from './attributes';
 import { ratingOf, turnsOf } from './conversation';
 import type { Dimension } from './conversation-schema';
 import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
@@ -321,6 +322,12 @@ export function checkPrompt(schema: TaskSchema, rules: readonly string[]): strin
   return `Check the submission against these rules, and give a reason and a verdict for each.\n\n${listed}${image}`;
 }
 
+/** What is said about a box or an entity, by the names the annotator saw. */
+function readableAttributes(schema: TaskSchema, object: WithAttributes) {
+  const named = namedAttributes(schema, object);
+  return named.length > 0 ? { attributes: Object.fromEntries(named) } : {};
+}
+
 /** An answer with what its numbers stand for: a span carries its text. */
 function readableAnswer(schema: TaskSchema, data: Record<string, unknown>, answer: Answer): object {
   switch (schema.kind) {
@@ -332,12 +339,17 @@ function readableAnswer(schema: TaskSchema, data: Record<string, unknown>, answe
           type: span.label,
           start: span.start,
           end: span.end,
+          ...readableAttributes(schema, span),
         })),
       };
     }
     case 'bbox': {
       const { boxes, imageWidth, imageHeight } = answer as BboxAnswer;
-      return { boxes, image_width: imageWidth, image_height: imageHeight };
+      return {
+        boxes: boxes.map((box) => ({ ...box, ...readableAttributes(schema, box) })),
+        image_width: imageWidth,
+        image_height: imageHeight,
+      };
     }
     case 'form': {
       const { values } = answer as FormAnswer;

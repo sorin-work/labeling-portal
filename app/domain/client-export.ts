@@ -110,8 +110,8 @@ export type ClientExportFormat = Pick<
  * something was done (`needs: 'annotations'`) is left out until it has a
  * writer here.
  */
-export function clientFormatsFor(kind: SchemaKind): ClientExportFormat[] {
-  return exportFormatsFor(kind).flatMap((format): ClientExportFormat[] => {
+export function clientFormatsFor(project: SchemaKind | TaskSchema): ClientExportFormat[] {
+  return exportFormatsFor(project).flatMap((format): ClientExportFormat[] => {
     if (format.name === 'jsonl') {
       return [
         {

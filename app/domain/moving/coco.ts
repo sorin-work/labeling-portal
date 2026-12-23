@@ -1,3 +1,5 @@
+import { fitAttributes, withAttributes } from '../attributes';
+import type { Box } from '../answers';
 import { isAddress } from '../files';
 
 import {
@@ -52,6 +54,8 @@ export async function readCoco(
     if (isObject(category) && isId(category.id)) categories.set(String(category.id), category.name);
   }
 
+  /** what the file says about boxes and the project does not ask for */
+  let notAsked = 0;
   const boxesOf = new Map<string, Array<Record<string, unknown>>>();
   let outlines = 0;
   for (const annotation of file.annotations as unknown[]) {
@@ -103,7 +107,7 @@ export async function readCoco(
       return;
     }
     const lose = (message: string) => problems.push({ line, loss: 'no_answer', message });
-    const boxes: Array<Record<string, unknown>> = [];
+    const boxes: Box[] = [];
     for (const annotation of annotations) {
       if (annotation.iscrowd === 1 || annotation.iscrowd === true) {
         return lose('One of its boxes stands for a crowd of objects, and a box here is one object');
@@ -123,11 +127,26 @@ export async function readCoco(
       }
       const [x, y, w, h] = box as number[];
       smallest.push(w, h);
-      boxes.push({ x, y, w, h, label });
+      const said = target
+        ? fitAttributes(target, label, annotation.attributes)
+        : {
+            values: {},
+            dropped: isObject(annotation.attributes)
+              ? Object.keys(annotation.attributes).length
+              : 0,
+          };
+      notAsked += said.dropped;
+      boxes.push(withAttributes({ x, y, w, h, label }, said.values));
     }
     row.answers = [{ boxes, imageWidth: width, imageHeight: height }];
     if (!(width > 0) || !(height > 0)) unsized.push({ row, name: picture });
   });
+
+  if (notAsked > 0) {
+    notes.push(
+      `${plural(notAsked, 'attribute')} of boxes left out: ${target ? 'the project does not ask for them, or not like that' : 'a new project does not ask for any. Add them to a project first and move the file into that one'}.`,
+    );
+  }
 
   const known = new Set(
     (file.images as unknown[]).map((image) => (isObject(image) ? String(image.id) : '')),

@@ -1,7 +1,8 @@
 import { MAX_TAGS } from '~/domain/conversation-schema';
-import type { SchemaUsage } from '~/domain/schema-diff';
+import { attributeUse, type SchemaUsage } from '~/domain/schema-diff';
 import { ENTITY_COLORS } from '~/domain/palette';
 import {
+  boxLabels,
   freshId,
   idFrom,
   insertAt,
@@ -9,12 +10,16 @@ import {
   problemAt,
   removeAt,
   replaceAt,
+  writeBoxLabels,
+  type BoxLabel,
+  type DraftAttribute,
   type DraftOf,
   type TaskDraft,
 } from '~/domain/task-builder';
 
 import { Input } from '../ui';
 
+import { AttributeList } from './attribute-list';
 import { ChangeNotes, UsedNote, usedBy } from './changes';
 import { CommittedBox, NumberBox, TextBox, TickBox } from './fields';
 import { RatingList } from './rating-list';
@@ -74,8 +79,15 @@ export function KindEditor({
     nameOf: (item: T) => string;
     named: (name: string, item?: T) => T;
     beside?: (item: T, index: number) => React.ReactNode;
+    /** folded away under the row */
+    below?: (item: T, index: number) => React.ReactNode;
+    /** where the rows are not a list of the schema as they are: how to read and write them */
+    rows?: { of: (draft: TaskDraft) => T[]; write: (items: T[]) => Record<string, unknown> };
   }) => {
     const { field, items, nameOf, named, noun } = list;
+    const written = list.rows?.write ?? ((next: T[]) => ({ [field]: next }));
+    // what is wrong with the questions about a label is said there
+    const own = problems.filter((p) => p.path[2] !== 'attributes');
     const names = items.map(nameOf);
     // names that stored answers use and the draft no longer has
     const before = saved?.draft as {
@@ -86,7 +98,7 @@ export function KindEditor({
     };
     const lost =
       before?.kind === draft.kind
-        ? ((before[field] ?? []) as T[]).filter(
+        ? (list.rows ? list.rows.of(saved!.draft) : ((before[field] ?? []) as T[])).filter(
             (item) => !names.includes(nameOf(item)) && usedBy(usage?.names.get(nameOf(item))) > 0,
           )
         : [];
@@ -102,22 +114,21 @@ export function KindEditor({
           say={builder.say}
           onAdd={(at, pasted) =>
             set(
-              {
-                [field]: insertAt(
+              written(
+                insertAt(
                   items,
                   at,
                   ...(pasted ?? ['']).slice(0, list.max - items.length).map((n) => named(n)),
                 ),
-              },
+              ),
               pasted ? {} : { said: `Added ${noun} ${at + 1}.` },
             )
           }
-          onMove={(from, to, said) => set({ [field]: moveItem(items, from, to) }, { said })}
+          onMove={(from, to, said) => set(written(moveItem(items, from, to)), { said })}
           onRemove={(index) =>
-            set(
-              { [field]: removeAt(items, index) },
-              { said: `Removed ${names[index].trim() || `${noun} ${index + 1}`}.` },
-            )
+            set(written(removeAt(items, index)), {
+              said: `Removed ${names[index].trim() || `${noun} ${index + 1}`}.`,
+            })
           }
           row={(index, box) => (
             <>
@@ -125,27 +136,27 @@ export function KindEditor({
                 <Input
                   {...box}
                   aria-label={`${noun[0].toUpperCase()}${noun.slice(1)} ${index + 1}`}
-                  aria-invalid={problemAt(problems, [field, index], true) ? true : undefined}
+                  aria-invalid={problemAt(own, [field, index], true) ? true : undefined}
                   value={names[index]}
                   maxLength={64}
                   autoComplete="off"
                   onChange={(event) =>
-                    set(
-                      { [field]: replaceAt(items, index, named(event.target.value, items[index])) },
-                      { tag: `${field}.${index}` },
-                    )
+                    set(written(replaceAt(items, index, named(event.target.value, items[index]))), {
+                      tag: `${field}.${index}`,
+                    })
                   }
                 />
                 {list.beside?.(items[index], index)}
               </div>
-              {problemAt(problems, [field, index], true) && (
+              {problemAt(own, [field, index], true) && (
                 <p className="mt-0.5 text-xs text-rose-700">
-                  {problemAt(problems, [field, index], true)}
+                  {problemAt(own, [field, index], true)}
                 </p>
               )}
               <UsedNote count={usedBy(usage?.names.get(names[index]))} />
             </>
           )}
+          under={list.below && ((index) => list.below!(items[index], index))}
         />
         {about(field)}
         {lost.map((item) => (
@@ -154,10 +165,9 @@ export function KindEditor({
             type="button"
             className="mr-2 mt-1 rounded-md px-2 py-1 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
             onClick={() =>
-              set(
-                { [field]: [...items, item] },
-                { said: `Put back ${nameOf(item)} at the end of the list.` },
-              )
+              set(written([...items, item]), {
+                said: `Put back ${nameOf(item)} at the end of the list.`,
+              })
             }
           >
             Put back “{nameOf(item)}”
@@ -178,6 +188,25 @@ export function KindEditor({
       nameOf: (label) => label,
       named: (name) => name,
     });
+
+  /** What is asked about the boxes or entities of one label. */
+  const attributes = (
+    label: string,
+    index: number,
+    path: PropertyKey[],
+    items: DraftAttribute[] | undefined,
+    onChange: (items: DraftAttribute[], options?: EditOptions) => void,
+  ) => (
+    <AttributeList
+      label={label.trim() || `label ${index + 1}`}
+      path={path}
+      items={items ?? []}
+      problems={problems}
+      used={(key, value) => usedBy(usage?.attributes.get(attributeUse(label, key, value)))}
+      say={builder.say}
+      onChange={onChange}
+    />
+  );
 
   switch (draft.kind) {
     case 'text_classification':
@@ -234,14 +263,56 @@ export function KindEditor({
                 className="h-9 w-11 shrink-0 cursor-pointer rounded-md bg-white p-1 ring-1 ring-slate-300"
               />
             ),
+            below: (entity, index) =>
+              attributes(
+                entity.name,
+                index,
+                ['entities', index, 'attributes'],
+                entity.attributes as DraftAttribute[] | undefined,
+                (items, options) => {
+                  const { attributes: _, ...rest } = entity;
+                  const next = items.length > 0 ? { ...rest, attributes: items } : rest;
+                  set(
+                    { entities: replaceAt(draft.entities as Named[], index, next as Named) },
+                    options,
+                  );
+                },
+              ),
           })}
         </div>
       );
-    case 'bbox':
+    case 'bbox': {
+      const rows = boxLabels(draft);
       return (
         <div className="space-y-5">
           {column('imageField', 'Column with the picture', PICTURE_HINT)}
-          {labels('Box labels', LIST_HINT, draft.labels)}
+          {nameList<BoxLabel>({
+            field: 'labels',
+            legend: 'Box labels',
+            hint: LIST_HINT,
+            noun: 'label',
+            max: 30,
+            items: rows,
+            nameOf: (row) => row.name,
+            named: (name, row) => ({ ...row, name }),
+            rows: {
+              of: (saved) => boxLabels(saved as DraftOf<'bbox'>),
+              write: (next) => writeBoxLabels(draft, next),
+            },
+            below: (row, index) =>
+              attributes(
+                row.name,
+                index,
+                ['attributes', row.name],
+                row.attributes,
+                (items, options) =>
+                  set(
+                    writeBoxLabels(draft, replaceAt(rows, index, { ...row, attributes: items })),
+                    options,
+                  ),
+              ),
+          })}
+          {about('attributes')}
           <NumberBox
             label="Smallest box (pixels)"
             hint="A box with a side under this is not taken. Empty is 4."
@@ -254,6 +325,7 @@ export function KindEditor({
           />
         </div>
       );
+    }
     case 'pairwise': {
       const { dimensions } = draft;
       const setDimension = (index: number, dimension: Dimension, tag?: string) =>

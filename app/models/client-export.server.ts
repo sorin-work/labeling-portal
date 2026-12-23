@@ -68,7 +68,7 @@ export async function clientExport(
   const url = new URL(request.url);
   const schema = projectSchema(project);
   const wanted = url.searchParams.get('format') ?? 'jsonl';
-  const format = clientFormatsFor(schema.kind).find((f) => f.name === wanted);
+  const format = clientFormatsFor(schema).find((f) => f.name === wanted);
   if (!format) throw badRequest('Unknown export format');
   const batchId = url.searchParams.get('batch') || null;
   if (batchId) {

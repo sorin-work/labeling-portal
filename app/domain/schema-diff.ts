@@ -1,3 +1,4 @@
+import { attributesOf, type Attribute } from './attributes';
 import { formFields, isFreeText } from './form-answer';
 import { isInput, type FormComponent, type FormInput } from './form-schema';
 import { sameAnswer } from './gold';
@@ -66,7 +67,20 @@ export type SchemaUsage = {
    * and `rewrite`, in `options` every rating that was given (`rating:<n>`).
    */
   options: ReadonlyMap<string, AnswerCounts>;
+  /**
+   * Attribute of a label, or one value of it (`attributeUse`) -> stored
+   * answers with a box or an entity that has it. Values of a text attribute
+   * are not listed.
+   */
+  attributes: ReadonlyMap<string, AnswerCounts>;
+  /** Attribute of a label -> stored answers with such an object that leaves it open. */
+  attributeGaps: ReadonlyMap<string, AnswerCounts>;
 };
+
+/** How `SchemaUsage` names an attribute of a label. A label can hold any character. */
+export function attributeUse(label: string, key: string, value?: string | boolean): string {
+  return JSON.stringify(value === undefined ? [label, key] : [label, key, String(value)]);
+}
 
 /** How `SchemaUsage.options` names a value of an input. An id has no colon in it. */
 export function optionKey(input: string, value: string | number | boolean): string {
@@ -86,6 +100,8 @@ export const NO_USAGE: SchemaUsage = {
   dimensions: new Map(),
   inputs: new Map(),
   options: new Map(),
+  attributes: new Map(),
+  attributeGaps: new Map(),
 };
 
 export type SchemaChange = {
@@ -301,6 +317,8 @@ function nerChanges(before: NerSchema, after: NerSchema, usage: SchemaUsage): Sc
       changes.push(safe('entities', `changed the colour of “${entity.name}”`));
     }
   }
+  const names = after.entities.map((e) => e.name);
+  changes.push(...attributeChanges('entities', before, after, names, usage));
   return changes;
 }
 
@@ -419,6 +437,129 @@ function bboxChanges(before: BboxSchema, after: BboxSchema, usage: SchemaUsage):
     changes.push(
       safe('minBoxSize', `changed minBoxSize from ${before.minBoxSize} to ${after.minBoxSize}`),
     );
+  }
+  changes.push(...attributeChanges('attributes', before, after, after.labels, usage));
+  return changes;
+}
+
+const attributeType: Record<Attribute['type'], string> = {
+  yes_no: 'yes or no',
+  single_choice: 'one of several',
+  short_text: 'a short text',
+};
+
+/**
+ * What is asked about the boxes or entities of the labels both schemas have.
+ * A value that is stored has to keep its attribute, its type and its choice.
+ * An attribute that has to be answered has to be answered already on every
+ * finished answer with such an object. A label that is new brings its own
+ * list, and one that went is refused as a label while it is used.
+ */
+function attributeChanges(
+  field: string,
+  before: NerSchema | BboxSchema,
+  after: NerSchema | BboxSchema,
+  labels: string[],
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const kept = before.kind === 'ner' ? before.entities.map((e) => e.name) : before.labels;
+  return labels
+    .filter((label) => kept.includes(label))
+    .flatMap((label) =>
+      attributeListChanges(
+        field,
+        label,
+        attributesOf(before, label),
+        attributesOf(after, label),
+        usage,
+      ),
+    );
+}
+
+function attributeListChanges(
+  field: string,
+  label: string,
+  before: Attribute[],
+  after: Attribute[],
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const changes: SchemaChange[] = [];
+  const nameOf = (a: Attribute) => `the attribute ${quoted(a.label)} of ${quoted(label)}`;
+  const usesOf = (key: string, value?: string) =>
+    usage.attributes.get(attributeUse(label, key, value)) ?? {};
+  const unlessUsed = (summary: string, where: AnswerCounts, refused: string) => {
+    const used = total(where);
+    if (used === 0) return safe(field, summary);
+    const why = `${refused} while ${answers(used)} ${used === 1 ? 'uses' : 'use'} it (${places(where)})${keptHistory(where)}`;
+    return breaking(field, summary, why, used);
+  };
+  /** Nobody can be asked again what they said about a box that is handed in. */
+  const nowRequired = (a: Attribute, summary: string, open: AnswerCounts) => {
+    const without = Object.fromEntries(
+      FULL_SOURCES.flatMap((source) => (open[source] ? [[source, open[source]]] : [])),
+    ) as AnswerCounts;
+    const missing = total(without);
+    if (missing === 0) return safe(field, summary);
+    const why = `${nameOf(a)} cannot be required while ${answers(missing)} ${missing === 1 ? 'has' : 'have'} a ${quoted(label)} without it (${places(without)}); it can be optional`;
+    return breaking(field, summary, why, missing);
+  };
+
+  for (const old of before) {
+    if (after.some((a) => a.key === old.key)) continue;
+    changes.push(
+      unlessUsed(`removed ${nameOf(old)}`, usesOf(old.key), `${nameOf(old)} cannot be removed`),
+    );
+  }
+  for (const now of after) {
+    const old = before.find((a) => a.key === now.key);
+    if (!old) {
+      const summary = `added ${nameOf(now)}`;
+      changes.push(
+        now.required
+          ? nowRequired(now, `${summary}, required`, usage.names.get(label) ?? {})
+          : safe(field, summary),
+      );
+      continue;
+    }
+    if (old.label !== now.label) {
+      changes.push(safe(field, `renamed ${nameOf(old)} to ${quoted(now.label)}`));
+    }
+    if (old.type !== now.type) {
+      changes.push(
+        unlessUsed(
+          `changed ${nameOf(now)} from ${attributeType[old.type]} to ${attributeType[now.type]}`,
+          usesOf(old.key),
+          `the type of ${nameOf(now)} cannot change`,
+        ),
+      );
+    } else if (old.type === 'single_choice' && now.type === 'single_choice') {
+      for (const choice of old.choices) {
+        if (now.choices.includes(choice)) continue;
+        changes.push(
+          unlessUsed(
+            `removed the choice ${quoted(choice)} of ${nameOf(now)}`,
+            usesOf(old.key, choice),
+            `the choice ${quoted(choice)} of ${nameOf(now)} cannot be removed or renamed`,
+          ),
+        );
+      }
+      for (const choice of now.choices) {
+        if (old.choices.includes(choice)) continue;
+        changes.push(safe(field, `added the choice ${quoted(choice)} to ${nameOf(now)}`));
+      }
+      if (reordered(old.choices, now.choices)) {
+        changes.push(safe(field, `reordered the choices of ${nameOf(now)}`));
+      }
+    }
+    if (!old.required && now.required) {
+      const open = usage.attributeGaps.get(attributeUse(label, old.key)) ?? {};
+      changes.push(nowRequired(now, `made ${nameOf(now)} required`, open));
+    }
+    if (old.required && !now.required) changes.push(safe(field, `made ${nameOf(now)} optional`));
+  }
+  const keys = (list: Attribute[]) => list.map((a) => a.key);
+  if (reordered(keys(before), keys(after))) {
+    changes.push(safe(field, `reordered the attributes of ${quoted(label)}`));
   }
   return changes;
 }

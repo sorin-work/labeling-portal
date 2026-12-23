@@ -136,7 +136,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       extensionsLeft: extensionsLeft(assignment.extensions),
       extensionPayNote: extensionPayNote(project.timeLimitMinutes, project.payMode),
       draft: draft.answer,
-      draftNote: droppedNote(schema, draft.dropped),
+      draftNote: droppedNote(schema, draft.dropped, draft.droppedValues),
       draftSeconds: assignment.draftSeconds,
     },
     project: { id: project.id, name: project.name },

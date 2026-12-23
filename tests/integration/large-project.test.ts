@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parseTaskSchema } from '~/domain/task-schema';
 import { schemaUsage, schemaUsageSql } from '~/models/projects.server';
 import { projectQuality } from '~/models/quality.server';
 import {
@@ -39,6 +40,7 @@ type PlanNode = {
   'Function Name'?: string;
   'Actual Rows': number;
   'Actual Loops': number;
+  'Total Cost': number;
   'Rows Removed by Filter'?: number;
   Plans?: PlanNode[];
 };
@@ -315,6 +317,20 @@ describe('a project with 20,000 tasks', () => {
       .reduce((sum, n) => sum + n['Actual Loops'], 0);
     // a handful of different answers, against some 37,000 stored ones
     expect(unnested).toBeLessThan(100);
+    // from a cost of 100,000 on PostgreSQL compiles a statement first, which
+    // takes seconds here; counting attributes must not bring it there
+    const street = parseTaskSchema({
+      kind: 'bbox',
+      imageField: 'image',
+      labels: ['car', 'person'],
+      attributes: {
+        car: ['a', 'b', 'c'].map((key) => ({ key, label: key, type: 'yes_no' })),
+        person: ['a', 'b', 'c'].map((key) => ({ key, label: key, type: 'short_text' })),
+      },
+    });
+    if (!street.ok) throw new Error(street.errors.join());
+    const [asked] = await plan(schemaUsageSql(fx.project.id, street.schema));
+    expect(asked['Total Cost']).toBeLessThan(50_000);
 
     const usage = await schemaUsage(fx.project.id);
     const submissions = await prisma.assignment.count({

@@ -1,3 +1,4 @@
+import { hasAttributes, MAX_ATTRIBUTE_CHOICES, mostChoices } from './attributes';
 import { MAX_TAGS } from './conversation-schema';
 import { mostOptions } from './form-answer';
 import {
@@ -47,6 +48,14 @@ export type KeyBinding = {
   readOnly?: boolean;
   /** keeps acting while the key is held down (moving a box, zooming) */
   repeat?: boolean;
+  /**
+   * Only while the focus is on the questions about one box or entity. In there
+   * the other interface keys rest, but for undo and redo: a digit answers the
+   * question and does not change the label of the box it is about.
+   */
+  within?: 'attributes';
+  /** page keys: not in there, where the key goes back to the box */
+  outside?: 'attributes';
   /**
    * Listed in the cheat sheet but not handled through the key map: the browser
    * does it (Tab), it only means something while the pointer is down, or the
@@ -234,7 +243,13 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
       },
       { action: 'fix', keys: ['e'], label: 'Fix it myself', when: 'viewing' },
       { action: 'compare', keys: ['c'], label: 'Go to the comparison', when: 'viewing' },
-      { action: 'cancelFix', keys: ['Escape'], label: 'Cancel the fix', when: 'fixing' },
+      {
+        action: 'cancelFix',
+        keys: ['Escape'],
+        label: 'Cancel the fix',
+        when: 'fixing',
+        outside: 'attributes',
+      },
       // not "w", which a project with many labels has as a label key
       {
         action: 'categories',
@@ -289,6 +304,40 @@ export const PAGES: Record<Page, { labeling: string | null; keys: KeyBinding[] }
   },
 };
 
+/** For the questions about one box or entity. A project without any does not have these rows. */
+const attributeKeys = (object: string): KeyBinding[] => [
+  {
+    action: 'attributes',
+    keys: ['a'],
+    label: `Go to the questions about the ${object}`,
+  },
+  {
+    action: 'choice',
+    keys: LABEL_KEYS.slice(0, MAX_ATTRIBUTE_CHOICES),
+    label: 'In the questions: give the first, second, … answer and go on; again to take it off',
+    within: 'attributes',
+  },
+  {
+    action: 'onward',
+    keys: ['Enter'],
+    label: `In the questions: go on to the next, and after the last back to the ${object}`,
+    within: 'attributes',
+    typing: true,
+  },
+  {
+    action: 'leave',
+    keys: ['Escape'],
+    label: `In the questions: go back to the ${object}`,
+    within: 'attributes',
+    typing: true,
+  },
+];
+
+const ATTRIBUTE_ACTIONS = ['attributes', 'choice', 'onward', 'leave'];
+
+/** What still works while the focus is on the questions about an object. */
+const WITH_ATTRIBUTES = ['undo', 'redo'];
+
 /** Keys of each labeling interface. The label keys are cut to the project's labels. */
 export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
   text_classification: [{ action: 'label', keys: LABEL_KEYS, label: 'Pick a label' }],
@@ -323,6 +372,7 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
       keys: ['Enter'],
       label: 'In the text: mark the selected words as the entity type',
     },
+    ...attributeKeys('selected span, or the last one marked'),
   ],
   pairwise: [
     {
@@ -388,6 +438,7 @@ export const INTERFACE_KEYS: Record<SchemaKind, KeyBinding[]> = {
       label: 'While dragging: put the box back',
       passive: true,
     },
+    ...attributeKeys('selected box'),
   ],
   // The row keeps the action of the label keys: it is cut to the most
   // options one question has. Text and number boxes take what is typed.
@@ -554,7 +605,13 @@ export function interfaceKeys(schema: TaskSchema): KeyBinding[] {
   if (schema.kind === 'conversation') return conversationKeys(schema);
   return INTERFACE_KEYS[schema.kind]
     .filter((b) => b.action !== 'preferTie' || (schema.kind === 'pairwise' && schema.allowTie))
-    .map((b) => (b.action === 'label' ? { ...b, keys: labelKeys(labelCount(schema)) } : b));
+    .filter((b) => !ATTRIBUTE_ACTIONS.includes(b.action) || hasAttributes(schema))
+    .map((b) => {
+      if (b.action === 'label') return { ...b, keys: labelKeys(labelCount(schema)) };
+      // a project that only asks for texts has no answers to pick
+      if (b.action === 'choice') return { ...b, keys: labelKeys(mostChoices(schema)) };
+      return b;
+    });
 }
 
 /** True when a read-only interface of this kind still has keys (to look around, not to edit). */
@@ -673,6 +730,8 @@ export type KeyContext = {
   typing: boolean;
   /** the key is being held down and this is one of its repeats */
   repeat?: boolean;
+  /** the focus is on the questions about one box or entity */
+  within?: 'attributes' | null;
 };
 
 function isLive(binding: KeyBinding, context: KeyContext): boolean {
@@ -683,6 +742,7 @@ function isLive(binding: KeyBinding, context: KeyContext): boolean {
   if (context.typing && !binding.typing) return false;
   if (context.dialog) return binding.dialog === true;
   if (binding.dialog) return false;
+  if (binding.outside && binding.outside === context.within) return false;
   return binding.when === undefined || binding.when === context.page?.mode;
 }
 
@@ -704,11 +764,16 @@ type InterfaceContext = KeyContext & { readOnly: boolean };
  * marked `readOnly`: looking around, never changing.
  */
 function liveInterfaceKeys(schema: TaskSchema, context: InterfaceContext): KeyBinding[] {
-  if (context.dialog || context.typing) return [];
-  if (!context.readOnly && !interfaceKeysOn(context)) return [];
-  return interfaceKeys(schema).filter(
-    (b) => !b.passive && (!context.repeat || b.repeat) && (!context.readOnly || b.readOnly),
-  );
+  if (context.dialog) return [];
+  if (!context.readOnly && !interfaceKeysOn({ ...context, typing: false })) return [];
+  return interfaceKeys(schema).filter((b) => {
+    if (b.passive || (context.repeat && !b.repeat) || (context.readOnly && !b.readOnly)) {
+      return false;
+    }
+    if (context.typing && !b.typing) return false;
+    if (context.within) return b.within === context.within || WITH_ATTRIBUTES.includes(b.action);
+    return !b.within;
+  });
 }
 
 /** The page action a key stands for right now, or null. */

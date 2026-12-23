@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { REDESIGN_HINT, type SchemaUsage } from '~/domain/schema-diff';
+import { attributeUse, REDESIGN_HINT, type SchemaUsage } from '~/domain/schema-diff';
 import { SCHEMA_TEMPLATES } from '~/domain/task-schema';
 import { schemaUsage } from '~/models/projects.server';
 import { recordReview } from '~/models/reviews.server';
@@ -148,6 +148,8 @@ describe('schemaUsage', () => {
       dimensions: new Map(),
       inputs: new Map(),
       options: new Map(),
+      attributes: new Map(),
+      attributeGaps: new Map(),
     } satisfies SchemaUsage);
   });
 
@@ -200,6 +202,8 @@ describe('schemaUsage', () => {
       ]),
       inputs: new Map(),
       options: new Map(),
+      attributes: new Map(),
+      attributeGaps: new Map(),
     } satisfies SchemaUsage);
   });
 
@@ -235,6 +239,70 @@ describe('schemaUsage', () => {
       ],
     });
     expect((await schemaUsage(boxes.id)).names).toEqual(new Map([['car', { submission: 1 }]]));
+  });
+
+  it('counts what is said about boxes and entities, once per answer, and what is left open', async () => {
+    const label = 'big, "car" ü';
+    const view = {
+      key: 'view',
+      label: 'View',
+      type: 'single_choice',
+      choices: ['front', 'side'],
+      required: false,
+    };
+    const plate = { key: 'plate', label: 'Plate', type: 'short_text', required: false };
+    const { org, ann, project } = await setup({
+      ...SCHEMA_TEMPLATES.bbox,
+      labels: [label, 'person'],
+      attributes: { [label]: [view, plate] },
+    });
+    await createTasks(project.id, [{ image_url: '/a.png' }]);
+    const box = (x: number, attributes?: object) => ({ x, y: 0, w: 10, h: 10, label, attributes });
+    await submitWork(project, ann.id, {
+      imageWidth: 100,
+      imageHeight: 100,
+      boxes: [
+        box(0, { view: 'side', plate: 'B 12' }),
+        box(20, { view: 'side' }),
+        { ...box(40), label: 'person' },
+      ],
+    });
+    const both = { submission: 1, consensus: 1 };
+    const usage = await schemaUsage(project.id);
+    expect(usage.attributes).toEqual(
+      new Map([
+        [attributeUse(label, 'view'), both],
+        [attributeUse(label, 'plate'), both],
+        // the words of a text are not in here
+        [attributeUse(label, 'view', 'side'), both],
+      ]),
+    );
+    expect(usage.attributeGaps).toEqual(new Map([[attributeUse(label, 'plate'), both]]));
+
+    const entities = await createTestProject(org.id, {
+      schema: {
+        ...SCHEMA_TEMPLATES.ner,
+        entities: [
+          {
+            name: 'PERSON',
+            attributes: [{ key: 'known', label: 'Known', type: 'yes_no', required: false }],
+          },
+        ],
+      },
+      reviewRequired: true,
+    });
+    await createTasks(entities.id, [{ text: 'Ada met Grace.' }]);
+    await submitWork(entities, ann.id, {
+      spans: [{ start: 0, end: 3, label: 'PERSON', attributes: { known: false } }],
+    });
+    const spans = await schemaUsage(entities.id);
+    expect(spans.attributes).toEqual(
+      new Map([
+        [attributeUse('PERSON', 'known'), { submission: 1 }],
+        [attributeUse('PERSON', 'known', false), { submission: 1 }],
+      ]),
+    );
+    expect(spans.attributeGaps).toEqual(new Map());
   });
 });
 
@@ -482,5 +550,43 @@ describe('schema edits once work exists', () => {
 
     // nothing was submitted in between, so the dimension can come back
     expect(payload<Saved>(await save({ ...rubric, minRationaleLength: 5 })).saved).toBe(true);
+  });
+
+  it('keeps an attribute that answers use, and lets one in that nobody has to answer', async () => {
+    const hidden = { key: 'hidden', label: 'Half hidden', type: 'yes_no', required: false };
+    const schema = { ...SCHEMA_TEMPLATES.bbox, attributes: { car: [hidden] } };
+    const { ann, project, save, stored } = await setup(schema);
+    await createTasks(project.id, [{ image_url: '/a.png' }]);
+    const car = { x: 0, y: 0, w: 10, h: 10, label: 'car' };
+    await submitWork(project, ann.id, {
+      imageWidth: 100,
+      imageHeight: 100,
+      boxes: [
+        { ...car, attributes: { hidden: true } },
+        { ...car, x: 50 },
+      ],
+    });
+
+    const gone = await save(SCHEMA_TEMPLATES.bbox);
+    expect(statusOf(gone)).toBe(400);
+    expect(payload<Saved>(gone).errors?.schema).toContain(
+      'the attribute “Half hidden” of “car” cannot be removed while 2 stored answers use it',
+    );
+    const required = await save({
+      ...schema,
+      attributes: { car: [{ ...hidden, required: true }] },
+    });
+    // the consensus may leave it open, the submission may not
+    expect(payload<Saved>(required).errors?.schema).toContain('(1 submission); it can be optional');
+    expect(await stored()).toEqual(schema);
+
+    const more = {
+      ...schema,
+      attributes: {
+        car: [hidden, { key: 'plate', label: 'Plate', type: 'short_text', required: false }],
+      },
+    };
+    expect(payload<Saved>(await save(more)).saved).toBe(true);
+    expect(await stored()).toEqual(more);
   });
 });

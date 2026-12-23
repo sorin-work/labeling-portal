@@ -31,6 +31,7 @@ import {
   seedSentimentActivity,
 } from './seed-activity';
 import { seedReviewRounds } from './seed-review';
+import { seedStreetGold, STREET_ATTRIBUTES } from './seed-attributes';
 import { seedAutomations } from './seed-automations';
 import { seedChecks } from './seed-checks';
 import { seedDatasetVersions } from './seed-dataset-versions';
@@ -213,7 +214,13 @@ export async function seedOrganisation(
       description: 'Draw boxes around cars and people in street images.',
       instructions: INSTRUCTIONS.boxes,
       kind: 'BBOX',
-      schema: { kind: 'bbox', imageField: 'image_url', labels: ['car', 'person'], minBoxSize: 6 },
+      schema: {
+        kind: 'bbox',
+        imageField: 'image_url',
+        labels: ['car', 'person'],
+        minBoxSize: 6,
+        attributes: STREET_ATTRIBUTES,
+      },
       overlap: 1,
       timeLimitMinutes: 15,
       payMode: 'PER_TASK',
@@ -334,6 +341,7 @@ export async function seedOrganisation(
     if (spec.kind === 'FORM') await seedFormActivity(prisma, project.id, ids);
     if (spec.kind === 'CONVERSATION') await seedConversationActivity(prisma, project.id, ids);
     if (spec.kind === 'BBOX') await seedBoxActivity(prisma, project.id, ids);
+    if (spec.kind === 'BBOX') await seedStreetGold(prisma, project.id, ids.annotators);
     await seedReviewRounds(prisma, project.id, spec.kind, ids);
     await seedErrorCategories(prisma, project.id, spec.kind);
     await seedComments(prisma, project.id, {

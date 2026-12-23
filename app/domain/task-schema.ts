@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { attributeList } from './attributes';
 import { conversationSchema, type ConversationSchema } from './conversation-schema';
 import { formFields } from './form-answer';
 import { formSchema, type FormSchema } from './form-schema';
@@ -53,7 +54,7 @@ export const nerSchema = z.object({
   kind: z.literal('ner'),
   textField: fieldName,
   entities: z
-    .array(z.object({ name: labelName, color: hexColor }))
+    .array(z.object({ name: labelName, color: hexColor, attributes: attributeList.optional() }))
     .min(1, 'Add at least one entity type')
     .max(20)
     .superRefine(uniqueBy((e) => e.name, 'Duplicate entity type')),
@@ -79,16 +80,29 @@ export const pairwiseSchema = z.object({
   minRationaleLength: z.number().int().min(0).max(2000).default(20),
 });
 
-export const bboxSchema = z.object({
-  kind: z.literal('bbox'),
-  imageField: fieldName,
-  labels: z
-    .array(labelName)
-    .min(1, 'Add at least one box label')
-    .max(30)
-    .superRefine(uniqueBy((l) => l, 'Duplicate label')),
-  minBoxSize: z.number().int().min(1).max(200).default(4),
-});
+export const bboxSchema = z
+  .object({
+    kind: z.literal('bbox'),
+    imageField: fieldName,
+    labels: z
+      .array(labelName)
+      .min(1, 'Add at least one box label')
+      .max(30)
+      .superRefine(uniqueBy((l) => l, 'Duplicate label')),
+    minBoxSize: z.number().int().min(1).max(200).default(4),
+    /** What is asked about a box, by its label. */
+    attributes: z.record(labelName, attributeList).optional(),
+  })
+  .superRefine(({ labels, attributes }, ctx) => {
+    for (const label of Object.keys(attributes ?? {})) {
+      if (labels.includes(label)) continue;
+      ctx.addIssue({
+        code: 'custom',
+        path: ['attributes', label],
+        message: 'There is no box label with this name',
+      });
+    }
+  });
 
 /**
  * Sorting images into classes. The answer is the same as for text
