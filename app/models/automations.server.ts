@@ -62,7 +62,7 @@ async function lockAutomation(tx: Tx, id: string): Promise<Automation | null> {
 
 /** What the form offers and a rule may name: the project's batches and the people of the organisation. */
 export async function automationChoices(project: ProjectRef) {
-  const [batches, webhooks, members] = await Promise.all([
+  const [batches, webhooks, exports, members] = await Promise.all([
     prisma.batch.findMany({
       // a batch of test questions is never handed out and never done
       where: { projectId: project.id, tasks: { none: { isQualification: true } } },
@@ -73,6 +73,11 @@ export async function automationChoices(project: ProjectRef) {
       where: { projectId: project.id },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { id: true, url: true, enabled: true },
+    }),
+    prisma.exportSchedule.findMany({
+      where: { projectId: project.id },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, name: true },
     }),
     prisma.membership.findMany({
       where: { orgId: project.orgId },
@@ -103,6 +108,7 @@ export async function automationChoices(project: ProjectRef) {
       id,
       name: enabled ? url : `${url} (off)`,
     })),
+    exports,
     annotators: people
       .filter((p) => can(p.role, 'annotate') && (p.onProject || p.role === 'ADMIN'))
       .map(named),
@@ -121,14 +127,19 @@ export function knownFrom(choices: AutomationChoices): Known {
     annotators: ids(choices.annotators),
     recipients: ids(choices.recipients),
     webhooks: ids(choices.webhooks),
+    exports: ids(choices.exports),
   };
 }
 
 /** The names behind the ids in the rules of a project, people who left the project included. */
 export async function ruleNames(project: ProjectRef, db: Tx = prisma): Promise<Names> {
-  const [batches, webhooks, members] = await Promise.all([
+  const [batches, webhooks, exports, members] = await Promise.all([
     db.batch.findMany({ where: { projectId: project.id }, select: { id: true, name: true } }),
     db.webhook.findMany({ where: { projectId: project.id }, select: { id: true, url: true } }),
+    db.exportSchedule.findMany({
+      where: { projectId: project.id },
+      select: { id: true, name: true },
+    }),
     db.membership.findMany({
       where: { orgId: project.orgId },
       select: { user: { select: { id: true, name: true } } },
@@ -138,6 +149,7 @@ export async function ruleNames(project: ProjectRef, db: Tx = prisma): Promise<N
     batches: Object.fromEntries(batches.map((b) => [b.id, b.name])),
     // the host only: a path or a query can hold a key, and the sentence goes to the audit trail
     webhooks: Object.fromEntries(webhooks.map((w) => [w.id, webhookHost(w.url)])),
+    exports: Object.fromEntries(exports.map((e) => [e.id, e.name])),
     people: Object.fromEntries(members.map((m) => [m.user.id, m.user.name])),
   };
 }
@@ -528,7 +540,7 @@ export const automationJob: JobHandler = {
         await perform(tx, text(payload, 'runId'), run.now());
       }),
     );
-    // a webhook it called goes out at once
+    // a webhook it called goes out at once, and so does an export it started
     wakeJobs();
   },
   async giveUp(payload, error) {

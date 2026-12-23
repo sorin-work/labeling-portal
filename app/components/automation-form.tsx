@@ -68,6 +68,7 @@ export type FormChoices = {
   annotators: Named[];
   recipients: Named[];
   webhooks: Named[];
+  exports: Named[];
 };
 
 const selectClass =
@@ -441,6 +442,7 @@ const ACTION_OPTIONS: Record<ActionKind, string> = {
   batch_priority: 'set the priority of a batch',
   batch_pause: 'pause a batch',
   webhook: 'call a webhook',
+  export: 'write a scheduled export',
   review_all: ACTIONS.review_all.title,
   take_off_queue: ACTIONS.take_off_queue.title,
 };
@@ -795,6 +797,25 @@ function ActionFields({
             options={choices.webhooks}
             error={errorId}
             onChange={(next) => onChange({ webhook: next })}
+          />
+        </>
+      );
+    case 'export':
+      return (
+        <>
+          <span>{ACTIONS.export.title}</span>
+          <NamedPart
+            id={`${id}-schedule`}
+            label="Scheduled export"
+            empty={
+              choices.exports.length > 0
+                ? 'Pick an export'
+                : 'No scheduled exports yet: make one on the Export tab'
+            }
+            value={action.schedule}
+            options={choices.exports}
+            error={errorId}
+            onChange={(next) => onChange({ schedule: next })}
           />
         </>
       );

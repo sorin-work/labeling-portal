@@ -98,7 +98,9 @@ export type ProjectCondition =
   /** there are quality audits this person may see, or they may make one */
   | 'audits'
   /** its tasks compare two answers */
-  | 'compares';
+  | 'compares'
+  /** the server can keep files */
+  | 'storage';
 
 export type ProjectPage = AlsoCalled & {
   key: string;
@@ -228,6 +230,14 @@ export const PROJECT_PAGES = [
     label: 'New version of the dataset',
     needs: ['export'],
     also: 'freeze release',
+  },
+  {
+    key: 'new-schedule',
+    path: '/export/schedules/new',
+    label: 'New export on a schedule',
+    needs: ['export'],
+    when: 'storage',
+    also: 'weekly daily bucket folder',
   },
 ] as const satisfies readonly ProjectPage[];
 

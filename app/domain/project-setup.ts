@@ -138,6 +138,9 @@ export const PROJECT_PARTS = {
   // they belong to its tasks
   storedFiles: 'own',
   fileUploads: 'own',
+  // where data goes by itself is decided per project, and their filters name its batches
+  exportSchedules: 'own',
+  exportRuns: 'own',
 } as const satisfies Record<ProjectPart, Fate>;
 
 type PartsWith<F extends Fate> = {

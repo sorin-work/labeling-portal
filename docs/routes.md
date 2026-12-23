@@ -58,6 +58,8 @@ that name clients.
 | `.../quality/runs/:modelRunId`      | A run: numbers, rename, delete           | admin, project manager                       |
 | `.../quality/runs/:id/tasks?of=`    | The tasks behind a number                | admin, project manager                       |
 | `.../quality/runs/compare?run=`     | Two to four runs side by side            | admin, project manager                       |
+| `.../export/schedules/new`          | Let the project write exports by itself  | admin, project manager                       |
+| `.../export/schedules/:id`          | One of them: files, settings, write now  | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
@@ -173,6 +175,16 @@ cannot be read, 409 for a name that is taken and 413 above 20 MB. A run takes
 in `domain/model-run-slices.ts`, `["wrong"]` when left out. In the task table
 `intent=plan-move` and `move` take `target=new` with `newBatch`, the name of a
 batch to make.
+
+`/projects/:id/export/schedules/new` takes the filter of the task table in its
+address, and in the form as one field, `filter`, next to `batch`, `name`,
+`format`, `content` (`complete`, `new` or `all`), `annotators`, `versions`,
+`days` (`every`, `workdays`, `1` to `7`, `month` or `never`), `dayOfMonth`,
+`hour`, `keepDays` and `requestKey`. The page of one takes the same with
+`intent=save` and the `version` it was opened with (409 when somebody changed it
+meanwhile), and `intent=write` with a `requestKey`, `switch` with `on=yes` or
+`no`, `start-over` and `remove`. Without a storage for files, making one, writing
+and turning on answer 409.
 
 The review stages are saved with `intent=stages`: `stages` (how many),
 `base` (the list the form started from, as the loader gave it), and per stage
@@ -300,6 +312,7 @@ These are resource routes that return files or JSON instead of pages.
 | `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
 | `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
 | `GET /client/projects/:id/download?format=&batch=`                       | Finished labels for a client, where the project allows it, or 403        |
+| `GET /projects/:id/export/files/:fileId?part=`                           | A file a scheduled export wrote (admins, project managers); 410 if gone  |
 | `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
 | `GET /projects/:id/results.csv?table=models\|pairs`                      | Results by model, with the filter of the page (admins, project managers) |
 | `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |

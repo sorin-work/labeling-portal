@@ -33,6 +33,7 @@ import { sharedAuditCount } from './client-view.server';
 import { visibleProjectsWhere } from './projects.server';
 import { qualityAuditTab } from './quality-audits.server';
 import { listTemplates } from './templates.server';
+import { canStoreExports } from './scheduled-exports.server';
 
 /**
  * The search behind Ctrl+K (docs/architecture.md, "Search").
@@ -264,6 +265,8 @@ async function holds(
       return (await qualityAuditTab(current, project.id)).show;
     case 'compares':
       return comparesTwo(project.kind);
+    case 'storage':
+      return canStoreExports();
   }
 }
 

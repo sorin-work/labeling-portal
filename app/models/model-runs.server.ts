@@ -794,7 +794,10 @@ export async function openRunFilter(project: Project, filter: RunFilter): Promis
 }
 
 /** `Model run “cedar-2”: tasks the model got wrong`. */
-export async function runFilterWords(project: Project, filter: RunFilter): Promise<string> {
+export async function runFilterWords(
+  project: Pick<Project, 'id' | 'schema'>,
+  filter: RunFilter,
+): Promise<string> {
   const runs = await prisma.modelRun.findMany({
     where: { id: { in: [filter.run, ...otherRuns(filter.slice)] }, projectId: project.id },
     include: WITH_VERSION,

@@ -64,6 +64,7 @@ import {
 } from './seed-data';
 import { seedModelResults } from './seed-model-results';
 import { seedPay } from './seed-pay';
+import { seedScheduledExports } from './seed-scheduled-exports';
 import { seedStages } from './seed-stages';
 import { seedTaskViews } from './seed-task-views';
 import { seedTeams } from './seed-teams';
@@ -352,6 +353,7 @@ export async function seedOrganisation(
       const manager = users.find((_, i) => PEOPLE[i].role === 'PROJECT_MANAGER')!;
       await seedDatasetVersions(prisma, project.id, manager);
       await seedModelRuns(prisma, project.id, manager);
+      await seedScheduledExports(prisma, project.id, manager);
     }
   }
 

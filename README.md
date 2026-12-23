@@ -233,6 +233,10 @@ or fix the work.
   it takes for what. Each number leads to its tasks, and from there to a batch.
   Up to four runs stand side by side on the tasks all of them answered. Only
   managers see them; they never reach the people who label or review
+- **Exports on a schedule**: a project writes its labels to the folder or bucket
+  of the server by itself, daily, weekly, monthly or when an automation says
+  so: everything, or only what is new since the last file, with a second file
+  that names tasks that were opened again or deleted
 - **Notifications** inside the app: send-backs and corrections,
   disputes opened and settled, a changed gold score where gold feedback is
   on, a claim a manager released, changed instructions, a forecast past the
@@ -266,8 +270,8 @@ or fix the work.
 - **Automations** per project, each a sentence: "When a batch is done, then
   tell the managers". They start with a finished batch, a task in
   adjudication, a submission sent back, a gold accuracy under a value, a queue
-  that is nearly empty or a time of day, and tell people, call a webhook, pause
-  a batch or change its priority. What is about a person (review all of their
+  that is nearly empty or a time of day, and tell people, call a webhook, write
+  a scheduled export, pause a batch or change its priority. What is about a person (review all of their
   work, give them no new tasks) is only proposed: a manager sees the numbers
   and decides
 - **Signs of careless work**: a daily job compares what each person hands in
@@ -415,7 +419,7 @@ for `/setup`.
 | `MAIL_FROM`              | (empty)               | The address mails come from, or `Name <address>`                        |
 | `SMTP_ALLOW_PLAIN`       | `false`               | `true` lets mail go to a server that offers no encryption               |
 | `WEBHOOK_INTERNAL_HOSTS` | (empty)               | Hosts inside the network that webhooks may reach, comma separated       |
-| `FILES_DIR`              | (empty)               | Folder for pictures the app keeps itself; empty: off                    |
+| `FILES_DIR`              | (empty)               | Folder for pictures and scheduled exports; empty: off                   |
 | `S3_ENDPOINT`, `S3_...`  | (empty)               | Or a bucket for them, see [docs/files.md](docs/files.md)                |
 | `METRICS_TOKEN`          | (empty)               | Opens `/metrics` for Prometheus (16+ characters); empty: off            |
 | `METRICS_PORT`           | `9464`                | Where the `worker` service answers `/metrics`                           |
@@ -440,8 +444,8 @@ one is in [docs/public-demo.md](docs/public-demo.md).
 
 Work that runs after a request, today the suggestion rule or the language
 model over a batch, the language model check of a submission, the webhooks, the
-automations, the mails, making a version of a dataset and comparing a model
-run, is a row in
+automations, the mails, making a version of a dataset, comparing a model
+run and the exports on a schedule, is a row in
 the `Job` table, so a restart does not lose it and several processes can share
 it. The app runs the job loop itself. To run it in a process of its own, set `JOBS_IN_WEB=false` and start the `worker`
 service, which runs the same image:
@@ -686,7 +690,9 @@ Good to know:
   points. Pictures the portal keeps itself in a folder (`FILES_DIR`) are copied
   after each dump to `files/` next to the dumps, once each, with a list per
   dump, and a restore puts back what is missing. Those in a bucket are not
-  copied. More in [docs/files.md](docs/files.md#backups).
+  copied. The files of scheduled exports are not copied from either: the next
+  one can be written again from the database. More in
+  [docs/files.md](docs/files.md#backups).
 - `docker-compose.dev.yml` is only a database for local development and has
   no backup service.
 

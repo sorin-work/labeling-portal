@@ -37,6 +37,8 @@ const PROJECT_OF: Record<JobOwner, Prisma.Sql | null> = {
     SELECT a."projectId" FROM "AutomationRun" r JOIN "Automation" a ON a.id = r."automationId"
     WHERE r.id = j.payload->>'runId')`,
   suggestionRunId: Prisma.sql`(SELECT "projectId" FROM "LlmSuggestionRun" WHERE id = j.payload->>'runId')`,
+  exportScheduleId: Prisma.sql`(SELECT "projectId" FROM "ExportSchedule" WHERE id = j.payload->>'scheduleId')`,
+  exportRunId: Prisma.sql`(SELECT "projectId" FROM "ExportRun" WHERE id = j.payload->>'runId')`,
   modelRunId: Prisma.sql`(SELECT "projectId" FROM "ModelRun" WHERE id = j.payload->>'runId')`,
   // mails and webhooks have a line of their own on the page
   orgId: null,

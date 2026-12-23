@@ -6,6 +6,10 @@ export function forbidden(message = 'You do not have access to this page.'): Res
   return new Response(message, { status: 403, statusText: message });
 }
 
+export function gone(message = 'Gone'): Response {
+  return new Response(message, { status: 410, statusText: message });
+}
+
 export function badRequest(message = 'Bad request'): Response {
   return new Response(message, { status: 400, statusText: message });
 }

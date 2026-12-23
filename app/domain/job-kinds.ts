@@ -16,6 +16,8 @@ export type JobOwner =
   | 'automationRunId'
   | 'suggestionRunId'
   | 'modelRunId'
+  | 'exportScheduleId'
+  | 'exportRunId'
   /** a daily job for every organisation together */
   | 'server'
   /** a mail to an address somebody typed; nobody is told about it */
@@ -50,6 +52,9 @@ export const JOB_KINDS = {
   'model-run': { label: 'Comparing the answers of a model', owner: 'modelRunId' },
   'files-unused': { label: 'Removing pictures nobody uses', owner: 'projectId' },
   'files-cleanup': { label: 'The daily clean-up of pictures', owner: 'server' },
+  'export-time': { label: 'Planning a scheduled export', owner: 'exportScheduleId' },
+  'export-run': { label: 'A scheduled export', owner: 'exportRunId' },
+  'export-day': { label: 'The daily clean-up of scheduled exports', owner: 'server' },
   'demo-tend': { label: 'Making and removing demos', owner: 'server' },
   'demo-day': { label: 'The daily clean-up of demos', owner: 'server' },
 } as const satisfies Record<string, JobKind>;

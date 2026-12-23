@@ -165,5 +165,5 @@ volumes:
   db-data:
   # the session secret made on first start, when SESSION_SECRET is unset
   app-data:
-  # pictures, with FILES_DIR=/app/files
+  # pictures and scheduled exports, with FILES_DIR=/app/files
   app-files:

@@ -490,6 +490,8 @@ model Project {
   storedFiles              StoredFile[]
   fileUploads              FileUpload[]
   modelRuns                ModelRun[]
+  exportSchedules          ExportSchedule[]
+  exportRuns               ExportRun[]
 
   @@index([orgId])
 }
@@ -2218,4 +2220,98 @@ model ModelAnswer {
 
   @@id([runId, taskId])
   @@index([taskId])
+}
+
+enum ExportRunState {
+  WAITING
+  RUNNING
+  /// the file is in the storage, or there was nothing new to write
+  DONE
+  FAILED
+}
+
+/// An export the project writes to its file storage by itself
+/// (models/scheduled-exports.server.ts). It runs in nobody's name: whoever made
+/// it can leave, and every manager of the project can change it.
+model ExportSchedule {
+  id            String       @id @default(cuid())
+  projectId     String
+  name          String
+  /// { format, content, query, annotators, versions } (domain/scheduled-exports.ts)
+  settings      Json
+  /// when: a key of EXPORT_DAYS, the day of the month for "month", and the hour in UTC
+  days          String
+  dayOfMonth    Int          @default(1)
+  hour          Int          @default(0)
+  /// a file is removed this many days after it was written
+  keepDays      Int
+  enabled       Boolean      @default(true)
+  /// the next time it is due; empty while it is off or only started by hand
+  nextAt        DateTime?
+  /// failed runs since the last one that worked
+  failures      Int          @default(0)
+  /// goes up when the next file has to hold everything again
+  round         Int          @default(0)
+  /// from the form that made it: the same form posted again finds this one
+  requestKey    String
+  createdByName String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runs          ExportRun[]
+  sent          ExportSent[]
+
+  @@unique([projectId, requestKey])
+  @@index([enabled, nextAt])
+}
+
+/// One time an export was or is to be written: a line of the list on its page.
+model ExportRun {
+  id         String          @id @default(cuid())
+  projectId  String
+  /// empty once the schedule was removed; the file goes then too
+  scheduleId String?
+  /// names what started it, so that one event starts it once
+  eventKey   String
+  /// "time", "hand" or "automation", and the name of the person or the automation
+  cause      String
+  causeName  String?
+  /// the settings of the schedule when this was started: a second try writes the same kind of file
+  settings   Json
+  /// where the file goes. Decided once, so a second try after a crash replaces the first
+  key        String          @unique
+  state      ExportRunState  @default(WAITING)
+  /// size of the file; empty when none was written
+  bytes      BigInt?
+  tasks      Int?
+  /// tasks of earlier files that no longer count, named in a second file
+  takenBack  Int?
+  /// what went wrong, in words of our own
+  error      String?
+  createdAt  DateTime        @default(now())
+  /// the moment the file shows
+  takenAt    DateTime?
+  finishedAt DateTime?
+  /// the file is gone from the storage
+  removedAt  DateTime?
+  project    Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  schedule   ExportSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+
+  @@unique([scheduleId, eventKey])
+  @@index([projectId])
+  @@index([scheduleId, createdAt])
+  @@index([state])
+}
+
+/// What the files of an "only what is new" export have said about a task so far.
+/// Not a relation to the task: a deleted one has to be named in the next file.
+model ExportSent {
+  scheduleId String
+  taskId     String
+  externalId String?
+  /// a hash of the result as it was sent (`RESULT_MARK`)
+  mark       String
+  schedule   ExportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@id([scheduleId, taskId])
 }
