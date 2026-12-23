@@ -48,7 +48,11 @@ async function selectText(page: Page, words: string) {
 
 /** The card of the ranked response with this text. */
 const response = (page: Page, text: string) =>
-  page.getByRole('region', { name: 'Task' }).locator('section section').filter({ hasText: text });
+  page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: /^Response [A-F]$/ }), hasText: text })
+    // what stands around the card has the text in it as well
+    .last();
 
 const NEWS = 'Marie Curie opened the new institute in Lisbon.';
 

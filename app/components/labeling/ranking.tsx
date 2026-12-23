@@ -467,11 +467,11 @@ export function ResponseRanking({
                       !readOnly && (
                         <button
                           type="button"
+                          aria-label={`Place ${ordinal(ranking.flat().length + 1)}: ${name}`}
                           onClick={() => place(field)}
                           className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
                         >
                           Place {ordinal(ranking.flat().length + 1)}
-                          <span className="sr-only">: {name}</span>
                           <kbd aria-hidden className="ml-1.5 font-mono text-slate-500">
                             {i + 1}
                           </kbd>
