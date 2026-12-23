@@ -134,6 +134,7 @@ function task(kind: Kind): Data<typeof taskLoader> {
       agreement: 1,
       extraSlots: 0,
       source: 'majority',
+      importedFrom: null,
       adjudicated: null,
       batch: { id: 'b1', name: 'Batch 1' },
     },
@@ -303,6 +304,7 @@ const quality: Data<typeof qualityLoader> = {
     completedTasks: 8,
     adjudicatedTasks: 1,
     majorityTasks: 7,
+    importedTasks: 0,
     waitingAdjudication: 0,
   },
   daily: [

@@ -23,7 +23,7 @@ import { projectSchema, requireProject } from './projects.server';
 export const SCHEMA_CHANGED =
   'The project’s schema was changed while the file was being read. Nothing was imported. Upload the file again.';
 
-const FILES_CHANGED =
+export const FILES_CHANGED =
   'Another import or a deleted batch changed the pictures of this project at the same moment. Nothing was imported. Try again.';
 
 export type ImportFileResult =
@@ -173,7 +173,7 @@ export async function importFile(
 }
 
 /** Removes files that are not needed. What fails is found again by the daily clean-up. */
-async function undoFiles(remove: (() => Promise<void>) | undefined): Promise<void> {
+export async function undoFiles(remove: (() => Promise<void>) | undefined): Promise<void> {
   await remove?.().catch((error: unknown) => console.error('could not remove files', error));
 }
 

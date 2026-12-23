@@ -164,6 +164,10 @@ describe('low agreement settings', () => {
     const done = { status: 'COMPLETE', consensus: { labels: ['a'] } };
     expect(consensusSource({ ...done, adjudicatedAt: null })).toBe('majority');
     expect(consensusSource({ ...done, adjudicatedAt: new Date() })).toBe('adjudicated');
+    const moved = { ...done, importedFrom: 'coco' };
+    expect(consensusSource({ ...moved, adjudicatedAt: null })).toBe('imported');
+    // a reviewer here has the last word on an answer from elsewhere
+    expect(consensusSource({ ...moved, adjudicatedAt: new Date() })).toBe('adjudicated');
     expect(consensusSource({ ...done, consensus: null, adjudicatedAt: null })).toBeNull();
     expect(
       consensusSource({

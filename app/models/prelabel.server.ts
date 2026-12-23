@@ -133,6 +133,8 @@ export async function runPrelabel(
         batchId,
         isQualification: false,
         suggestionSource: null,
+        // answered in another tool: there is nothing left to suggest
+        importedFrom: null,
         assignments: { none: {} },
         position: { gt: after },
       },

@@ -229,6 +229,11 @@ export type ResultFacts = {
 const percent = (share: number | null) =>
   share === null ? 'none' : `${Math.round(share * 1000) / 10}%`;
 
+function settledBy(source: string | null): string {
+  if (source === 'adjudicated') return 'a reviewer';
+  return source === 'imported' ? 'another tool' : 'the answers';
+}
+
 /** What else differs between two results with the same label, in words. */
 export function detailChanges(before: ResultFacts, after: ResultFacts): string[] {
   const said: string[] = [];
@@ -238,11 +243,7 @@ export function detailChanges(before: ResultFacts, after: ResultFacts): string[]
   compare('Batch', before.batch, after.batch);
   compare('Accepted answers', String(before.annotations.length), String(after.annotations.length));
   compare('Agreement', percent(before.agreement), percent(after.agreement));
-  compare(
-    'Settled by',
-    before.consensusSource === 'adjudicated' ? 'a reviewer' : 'the answers',
-    after.consensusSource === 'adjudicated' ? 'a reviewer' : 'the answers',
-  );
+  compare('Settled by', settledBy(before.consensusSource), settledBy(after.consensusSource));
   const of = (facts: ResultFacts, pick: (a: KeptAnnotation) => unknown) =>
     JSON.stringify(facts.annotations.map(pick));
   const differs = (pick: (a: KeptAnnotation) => unknown) => of(before, pick) !== of(after, pick);

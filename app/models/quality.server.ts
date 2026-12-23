@@ -251,7 +251,7 @@ export async function projectQuality(project: Project) {
     : [];
   const fleiss = categorical ? fleissKappa([...perTask.values()]) : null;
 
-  const [completed, adjudicated, waiting] = await Promise.all([
+  const [completed, adjudicated, imported, waiting] = await Promise.all([
     prisma.task.aggregate({
       where: { projectId: project.id, status: 'COMPLETE' },
       _avg: { agreement: true },
@@ -259,6 +259,15 @@ export async function projectQuality(project: Project) {
     }),
     prisma.task.count({
       where: { projectId: project.id, status: 'COMPLETE', adjudicatedAt: { not: null } },
+    }),
+    // given in another tool: a result, but not one of the answers above
+    prisma.task.count({
+      where: {
+        projectId: project.id,
+        status: 'COMPLETE',
+        adjudicatedAt: null,
+        importedFrom: { not: null },
+      },
     }),
     prisma.task.count({ where: { projectId: project.id, status: 'ADJUDICATION' } }),
   ]);
@@ -277,9 +286,11 @@ export async function projectQuality(project: Project) {
       meanTaskAgreement:
         completed._avg.agreement === null ? null : round(completed._avg.agreement, 3),
       completedTasks: completed._count._all,
-      // how the completed tasks got their result: from the answers, or settled by a reviewer
+      // how the completed tasks got their result: from the answers, settled by a reviewer,
+      // or in another tool
       adjudicatedTasks: adjudicated,
-      majorityTasks: completed._count._all - adjudicated,
+      majorityTasks: completed._count._all - adjudicated - imported,
+      importedTasks: imported,
       waitingAdjudication: waiting,
     },
   };
