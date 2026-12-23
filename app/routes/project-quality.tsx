@@ -140,7 +140,9 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
             hint={
               agreement.words.about
                 ? `${describeKappa(agreement.fleiss)}, on ${agreement.words.about}`
-                : describeKappa(agreement.fleiss)
+                : agreement.exactFleiss != null
+                  ? `${describeKappa(agreement.fleiss)}. A label in the right branch counts in part; when only the same label counts it is ${agreement.exactFleiss.toFixed(2)}`
+                  : describeKappa(agreement.fleiss)
             }
           />
         ) : (
@@ -242,6 +244,12 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
                     title={`${a.goldAttempts} gold task${a.goldAttempts === 1 ? '' : 's'}`}
                   >
                     {pct(a.goldAccuracy)}
+                    {a.goldExact != null && (
+                      <span className="whitespace-nowrap font-normal text-slate-500">
+                        {' '}
+                        ({pct(a.goldExact)} exact)
+                      </span>
+                    )}
                     {a.flagged && (
                       <>
                         <span aria-hidden> ⚑</span>
@@ -334,7 +342,10 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
                   </span>
                   <span>
                     {p.kappa === null ? '–' : p.kappa.toFixed(2)}{' '}
-                    <span className="text-slate-500">{describeKappa(p.kappa)}</span>
+                    <span className="text-slate-500">
+                      {describeKappa(p.kappa)}
+                      {p.exact != null && `, ${p.exact.toFixed(2)} for the same label only`}
+                    </span>
                   </span>
                 </li>
               ))}

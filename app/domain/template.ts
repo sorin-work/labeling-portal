@@ -3,6 +3,7 @@ import { toCsv } from './csv';
 import type { ConversationSchema } from './conversation-schema';
 import { formFields, formInputs, isFreeText, shownIds } from './form-answer';
 import type { FormInput, FormSchema, FormValue } from './form-schema';
+import { answerLabels, labelText } from './label-tree';
 import type { ModelColumns } from './model-columns';
 import type { TaskSchema } from './task-schema';
 
@@ -97,7 +98,7 @@ export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
         {
           id: 'gold-1',
           [schema.textField]: 'A gold task: annotators are scored against _gold.',
-          _gold: schema.labels[0],
+          _gold: labelText(schema.labels, answerLabels(schema)[0]),
         },
       ];
     case 'ner':
@@ -134,7 +135,7 @@ export function sampleRows(schema: TaskSchema): Array<Record<string, unknown>> {
         {
           id: 'gold-1',
           [schema.imageField]: 'https://example.com/photo-2.jpg',
-          _gold: schema.labels[0],
+          _gold: labelText(schema.labels, answerLabels(schema)[0]),
         },
       ];
     case 'bbox':

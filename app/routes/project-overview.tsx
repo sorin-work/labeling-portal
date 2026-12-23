@@ -5,10 +5,20 @@ import { MarkdownBody } from '~/components/markdown';
 import { Alert, Button, Card, EmptyState } from '~/components/ui';
 import { formInputs } from '~/domain/form-answer';
 import { mustReadFirst, readComparison } from '~/domain/instructions';
+import { isTree, labelTree, type LabelNode } from '~/domain/label-tree';
 import { renderMarkdown } from '~/domain/markdown';
 import { describeReviewPolicy } from '~/domain/review-sampling';
 import { describeStages, readStages } from '~/domain/review-stages';
 import type { TaskSchema } from '~/domain/task-schema';
+
+/** A tree by its top level: hundreds of labels would push everything else off the page. */
+function topLabels(tree: LabelNode[]): string[] {
+  const { roots, byId } = labelTree(tree);
+  return roots.map((id) => {
+    const { name, under } = byId.get(id)!;
+    return under === 0 ? name : `${name} (${under} under it)`;
+  });
+}
 
 function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
   switch (schema.kind) {
@@ -16,7 +26,7 @@ function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
     case 'image_classification':
       return {
         title: schema.multiple ? 'Labels (pick any)' : 'Labels (pick one)',
-        items: schema.labels,
+        items: isTree(schema.labels) ? topLabels(schema.labels) : schema.labels,
       };
     case 'ner':
       return { title: 'Entity types', items: schema.entities.map((e) => e.name) };

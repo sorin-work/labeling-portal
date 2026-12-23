@@ -4,6 +4,7 @@ import type { Answer, Box, PairwiseAnswer, Span } from './answers';
 import { fitConversation } from './conversation';
 import { fitForm } from './form-answer';
 import { storedBox } from './geometry';
+import { mayAnswer } from './label-tree';
 import { addSpan } from './spans';
 import type {
   BboxSchema,
@@ -70,7 +71,7 @@ function fitClassification(
 ): FittedDraft {
   if (!Array.isArray(stored.labels)) return NOTHING;
   const known = [...new Set(stored.labels)].filter(
-    (label): label is string => typeof label === 'string' && schema.labels.includes(label),
+    (label): label is string => typeof label === 'string' && mayAnswer(schema, label),
   );
   const labels = schema.multiple ? known : known.slice(0, 1);
   return { answer: { labels }, dropped: stored.labels.length - labels.length };

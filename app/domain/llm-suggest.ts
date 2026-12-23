@@ -13,6 +13,7 @@ import { formFields, formInputs, readNumber, type FormValues } from './form-answ
 import { readOptionalNumber } from './form-fields';
 import type { FormInput, FormSchema } from './form-schema';
 import { withoutImportId } from './import';
+import { findLabel, isTree, outline, type LabelNode } from './label-tree';
 import {
   DEFAULT_LLM_MODEL,
   isLlmModel,
@@ -225,20 +226,60 @@ function spelled(names: readonly string[], value: unknown): unknown {
 }
 
 function classification(schema: ClassificationSchema & { kind: 'text_classification' }): Suggester {
+  if (isTree(schema.labels)) return treeClassification(schema, schema.labels);
+  const names = schema.labels;
   return {
     guide: [
-      `Sort the text in the field "${schema.textField}" into these labels: ${schema.labels.map((l) => JSON.stringify(l)).join(', ')}.`,
+      `Sort the text in the field "${schema.textField}" into these labels: ${names.map((l) => JSON.stringify(l)).join(', ')}.`,
       schema.multiple
         ? 'Give every label that fits, at least one.'
         : 'Give exactly one label, the one that fits best.',
       'Give an empty list only when the text and the instructions do not let you decide.',
     ].join('\n'),
-    reply: closed({ labels: { type: 'array', items: oneOf(schema.labels) } }),
+    reply: closed({ labels: { type: 'array', items: oneOf(names) } }),
     read(_data, reply) {
       const labels = field(reply, 'labels');
       if (!Array.isArray(labels)) return { reason: NOT_AS_ASKED };
       if (labels.length === 0) return { reason: UNDECIDED };
-      return { answer: { labels: labels.map((label) => spelled(schema.labels, label)) } };
+      return { answer: { labels: labels.map((label) => spelled(names, label)) } };
+    },
+    usualOutput: 300,
+  };
+}
+
+/**
+ * Labels in a tree are listed with their ids, and the ids are asked for. They
+ * are not an `enum` of the reply: there can be thousands, more than a service
+ * takes there. What comes back is looked up like a label in an import.
+ */
+function treeClassification(
+  schema: ClassificationSchema & { kind: 'text_classification' },
+  labels: LabelNode[],
+): Suggester {
+  return {
+    guide: [
+      `Sort the text in the field "${schema.textField}" into the labels below. They are a tree: a label is indented under the one it belongs to, and its id stands after it in square brackets.`,
+      schema.multiple
+        ? 'Give the id of every label that fits, at least one.'
+        : 'Give exactly one id, that of the label that fits best.',
+      schema.stopAtBranch
+        ? 'Go as deep as the text allows. Where it does not say which label under a branch is right, give the id of the branch.'
+        : 'A label that has others under it is no answer: give one of those.',
+      'Give an empty list only when the text and the instructions do not let you decide.',
+      outline(labels),
+    ].join('\n'),
+    reply: closed({ labels: { type: 'array', items: text } }),
+    read(_data, reply) {
+      const given = field(reply, 'labels');
+      if (!Array.isArray(given)) return { reason: NOT_AS_ASKED };
+      if (given.length === 0) return { reason: UNDECIDED };
+      const ids: string[] = [];
+      for (const label of given) {
+        const found = findLabel(labels, String(label).replace(/^\[(.*)\]$/, '$1'));
+        if (!found.ok) return { reason: found.error };
+        ids.push(found.id);
+      }
+      return { answer: { labels: ids } };
     },
     usualOutput: 300,
   };

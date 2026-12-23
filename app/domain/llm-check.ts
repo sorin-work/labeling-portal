@@ -9,11 +9,19 @@
  */
 import { z } from 'zod';
 
-import type { Answer, BboxAnswer, ConversationAnswer, FormAnswer, NerAnswer } from './answers';
+import type {
+  Answer,
+  BboxAnswer,
+  ClassificationAnswer,
+  ConversationAnswer,
+  FormAnswer,
+  NerAnswer,
+} from './answers';
 import { ratingOf, turnsOf } from './conversation';
 import type { Dimension } from './conversation-schema';
 import { describeValue, formInputs, isFreeText, valueOf } from './form-answer';
 import { readOptionalNumber } from './form-fields';
+import { isTree, labelText, outline } from './label-tree';
 import { imageFields, type TaskSchema } from './task-schema';
 
 /** The models a manager can choose from; the first is the default. */
@@ -379,9 +387,20 @@ function readableAnswer(schema: TaskSchema, data: Record<string, unknown>, answe
     }
     case 'text_classification':
     case 'image_classification':
+      if (!isTree(schema.labels)) return answer;
+      return {
+        labels: (answer as ClassificationAnswer).labels.map((id) => labelText(schema.labels, id)),
+      };
     case 'pairwise':
       return answer;
   }
+}
+
+/** The labeling setup the way it is sent: a tree as indented lines, which takes a third of the room. */
+function readableSetup(schema: TaskSchema): object {
+  return 'labels' in schema && isTree(schema.labels)
+    ? { ...schema, labels: outline(schema.labels) }
+    : schema;
 }
 
 /** The task's columns the way they are sent: the turns of a conversation carry their numbers. */
@@ -421,7 +440,7 @@ export function checkContent(
   return {
     task,
     answer: readableAnswer(schema, data, answer),
-    labeling_setup: schema,
+    labeling_setup: readableSetup(schema),
     instructions_for_the_annotator: instructions,
   };
 }

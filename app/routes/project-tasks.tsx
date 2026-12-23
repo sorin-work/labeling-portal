@@ -47,6 +47,7 @@ import {
   countTasks,
   listTaskAnnotators,
   listTaskBatches,
+  resultLabelPaths,
   resultLabels,
   taskFields,
   taskPage,
@@ -158,6 +159,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     batches,
     annotators,
     labels: resultLabels(schema),
+    labelPaths: resultLabelPaths(schema),
     manages,
     actions: {
       move: manages ? await moveTargets(project.id) : null,
@@ -376,6 +378,7 @@ export default function ProjectTasks({ loaderData, actionData }: Route.Component
         batches={loaderData.batches}
         annotators={loaderData.annotators}
         labels={loaderData.labels}
+        labelPaths={loaderData.labelPaths}
         fields={loaderData.fields}
         displays={loaderData.displays}
         href={href}

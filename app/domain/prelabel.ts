@@ -4,7 +4,8 @@ import { validateAnswer, type Answer } from './answers';
 import { describeConversation } from './conversation';
 import { describeForm } from './form-answer';
 import { parseConversationAnswer, parseFormAnswer, parseGold } from './gold';
-import type { SchemaKind, TaskSchema } from './task-schema';
+import { answerLabels, findLabel, isTree, labelIds, labelText, mayAnswer } from './label-tree';
+import type { ClassificationSchema, SchemaKind, TaskSchema } from './task-schema';
 
 /**
  * Suggested answers ("pre-labels"). A suggestion is shown to the annotator as
@@ -140,11 +141,13 @@ const keywords: PrelabelRule<KeywordsConfig> = {
   run(schema, data, config) {
     if (schema.kind !== 'text_classification') return null;
     const text = String(data[schema.textField] ?? '');
+    // for a tree these are the ids, which is what `parsePrelabel` keeps
+    const names = answerLabels(schema);
     const matches = findTerms(
       text,
-      schema.labels.map((label) => ({ label, terms: config.labels[label] ?? [] })),
+      names.map((label) => ({ label, terms: config.labels[label] ?? [] })),
     );
-    const hits = schema.labels
+    const hits = names
       .map((label) => ({ label, count: matches.filter((m) => m.label === label).length }))
       .filter((h) => h.count > 0);
     if (hits.length === 0) return null;
@@ -225,15 +228,36 @@ export function parsePrelabel(input: unknown, schema: TaskSchema): PrelabelParse
   if (!rule.kinds.includes(schema.kind)) {
     return { ok: false, errors: [`The ${rule.name} rule does not work for this kind of project`] };
   }
+  if (parsed.data.rule === 'keywords' && 'labels' in schema && isTree(schema.labels)) {
+    return readTreeKeywords(schema as ClassificationSchema, parsed.data);
+  }
   const known =
     schema.kind === 'ner'
       ? schema.entities.map((e) => e.name)
       : 'labels' in schema
-        ? schema.labels
+        ? labelIds(schema.labels)
         : [];
   const unknown = rule.names(parsed.data).filter((name) => !known.includes(name));
   if (unknown.length) return { ok: false, errors: [`Not in the schema: ${unknown.join(', ')}`] };
   return { ok: true, config: parsed.data };
+}
+
+/**
+ * The keyword rule for labels in a tree. A person writes paths or names, and
+ * what is kept are ids, so that the rule outlives a label being renamed.
+ */
+function readTreeKeywords(schema: ClassificationSchema, config: KeywordsConfig): PrelabelParse {
+  const errors: string[] = [];
+  const lists = new Map<string, string[]>();
+  for (const [written, terms] of Object.entries(config.labels)) {
+    const found = findLabel(schema.labels, written);
+    if (!found.ok) errors.push(found.error);
+    else if (!mayAnswer(schema, found.id)) {
+      errors.push(`“${labelText(schema.labels, found.id)}” has labels under it and is no answer`);
+    } else lists.set(found.id, [...(lists.get(found.id) ?? []), ...terms]);
+  }
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, config: { rule: 'keywords', labels: Object.fromEntries(lists) } };
 }
 
 /**
@@ -292,7 +316,9 @@ export function describeSuggestion(
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification':
-      return (answer as { labels: string[] }).labels.join(', ');
+      return (answer as { labels: string[] }).labels
+        .map((label) => labelText(schema.labels, label))
+        .join(', ');
     case 'ner': {
       const text = String(data[schema.textField] ?? '');
       const spans = (answer as { spans: Array<{ start: number; end: number; label: string }> })

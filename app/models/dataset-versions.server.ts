@@ -19,6 +19,7 @@ import {
   type Shares,
 } from '~/domain/dataset-versions';
 import { finalLabel, type ExportTask } from '~/domain/export';
+import { labelText } from '~/domain/label-tree';
 import {
   filterParams,
   filterParts,
@@ -41,6 +42,7 @@ import {
   exportTasks,
   type ExportOptions,
 } from './export.server';
+import { projectSchema } from './projects.server';
 
 /**
  * Versions of a dataset. A version is made by a job in one read of the
@@ -105,7 +107,10 @@ function contentKey(value: unknown): string {
 // Making one ------------------------------------------------------------------
 
 /** The filter in words, with the names as they are now. Finished tasks are a given. */
-async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): Promise<string> {
+async function filterInWords(
+  project: Pick<Project, 'id' | 'kind' | 'schema'>,
+  filter: TaskFilter,
+): Promise<string> {
   const [batches, people] = await Promise.all([
     prisma.batch.findMany({
       where: { projectId: project.id, id: { in: filter.batches } },
@@ -119,6 +124,7 @@ async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): 
       select: { id: true, name: true },
     }),
   ]);
+  const schema = projectSchema(project);
   const nameIn = (list: Array<{ id: string; name: string }>) => (id: string) =>
     list.find((entry) => entry.id === id)?.name ?? 'one that is not in this project';
   return filterParts(
@@ -128,6 +134,7 @@ async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): 
       annotator: nameIn(people),
       status: (status) => TASK_STATUS_BADGES[status].label,
       review: (status) => REVIEW_BADGES[status].label,
+      label: (id) => ('labels' in schema ? labelText(schema.labels, id) : id),
     },
   )
     .map((part) => part.label)

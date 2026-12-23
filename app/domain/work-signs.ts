@@ -11,6 +11,7 @@ import { turnsOf, WENT_WELL, WENT_WRONG } from './conversation';
 import { formFields, formInputs, isFreeText, shownValues, valueOf } from './form-answer';
 import type { FormAnswer } from './form-schema';
 import { scoreAgainstGold } from './gold';
+import { labelText } from './label-tree';
 import type { SignFacts, SignKind } from './sign-statistics';
 import { FASTEST_READING, LONG_TEXT } from './sign-statistics';
 import type { TaskSchema } from './task-schema';
@@ -50,7 +51,9 @@ export function countedAnswer(
   switch (schema.kind) {
     case 'text_classification':
     case 'image_classification': {
-      const { labels } = answer as ClassificationAnswer;
+      const labels = (answer as ClassificationAnswer).labels.map((label) =>
+        labelText(schema.labels, label),
+      );
       return labels.length === 0 ? null : { value: [...labels].sort().join(' + '), labels };
     }
     case 'pairwise': {

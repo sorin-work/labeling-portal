@@ -13,7 +13,7 @@ import type { Route } from './+types/project-quality-export';
 export async function loader({ request, params }: Route.LoaderArgs) {
   const current = await requireUser(request);
   const project = await requireProject(current, params.projectId, 'viewQuality');
-  const [{ annotators }, { counts }] = await Promise.all([
+  const [{ annotators, agreement }, { counts }] = await Promise.all([
     projectQuality(project),
     categoryCounts(project.id),
   ]);
@@ -25,6 +25,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     action: 'export.quality',
     detail: { projectName: project.name },
   });
+  // labels in a tree, where an answer can be half right
+  const halfRight = 'exactFleiss' in agreement;
   const csv = toCsv(
     [
       'annotator',
@@ -36,6 +38,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       'avg_qa_score',
       'gold_attempts',
       'gold_accuracy',
+      ...(halfRight ? ['gold_exact'] : []),
       'avg_seconds',
       'tasks_per_hour',
       'flagged',
@@ -53,6 +56,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       a.avgQaScore,
       a.goldAttempts,
       a.goldAccuracy,
+      ...(halfRight ? [a.goldExact ?? null] : []),
       a.avgSeconds,
       a.tasksPerHour,
       a.flagged ? 'yes' : 'no',

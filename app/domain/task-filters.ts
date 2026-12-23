@@ -200,7 +200,7 @@ const filterSchema = z.object({
   purpose: listOf(z.enum(TASK_PURPOSES)),
   review: listOf(z.enum(REVIEW_STATUSES)),
   annotators: listOf(id),
-  // label names have at most 64 characters (`task-schema.ts`)
+  // label names and the ids of a tree have at most 64 characters (`task-schema.ts`)
   labels: listOf(
     z
       .string()
@@ -466,6 +466,8 @@ export function filterParts(
     annotator: (id: string) => string;
     status: (status: TaskFilter['status'][number]) => string;
     review: (status: TaskFilter['review'][number]) => string;
+    /** the path of a label, for a project whose labels are a tree */
+    label?: (id: string) => string;
   },
 ): FilterPart[] {
   const parts: FilterPart[] = [];
@@ -485,7 +487,10 @@ export function filterParts(
   if (filter.annotators.length) {
     add(`Annotator: ${or(filter.annotators.map(names.annotator))}`, { annotators: [] });
   }
-  if (filter.labels.length) add(`Result has: ${or(filter.labels)}`, { labels: [] });
+  if (filter.labels.length) {
+    const labels = names.label ? filter.labels.map(names.label) : filter.labels;
+    add(`Result has: ${or(labels)}`, { labels: [] });
+  }
   const { agreementMin: min, agreementMax: max } = filter;
   if (min !== null || max !== null) {
     const range =

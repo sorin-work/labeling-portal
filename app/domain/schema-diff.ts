@@ -2,6 +2,16 @@ import { formFields, isFreeText } from './form-answer';
 import { isInput, type FormComponent, type FormInput } from './form-schema';
 import { sameAnswer } from './gold';
 import {
+  isTree,
+  labelIdPath,
+  labelIds,
+  labelNames,
+  labelText,
+  labelTree,
+  mayAnswer,
+  withUnder,
+} from './label-tree';
+import {
   KIND_LABELS,
   parseTaskSchema,
   type BboxSchema,
@@ -248,6 +258,180 @@ function nameChanges(
   return changes;
 }
 
+/** More changes of one sort than this are counted and not listed. */
+const MAX_LISTED = 10;
+
+/** One line for each label, or, for a long list, a few of them and how many more there are. */
+function listed(
+  paths: readonly string[],
+  did: string,
+  line: (path: string) => SchemaChange,
+): SchemaChange[] {
+  if (paths.length <= MAX_LISTED) return paths.map(line);
+  const some = paths.slice(0, 3).map((path) => `“${path}”`);
+  return [
+    safe(
+      'labels',
+      `${did} ${paths.length} labels: ${some.join(', ')} and ${paths.length - 3} more`,
+    ),
+  ];
+}
+
+/**
+ * Labels where one side or both are a tree. A label is the same one as long
+ * as its id is, since that is what answers hold, and a name in a list is its
+ * own id. So a label can be renamed and moved whatever is stored; it cannot be
+ * taken out, or become a branch that is no answer, while answers use it.
+ *
+ * To move a label changes how much two answers have in common. What is
+ * worked out from then on follows the new tree; scores and agreement that are
+ * stored already stay, which is worth a warning.
+ */
+function treeChanges(
+  before: ClassificationSchema,
+  after: ClassificationSchema,
+  usage: SchemaUsage,
+): SchemaChange[] {
+  const field = 'labels';
+  const changes: SchemaChange[] = [];
+  const [old, now] = [before, after].map(({ labels }) => ({
+    ids: labelIds(labels),
+    has: new Set(labelIds(labels)),
+    path: (id: string) => labelText(labels, id),
+    name: (id: string) => labelNames(labels, id).at(-1)!,
+    parent: (id: string) => labelIdPath(labels, id).at(-2) ?? null,
+  }));
+  const usedBy = (ids: readonly string[]) => {
+    const where: AnswerCounts = {};
+    for (const id of ids) {
+      const counts = usage.names.get(id) ?? {};
+      for (const source of ANSWER_SOURCES) {
+        if (counts[source]) where[source] = (where[source] ?? 0) + counts[source];
+      }
+    }
+    return where;
+  };
+  const use = (n: number) => `${answers(n)} ${n === 1 ? 'uses' : 'use'} it`;
+
+  const converted = isTree(before.labels) !== isTree(after.labels);
+  if (converted) {
+    const summary = isTree(after.labels)
+      ? 'made the list of labels a tree'
+      : 'made the tree of labels a list';
+    const stored = total(usage.answers);
+    changes.push(
+      stored === 0
+        ? safe(field, summary)
+        : {
+            field,
+            impact: 'warning',
+            summary,
+            reason: `${answers(stored)} ${stored === 1 ? 'stays' : 'stay'} as before, and so do the gold scores and the agreement worked out for them; new ones ${isTree(after.labels) ? 'count the right branch with the wrong label as half right' : 'no longer count half-right answers'}`,
+            affected: stored,
+          },
+    );
+  }
+
+  const removed = old.ids.filter((id) => !now.has.has(id));
+  const removedUnused = removed.filter((id) => total(usedBy([id])) === 0).map(old.path);
+  for (const id of removed) {
+    const where = usedBy([id]);
+    const used = total(where);
+    if (used === 0) continue;
+    changes.push(
+      breaking(
+        field,
+        `removed the label “${old.path(id)}”`,
+        `the label “${old.path(id)}” (id ${id}) cannot be removed while ${use(used)} (${places(where)})${keptHistory(where)}; it can be renamed or moved, as long as it keeps its id`,
+        used,
+      ),
+    );
+  }
+  changes.push(
+    ...listed(removedUnused, 'removed', (path) => safe(field, `removed the label “${path}”`)),
+    ...listed(now.ids.filter((id) => !old.has.has(id)).map(now.path), 'added', (path) =>
+      safe(field, `added the label “${path}”`),
+    ),
+  );
+
+  const kept = now.ids.filter((id) => old.has.has(id));
+  const renamed = kept.filter((id) => old.name(id) !== now.name(id));
+  if (renamed.length <= MAX_LISTED) {
+    for (const id of renamed) {
+      changes.push(safe(field, `renamed the label “${old.path(id)}” to “${now.name(id)}”`));
+    }
+  } else changes.push(safe(field, `renamed ${renamed.length} labels`));
+
+  // a list has no branches, so nothing can be said to have moved out of one
+  const moved = converted ? [] : kept.filter((id) => old.parent(id) !== now.parent(id));
+  for (const id of moved) {
+    const summary = `moved the label “${old.path(id)}” to “${now.path(id)}”`;
+    const under = new Set([...withUnder(before.labels, id), ...withUnder(after.labels, id)]);
+    const used = total(usedBy([...under]));
+    changes.push(
+      used === 0
+        ? safe(field, summary)
+        : {
+            field,
+            impact: 'warning',
+            summary,
+            // an answer with two labels under it is counted for both
+            reason: `${before.multiple ? 'up to ' : ''}${answers(used)} ${used === 1 ? 'has' : 'have'} it or a label under it; gold scores and agreement worked out before the move stay as they are`,
+            affected: used,
+          },
+    );
+  }
+
+  const blocked = kept.filter((id) => !mayAnswer(after, id) && total(usedBy([id])) > 0);
+  const nowBranch = blocked.filter(
+    (id) => before.stopAtBranch !== true || withUnder(before.labels, id).length === 1,
+  );
+  for (const id of nowBranch) {
+    const where = usedBy([id]);
+    const used = total(where);
+    changes.push(
+      breaking(
+        field,
+        `put labels under “${now.path(id)}”`,
+        `“${now.path(id)}” cannot get labels under it while ${use(used)} (${places(where)})${keptHistory(where)}, unless an answer may stop at a branch`,
+        used,
+      ),
+    );
+  }
+  const stops = (schema: ClassificationSchema) => schema.stopAtBranch === true;
+  if (stops(before) && !stops(after)) {
+    const where = usedBy(blocked.filter((id) => !nowBranch.includes(id)));
+    const used = total(where);
+    const summary = 'turned off “stopAtBranch”';
+    changes.push(
+      used === 0
+        ? safe('stopAtBranch', summary)
+        : breaking(
+            'stopAtBranch',
+            summary,
+            `“stopAtBranch” cannot be turned off while ${answers(used)} ${used === 1 ? 'stops' : 'stop'} at a branch (${places(where)})${keptHistory(where)}`,
+            used,
+          ),
+    );
+  }
+  if (!stops(before) && stops(after)) {
+    changes.push(safe('stopAtBranch', 'turned on “stopAtBranch”'));
+  }
+
+  const under = (schema: ClassificationSchema) =>
+    isTree(schema.labels)
+      ? new Map([
+          ['', labelTree(schema.labels).roots],
+          ...labelTree(schema.labels).all.map((l): [string, string[]] => [l.id, l.children]),
+        ])
+      : new Map([['', schema.labels]]);
+  const [orderBefore, orderAfter] = [under(before), under(after)];
+  if ([...orderAfter].some(([id, ids]) => reordered(orderBefore.get(id) ?? [], ids))) {
+    changes.push(safe(field, 'reordered the labels'));
+  }
+  return changes;
+}
+
 function classificationChanges(
   before: ClassificationSchema,
   after: ClassificationSchema,
@@ -259,12 +443,14 @@ function classificationChanges(
       : before.kind === 'text_classification' && after.kind === 'text_classification'
         ? fieldChange('textField', before.textField, after.textField, usage)
         : []),
-    ...nameChanges(
-      { field: 'labels', one: 'label', many: 'labels' },
-      before.labels,
-      after.labels,
-      usage,
-    ),
+    ...(isTree(before.labels) || isTree(after.labels)
+      ? treeChanges(before, after, usage)
+      : nameChanges(
+          { field: 'labels', one: 'label', many: 'labels' },
+          before.labels,
+          after.labels,
+          usage,
+        )),
   ];
   if (before.multiple && !after.multiple) {
     const summary = 'turned off “multiple”';

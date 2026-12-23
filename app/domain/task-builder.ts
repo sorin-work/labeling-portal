@@ -10,7 +10,7 @@ import {
   type FormInput,
   type FormSchema,
 } from './form-schema';
-import { taskSchema, type TaskSchema } from './task-schema';
+import { listOrTree, taskSchema, type TaskSchema } from './task-schema';
 import { exampleTurns } from './template';
 
 /**
@@ -43,6 +43,13 @@ const optionalText = z.string().optional();
 const optionalNumber = z.number().optional();
 const flag = z.boolean().optional();
 const names = z.array(z.string()).default([]);
+
+const node: z.ZodType = z.looseObject({
+  id: text,
+  name: text,
+  children: z.lazy(() => z.array(node)).optional(),
+});
+const namesOrTree = listOrTree(names, z.array(node));
 
 const showWhen = z
   .looseObject({ input: text, equals: z.union([z.string(), z.number(), z.boolean()]) })
@@ -95,14 +102,16 @@ const draftShape = z.discriminatedUnion(
     z.looseObject({
       kind: z.literal('text_classification'),
       textField: text,
-      labels: names,
+      labels: namesOrTree,
       multiple: flag,
+      stopAtBranch: flag,
     }),
     z.looseObject({
       kind: z.literal('image_classification'),
       imageField: text,
-      labels: names,
+      labels: namesOrTree,
       multiple: flag,
+      stopAtBranch: flag,
     }),
     z.looseObject({
       kind: z.literal('ner'),

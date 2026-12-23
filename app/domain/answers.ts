@@ -5,6 +5,14 @@ import type { ConversationAnswer } from './conversation-schema';
 import { validateForm } from './form-answer';
 import type { FormAnswer } from './form-schema';
 import { storedBox } from './geometry';
+import {
+  isTree,
+  labelText,
+  labelTree,
+  mayAnswer,
+  settleLabels,
+  type LabelNode,
+} from './label-tree';
 
 import type {
   BboxSchema,
@@ -47,10 +55,28 @@ export function validateClassification(
   const labels = [...new Set(parsed.data.labels)];
   if (labels.length === 0) return fail('Pick a label');
   if (!schema.multiple && labels.length > 1) return fail('Pick only one label');
-  const unknown = labels.find((l) => !schema.labels.includes(l));
+  if (isTree(schema.labels)) return validateTreeLabels(schema, schema.labels, labels);
+  const names = schema.labels;
+  const unknown = labels.find((l) => !names.includes(l));
   if (unknown) return fail(`Unknown label: ${unknown}`);
   // keep the schema's order so answers compare equal regardless of click order
-  return { ok: true, answer: { labels: schema.labels.filter((l) => labels.includes(l)) } };
+  return { ok: true, answer: { labels: names.filter((l) => labels.includes(l)) } };
+}
+
+/** Labels of a tree, by their ids. A branch is an answer only where the schema says so. */
+function validateTreeLabels(
+  schema: ClassificationSchema,
+  tree: LabelNode[],
+  labels: string[],
+): AnswerResult<ClassificationAnswer> {
+  const { byId } = labelTree(tree);
+  for (const id of labels) {
+    if (!byId.has(id)) return fail(`Unknown label: ${id}`);
+    if (!mayAnswer(schema, id)) {
+      return fail(`“${labelText(tree, id)}” has labels under it: pick one of those`);
+    }
+  }
+  return { ok: true, answer: { labels: settleLabels(tree, labels) } };
 }
 
 export function validateNer(
