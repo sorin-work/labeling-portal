@@ -130,12 +130,12 @@ describe('a project with labels in a tree', () => {
     );
 
     const next = await createTestProject(org.id, { name: 'Next', schema: SCHEMA });
-    const form = new FormData();
-    form.set('name', 'Again');
-    form.set('file', new File([file], `labels.${format}`));
     await run(
       importAction,
-      makeRequest(`/projects/${next.id}/batches/new`, { cookie, body: form }),
+      makeRequest(`/projects/${next.id}/batches/new`, {
+        cookie,
+        form: { name: 'Again', file: new File([file], `labels.${format}`) },
+      }),
       { projectId: next.id },
     );
     const [task] = await prisma.task.findMany({
