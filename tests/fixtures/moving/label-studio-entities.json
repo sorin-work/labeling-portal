@@ -1,0 +1,66 @@
+[
+  {
+    "id": 11,
+    "data": { "title": "Report 1", "text": "Mira Holm moved to Lund." },
+    "annotations": [
+      {
+        "id": 101,
+        "completed_by": { "id": 7, "email": "somebody@example.test" },
+        "was_cancelled": false,
+        "ground_truth": false,
+        "lead_time": 12.4,
+        "result": [
+          {
+            "id": "a1",
+            "from_name": "label",
+            "to_name": "text",
+            "type": "labels",
+            "value": { "start": 0, "end": 9, "text": "Mira Holm", "labels": ["Person"] }
+          },
+          {
+            "id": "a2",
+            "from_name": "label",
+            "to_name": "text",
+            "type": "labels",
+            "value": { "start": 19, "end": 23, "text": "Lund", "labels": ["Place"] }
+          },
+          { "type": "relation", "from_id": "a1", "to_id": "a2", "direction": "right" }
+        ]
+      }
+    ],
+    "predictions": []
+  },
+  {
+    "id": 12,
+    "data": { "title": "Report 2", "text": "Nothing of note happened." },
+    "annotations": [{ "id": 102, "completed_by": 7, "was_cancelled": false, "result": [] }],
+    "predictions": []
+  },
+  {
+    "id": 13,
+    "data": { "title": "Report 3", "text": "Ask Mira Holm about it." },
+    "annotations": [
+      {
+        "id": 103,
+        "completed_by": 7,
+        "was_cancelled": false,
+        "result": [
+          {
+            "id": "b1",
+            "from_name": "label",
+            "to_name": "text",
+            "type": "labels",
+            "value": { "start": 0, "end": 9, "text": "Mira Holm", "labels": ["Person"] }
+          }
+        ]
+      }
+    ],
+    "predictions": []
+  },
+  {
+    "id": 14,
+    "data": { "title": "Report 4", "text": "Lund is a town." },
+    "annotations": [{ "id": 104, "completed_by": 7, "was_cancelled": true, "result": [] }],
+    "predictions": [{ "id": 1, "result": [], "score": 0.5 }]
+  }
+]

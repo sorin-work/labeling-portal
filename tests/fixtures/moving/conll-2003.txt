@@ -1,0 +1,13 @@
+-DOCSTART- -X- -X- O
+
+The DT I-NP O
+Lund NNP I-NP I-ORG
+Post NNP I-NP I-ORG
+hired VBD I-VP O
+Mira NNP I-NP I-PER
+Holm NNP I-NP I-PER
+. . O O
+
+Rain NN I-NP O
+fell VBD I-VP O
+. . O O

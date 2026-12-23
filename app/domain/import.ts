@@ -23,6 +23,8 @@ export type ImportRow = {
   gold?: Answer;
   /** a suggested answer from the file's `_prediction`; never an annotation */
   suggestion?: Answer;
+  /** the finished answer of a task that was labeled in another tool (`moving/`) */
+  result?: Answer;
 };
 
 /** `line` is 0 for a problem with the file as a whole. */
@@ -71,9 +73,11 @@ function startsWith(bytes: Uint8Array, ...magic: number[]): boolean {
  * and compressed files are refused outright and never unpacked: a few
  * kilobytes of zip can hold gigabytes, and nothing here needs one.
  */
-export function decodeUpload(bytes: Uint8Array): Decoded {
+export function decodeUpload(bytes: Uint8Array, maxBytes = MAX_IMPORT_BYTES): Decoded {
   if (bytes.length === 0) return { ok: false, error: 'The file is empty.' };
-  if (bytes.length > MAX_IMPORT_BYTES) return { ok: false, error: 'Files can be at most 5 MB.' };
+  if (bytes.length > maxBytes) {
+    return { ok: false, error: `Files can be at most ${maxBytes / 1024 / 1024} MB.` };
+  }
   if (startsWith(bytes, 0x50, 0x4b) || startsWith(bytes, 0x1f, 0x8b)) {
     return {
       ok: false,
@@ -271,7 +275,7 @@ function readJsonArray(text: string, errors: ImportError[]): RawRecord[] {
 }
 
 /** The columns that mark a CSV file as this app's own annotation export. */
-const EXPORT_COLUMNS = ['task_id', 'annotator', 'answer', 'data'];
+export const EXPORT_COLUMNS = ['task_id', 'annotator', 'answer', 'data'];
 
 /**
  * This app's CSV export has a row per annotation and one for the consensus.
@@ -371,6 +375,21 @@ function readTable(text: string, delimiter: Delimiter, errors: ImportError[]): R
     records.push({ line: row.line, data });
   }
   return records;
+}
+
+/** The rows of a file as they stand there, before any schema is asked. */
+export function readRecords(
+  text: string,
+  format: ImportFormat,
+): { records: RawRecord[]; errors: ImportError[] } {
+  const errors: ImportError[] = [];
+  const records =
+    format === 'JSONL'
+      ? readJsonLines(text, errors)
+      : format === 'JSON'
+        ? readJsonArray(text, errors)
+        : readTable(text, format === 'TSV' ? '\t' : sniffDelimiter(text), errors);
+  return { records, errors };
 }
 
 function isBlank(value: unknown): boolean {
@@ -548,14 +567,8 @@ export function parseImport(
   schema: TaskSchema,
   options: ImportOptions = {},
 ): ImportResult {
-  const errors: ImportError[] = [];
   const unit = format === 'JSON' ? 'item' : 'line';
-  const records =
-    format === 'JSONL'
-      ? readJsonLines(text, errors)
-      : format === 'JSON'
-        ? readJsonArray(text, errors)
-        : readTable(text, format === 'TSV' ? '\t' : sniffDelimiter(text), errors);
+  const { records, errors } = readRecords(text, format);
   const rows: ImportRow[] = [];
   const seenIds = new Map<string, number>();
   const required = requiredFields(schema);
