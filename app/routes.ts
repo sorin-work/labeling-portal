@@ -47,6 +47,7 @@ export default [
     index('routes/dashboard.tsx'),
     route('projects', 'routes/projects.tsx'),
     route('projects/new', 'routes/project-new.tsx'),
+    route('projects/move', 'routes/project-move.tsx'),
     route('templates', 'routes/templates.tsx'),
     route('work/:assignmentId', 'routes/work.tsx'),
     route('review/:assignmentId', 'routes/review.tsx'),

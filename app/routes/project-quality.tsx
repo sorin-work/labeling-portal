@@ -154,8 +154,10 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           label="Completed tasks"
           value={String(agreement.completedTasks)}
           hint={
-            agreement.adjudicatedTasks > 0 || agreement.waitingAdjudication > 0
-              ? `${agreement.majorityTasks} from the answers, ${agreement.adjudicatedTasks} adjudicated, ${agreement.waitingAdjudication} waiting`
+            agreement.adjudicatedTasks > 0 ||
+            agreement.waitingAdjudication > 0 ||
+            agreement.importedTasks > 0
+              ? `${agreement.majorityTasks} from the answers, ${agreement.adjudicatedTasks} adjudicated, ${agreement.waitingAdjudication} waiting${agreement.importedTasks > 0 ? `, ${agreement.importedTasks} done in another tool` : ''}`
               : undefined
           }
         />
