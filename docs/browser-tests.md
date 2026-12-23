@@ -56,6 +56,9 @@ some other database.
   it in another test.
 - **`main-path.spec.ts`** takes one task of each labeling kind all the way: set
   up, import, label, send back, revise, approve, export, and read the file.
+- **`first-start.spec.ts`** sets up the first organisation with the code from the
+  log. It starts a server of its own on a free port, with an empty database
+  next to the other one (`labeling_empty_e2e`), and `TRUST_PROXY` on.
 - **`boxes.spec.ts`**, **`builder.spec.ts`**, **`stages.spec.ts`**,
   **`comments.spec.ts`**, **`sign-in.spec.ts`**, **`mail.spec.ts`**,
   **`versions.spec.ts`** and **`set-up-first.spec.ts`**:

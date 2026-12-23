@@ -14,6 +14,7 @@ that name clients.
 | ----------------------------------- | ---------------------------------------- | -------------------------------------------- |
 | `/login`, `/logout`                 | Sign in and out                          | everyone                                     |
 | `/login/two-step`                   | The code after the password              | a sign-in that has passed the password       |
+| `/setup`                            | The first organisation; 404 once it is   | whoever has the code from the server's log   |
 | `/forgot-password`                  | Ask for a link; 404 without mail         | everyone                                     |
 | `/set-password?token=`              | Set a password; 404 without mail         | whoever has a link from a mail               |
 | `/`                                 | Dashboard: your projects, stats, claims  | signed in                                    |
