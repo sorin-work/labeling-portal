@@ -123,6 +123,12 @@ scored from 0 to 1:
 - **Labels in a tree**: what both answers share, see below.
 - **Entities**: F1 over spans that match exactly (start, end and type).
 - **Pairwise**: 1 for the same preference, 0.5 when one side is a tie, else 0.
+- **Rankings**: one less the Kendall distance of the two orders. Every two
+  responses are looked at: 1 when both orders say the same about them, 0 when
+  they say the opposite, 0.5 when only one of the two has them in one place.
+  The score is the mean, so 1 is the same order and 0 the order turned around.
+  For A > B > C the answer A > C > B gets 2 of 3 pairs right, 0.67, and
+  A > B = C gets 0.83. Scores and reasons are not looked at.
 - **Boxes**: F1 over boxes matched one to one with the same label and an
   intersection over union of at least 0.5.
 - **Custom forms**: the share of the questions in the gold answer that were
@@ -298,6 +304,22 @@ kappa reads that: two people who name different turns agree that it went
 wrong. A project that does not ask where it went wrong has no kappa; the page
 says so and shows the mean agreement of its completed tasks.
 
+A ranking is no category: with four responses there are 75 possible answers,
+and the columns stand for something else in every task. In the place of kappa
+the page shows **Kendall's W**, the coefficient of concordance:
+
+- For one task with m people and n responses, W = 12 S / (m²(n³ − n) − m ΣT). S
+  is the sum of the squared distances of the rank sums from their mean, and T
+  is the sum of t³ − t over the places that t responses share in one person's
+  order. Responses that share a place get the mean of the ranks they fill.
+- 1 is the same order from everybody. Orders made at random do not give 0 but
+  about 1/m: 0.5 for two people, 0.33 for three. The page says that number
+  beside W, because W has no bands like those of kappa.
+- The page shows the mean over all tasks that two or more people ordered, and
+  one number for every two people. Below 10 such tasks there is none, since a
+  few tasks can give any W, and the page says how many there are.
+- Two people who gave every response the same place agree, so that is 1.
+
 Image classification counts as categorical, like text classification: its
 label sets get kappa. Entity and box projects use F1 between annotators
 instead; the page shows the mean agreement of completed tasks. When the
@@ -381,6 +403,11 @@ Which signs a labeling kind has:
 | Pairwise comparison  | A, B or tie           | prompt, responses | the choice and the scores |
 | Custom form          | the main question     | the texts shown   | everything but free text  |
 | Conversation rating  | whether it went wrong | the turns         | ratings, tags, the turn   |
+| Ranking              | the order of letters  | prompt, responses | the order and the scores  |
+
+The order of a ranking is taken by the letters on the screen: somebody who always
+answers A > B > C > D did not read, and by the names of the columns it would
+look like a different answer every time.
 
 Pictures have no pace: they are seen at once. Texts under 400 characters have
 none either. Where no time was measured, the time since the claim is used, which
@@ -463,7 +490,8 @@ among the completed ones and says how many there are.
 
 For a project that compares two answers, when its settings name the columns
 that say which model wrote each side. Admins and project managers open the page
-from the quality page.
+from the quality page. A project that ranks several responses has a page of its
+own kind, [see below](#results-of-a-ranking).
 
 **What counts.** Every accepted answer once, as it stands after review
 (`finalAnswer`). Gold tasks and test questions are left out. How a task was
@@ -506,6 +534,25 @@ They do not allow for how hard a model's tasks were.
 With more than 40 different names the page shows no order: such a column most
 likely holds something else.
 
+### Results of a ranking
+
+The same answers count, once each. For every model the page has:
+
+- **Average place**: the mean of the places of its responses, where those that
+  share a place get the mean of the places they fill.
+- **Came first**: the share of its responses in the first place. A first place
+  that two share counts one half for each.
+- **Placed above**: the share of the other responses of the same tasks that it
+  was placed above, a shared place counting one half. 50% is the middle.
+
+The table is in the order of "placed above". Where all tasks have the same
+number of responses that is the order of the average places; where they do not,
+an average place of 2 can be second of six or last of two, and the page says
+so. The ranges are 95% ranges with the tasks as what was drawn, and a model with
+fewer than 20 tasks gets none. A response whose row names no model is left
+out, and the others keep their place. There is no side to look at, since
+everybody sees the responses in an order of their own.
+
 ## Model runs
 
 How good a model is on tasks that people labeled. An admin or a project manager
@@ -540,6 +587,7 @@ the 95% Wilson interval.
 | Two responses  | The preference. Rubric scores and reasons are left out                                                      |
 | Form           | Each question the result answers. Numbers have to be equal, free text is left out                           |
 | Conversation   | Each rating, the tags, and the turn where it went wrong. Rewrites are left out                              |
+| Ranking        | The best response, and every two of them: the same one placed higher, or the same place                     |
 
 An entity or a box that is left over on both sides and shares half of its place
 with one of another label was taken for something else. A project that asks for
@@ -631,6 +679,14 @@ merged:
   where a label also counts for the branches it is in; of these the deepest
   that can be an answer. The agreement is the mean share of people behind each
   label on any way.
+- Rankings: by the average place. Every response gets the mean of its ranks over
+  the answers, where responses that share a place get the mean of the ranks
+  they fill, and the averages from low to high are the order. **Equal averages
+  share a place.** In a project without shared places there is then no
+  consensus, as when a comparison splits evenly: which column comes first in
+  the file must not decide. Rubric scores are averaged; reasons are not merged.
+  The agreement is the mean over every two answers of how alike they are, by
+  the score of a [gold task](#gold-scores).
 - Entities: spans marked by a majority of annotators.
 - Boxes: boxes clustered by label and overlap; clusters drawn by a majority are
   averaged.
@@ -701,7 +757,8 @@ Whether there is a majority plays no part: two against one under the threshold
 is sent on like a tie. The number is the agreement each kind already has: the
 share behind the most chosen label or preference for single-label and pairwise
 projects (50% for one against one, 67% for two against one), the mean share
-behind each chosen label for multi-label projects, and span or box F1 averaged
+behind each chosen label for multi-label projects, for rankings how alike every
+two orders are (50% is what chance gives), and span or box F1 averaged
 over every pair of annotators. Attributes are not part of it. With an overlap of 1 the setting does nothing.
 
 Tasks waiting for adjudication are listed on the **Adjudication** tab, the

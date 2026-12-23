@@ -20,6 +20,7 @@ write the same schema.
 | `bbox`                 | `imageField` (http(s) URL or `/path`)             | `labels`, `minBoxSize` (pixels), `attributes` (see below)           |
 | `form`                 | the `field` of every `field` component            | `components`, `mainInput` (see below)                               |
 | `conversation`         | `turnsField` (a list of turns)                    | what to ask, see below                                              |
+| `ranking`              | `promptField`, `responseFields` (2-6)             | `allowTies`, `dimensions`, `minRationaleLength`, see below          |
 
 ### Attributes of boxes and entities
 
@@ -203,6 +204,47 @@ nobody said. An empty list of `tags` says that none fits. A rewrite that says
 the same as the answer is not stored; the rewrites of one answer have at most
 50,000 characters together.
 
+### Rankings
+
+A `ranking` shows a prompt and two to six responses, which people put in order:
+
+```json
+{
+  "kind": "ranking",
+  "promptField": "prompt",
+  "responseFields": ["response_1", "response_2", "response_3", "response_4"],
+  "allowTies": true,
+  "dimensions": [{ "key": "accuracy", "label": "Accuracy" }],
+  "minRationaleLength": 20
+}
+```
+
+A row may leave out some of the responses, or have them empty, as long as two
+are there. With fewer the import stops and names what is missing. `dimensions`
+are the same as in a comparison: every response gets a score from 1 to 5 for
+each. An answer covers exactly the responses the row has:
+
+```json
+{
+  "ranking": [["response_2"], ["response_1", "response_4"], ["response_3"]],
+  "scores": { "response_2": { "accuracy": 5 } },
+  "rationale": "A shows the steps, C is wrong.",
+  "shown": ["response_2", "response_4", "response_3", "response_1"]
+}
+```
+
+`ranking` is a list of places from the best to the worst, by the names of the
+columns. Two in one place are a tie, which is refused where `allowTies` is off.
+Annotators see the responses as "Response A", "Response B" and so on, in an
+order of their own. `shown` is that order, so the letters in a rationale can be
+read: here `response_2` was A. It is missing on answers that were not made on
+an annotator's page.
+
+Annotators do not see the names of the response columns, but the page needs
+them and somebody who looks into its source finds them. Do not put the name of
+a model into the name of a column: use `response_1` and a column of its own for
+the model (see "Import files").
+
 ## Import files
 
 Every row of a file becomes one task.
@@ -217,8 +259,8 @@ Every row of a file becomes one task.
 - `id` or `_id` is kept as the task's external id and must be unique per file.
 - `_gold` marks a gold task and holds its answer (see below).
 - Any other columns are stored with the task and shown to annotators as context.
-- In a project that compares two answers, two of those columns can say which
-  model wrote each side (Settings, "Results by model"). They are stored and
+- In a project that compares two answers or ranks several, some of those columns
+  can say which model wrote each of them (Settings, "Results by model"). They are stored and
   exported like the others and hidden from annotators and reviewers. The
   import page names them, and the message after an import says how many rows
   name no model. The names in the file have to match the settings to the
@@ -259,7 +301,8 @@ table under "Task schemas"). Another `id`, source or date does not make
 another task, and neither do case, white space, or the two ways Unicode has to
 write an accented letter. Punctuation counts. What else holds:
 
-- A pairwise row with its answers swapped is another row.
+- A pairwise row with its answers swapped is another row, and so is a ranking
+  with its responses in other columns.
 - Of a picture only the address is compared, not the image. The case of the
   path counts.
 - A form is compared by all of its fields together. A field it shows as code
@@ -376,6 +419,7 @@ and `suggestion_unchanged`.
 | Boxes          |                      | `{"boxes": [{"x": 10, "y": 20, "w": 50, "h": 40, "label": "car"}]}` |
 | Custom form    | the main answer      | `{"values": {"verdict": "fix", "polite": 4}}`                       |
 | Conversation   | `7` or `none`        | `{"turns": [{"turn": 7, "ratings": {"helpfulness": 2}}]}`           |
+| Ranking        | `b > a = c`          | `{"ranking": [["b"], ["a", "c"]]}`                                  |
 
 For labels in a tree both forms take the id, the path (`Shoes > Boots`) or the
 name, where only one label has it. A name that several labels have fails the
@@ -393,6 +437,11 @@ in a project that asks for it. The full form may leave out turns, ratings and
 tags, and they are then not scored. A turn that is not the assistant's, a
 rating or a tag the project does not have, or nothing but rewrites fails the
 line. A `_prediction` may be a rewrite alone.
+
+The short form of a ranking has the names of the columns from the best to the
+worst, with `=` between two that share a place. The list of lists alone is read
+too. It has to name every response the row has, each once. A gold answer keeps
+the order only; a `_prediction` can have `scores` and a `rationale` as well.
 
 Span offsets count UTF-16 code units, like JavaScript strings. For boxes the
 image size is taken from `width`/`height` columns when the gold answer does not
@@ -621,7 +670,8 @@ Each annotation has `annotator`, `answer`, `review_status` (`approved`,
 `fixed` or `not_required`), `qa_score` (1 to 5 or `null`), `active_seconds`
 and `submitted_at`. An answer has the shape of a gold answer above; entity
 spans also carry the covered `text`, boxes and spans the `attributes` they
-have, and a pairwise answer has `scores` and `rationale`. Where the labels are
+have, a pairwise answer has `scores` and `rationale`, and an answer to a
+[ranking](#rankings) has `ranking`, `scores` and `rationale`. Where the labels are
 a tree, an answer has `paths` and `names` beside `labels`, in the same order:
 
 ```json
@@ -655,6 +705,7 @@ version is not known and on the consensus row.
 | Boxes          | `boxes` (JSON list)                                                                              |
 | Custom form    | `input_<id>` per question, in page order                                                         |
 | Conversation   | `turn_<key>` per rating of a turn, `turn_tags`, `rewritten_turns`, `wrong_turn`, `overall_<key>` |
+| Ranking        | `ranking` (`b > a = c`), `<response>_<dimension>` per response and rubric, `rationale`           |
 
 With attributes the `entities` column says them in brackets,
 `PERSON:Ada (Role: author)`, by their names and in the order of the schema;
@@ -678,6 +729,29 @@ A cell that starts with `=`, `+`, `-` or `@` gets a single quote in front, so
 a spreadsheet program shows it as text instead of running it as a formula.
 Numbers are written as they are. The payout and quality CSV files are guarded
 the same way.
+
+### Preference pairs
+
+For rankings: JSON Lines as reward models and preference training take them. A
+finished task gives one line for every two responses of which the consensus
+places one higher, so four responses without a tie give six.
+
+```json
+{
+  "prompt": "…",
+  "chosen": "…",
+  "rejected": "…",
+  "chosen_response": "response_2",
+  "rejected_response": "response_1",
+  "task_id": "…",
+  "external_id": "row-7"
+}
+```
+
+Two responses that share a place make no line, since neither is better, and
+neither do two with the same text. Gold tasks are left out as in every format
+of labels. In a version of the dataset with splits, `split` is there too, and
+all pairs of a task are in the same one.
 
 ### COCO
 
@@ -765,7 +839,7 @@ test" ticked) and the others as ordinary tasks.
 - The annotations of the single annotators are not imported. They belong to
   people and reviews in the project they came from.
 - A gold answer for a pairwise task is the preference. The rubric scores of a
-  consensus are not part of it.
+  consensus are not part of it. For a ranking it is the order.
 - A multi-label consensus without any label is not an answer, so that task
   comes back without one. So does a custom form whose consensus is free text
   only, or a conversation with nothing but a rewrite, which cannot be scored.

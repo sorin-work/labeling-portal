@@ -2013,16 +2013,17 @@ table's own code (`useRowPicks`), and so are the actions.
 
 - **Gold tasks** are mixed into the queue and scored against the known answer.
 - **Agreement**: Cohen's kappa per pair of annotators and Fleiss' kappa across
-  the project for categorical answers (labels, preferences); span and box F1
-  for entities and bounding boxes.
+  the project for categorical answers (labels, preferences); Kendall's W for
+  rankings; span and box F1 for entities and bounding boxes.
 - **Qualification**: a project can require a passed test before claiming work.
 - **Quality audits** measure what came out of all that: see the next section.
 
 ## Results by model
 
-`Project.modelColumns` (`{ a, b }`, or null) names the columns of a row that
-say which model wrote each side of a comparison. Everything about the names is
-in `domain/model-columns.ts`, the statistics are in `domain/model-results.ts`
+`Project.modelColumns` (`{ a, b }`, for a ranking one per response column, or
+null) names the columns of a row that say which model wrote each side of a
+comparison. Everything about the names is in `domain/model-columns.ts`, the
+statistics are in `domain/model-results.ts` and `domain/ranking-results.ts`
 ([quality](quality.md#results-by-model) explains them), and
 `model-results.server.ts` reads the answers in two statements.
 
@@ -3488,6 +3489,16 @@ For a conversation:
 | Any other change of the highest rating     | Saved, with a warning: stored ratings were given on the old |
 | Add a tag, allow rewrites, names, order    | Saved                                                       |
 
+For a ranking:
+
+| Edit                                        | Outcome                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| Another `promptField`, or another response  | Refused once the project has a task                                   |
+| Responses in another order                  | Saved: answers go by the names, and annotators have their own order   |
+| `allowTies` off                             | Refused while a stored answer has two in one place                    |
+| Add a rubric dimension                      | Refused while somebody's answer has no score for it                   |
+| Remove one, `allowTies` on, shortest reason | Saved, with a warning when stored answers have scores for a dimension |
+
 "Full" answers are submissions, corrections, disputed answers and
 qualification answers. Gold answers and the consensus of a form may leave
 questions open. Each `SchemaChange` of a form names its `component`.
@@ -3810,6 +3821,38 @@ export](import-export.md) has the formats, [quality](quality.md) the numbers.
   `renderRowMarkdown`; it can be shown as it was written. Everything else is
   plain text, with code fences set as code. A long system prompt or tool
   output is folded, and what a turn holds besides its text is shown as JSON.
+
+## Rankings
+
+The `ranking` kind has its schema in `app/domain/ranking-schema.ts`, the order
+and its numbers in `ranking.ts`, the results by model in `ranking-results.ts`
+and its interface in `app/components/labeling/ranking.tsx`. The rubric and the
+rationale (`rubric.ts` and `rubric.tsx`) are shared with the comparison of two.
+
+- **By name.** Answers, gold, exports and results name the columns. Where a
+  response stood on a screen is in none of them.
+- **An order for everybody.** What is read first is judged a little better.
+  `ranking-order.server.ts` works out an order from an HMAC of the annotator,
+  the task and the response with the project's queue secret, the way the queue
+  is shuffled. It is stored nowhere and the same on every load. The work page,
+  the revise page and the qualification test put it into the row they send as
+  `_shown`; an import cannot, since it drops columns that start with `_`.
+- **Letters or names.** A row with `_shown` belongs to somebody who judges, and
+  the page says "Response B" only. Without it, for reviewers, adjudication and
+  the gold editor, the page names the columns, and next to them the letters the
+  author of an answer saw, from `shown` in the answer. Comments follow the same
+  rule. A new page where annotators see a task has to call `ownOrderData`.
+- **`shown` is what the author's page says**, checked to be the responses of the
+  row, and is used for words only: a wrong one changes no number.
+- **Nothing is an answer by itself.** The page starts with nothing placed, and
+  `validateRanking` refuses an order that leaves out a response, has one twice or
+  has one the row does not have. It refuses a tie too where there are none.
+- **Decided for the kind.** Rule checks see the reason, and "tie" as a label that
+  can need a longer one. A prelabel rule has nothing to say about an order, so
+  there is none; `_prediction` and a language model can suggest one. Rankings
+  of other tools do not come over yet. A model run compares the best response
+  and every pair. A comment can point at a response and not at a place in the
+  order.
 
 ## The public demo
 

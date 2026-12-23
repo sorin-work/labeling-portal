@@ -211,7 +211,8 @@ with `errors` by place when something in it is not right; the page of one also
 takes `intent=remove`. `?example=` on the page for a new one fills in a start.
 
 The settings page takes `intent=model-columns` with `modelA` and `modelB`, the
-columns that say which model wrote each side; both empty takes them away. The
+columns that say which model wrote each side; all empty takes them away. For a
+ranking there is a `model.<response column>` for each response instead. The
 results page and its CSV read one condition from `field`, `op` and `value`, as
 the task table does.
 
@@ -305,21 +306,21 @@ quotes from the work page, and so does the one on the task table.
 
 These are resource routes that return files or JSON instead of pages.
 
-| Path                                                                     | Returns                                                                  |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                 |
-| `GET /metrics`                                                           | Numbers for Prometheus; needs `METRICS_TOKEN`, 404 without the setting   |
-| `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll` |
-| `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                             |
-| `GET /client/projects/:id/download?format=&batch=`                       | Finished labels for a client, where the project allows it, or 403        |
-| `GET /projects/:id/export/files/:fileId?part=`                           | A file a scheduled export wrote (admins, project managers); 410 if gone  |
-| `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                  |
-| `GET /projects/:id/results.csv?table=models\|pairs`                      | Results by model, with the filter of the page (admins, project managers) |
-| `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)               |
-| `GET /payouts/export?from=&to=`                                          | Pay CSV: a row per person, project, rate; reviews; pay lines             |
-| `GET /payouts/runs/:runId/export`                                        | The CSV of a closed pay run, read from its copied lines                  |
-| `GET /audit/export?person=&action=&project=&from=&to=`                   | Audit CSV with the filters of `/audit`, oldest first (admins)            |
-| `GET /templates/:templateId/export`                                      | A project template as a JSON file, without its rate (managers)           |
+| Path                                                                     | Returns                                                                           |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `GET /healthz`                                                           | `{"status":"ok","database":"ok"}` or 503                                          |
+| `GET /metrics`                                                           | Numbers for Prometheus; needs `METRICS_TOKEN`, 404 without the setting            |
+| `GET /projects/:id/download?format=&scope=&batch=&annotators=&versions=` | Label export as a stream: `jsonl`, `csv`, `coco`, `yolo`, `voc`, `conll`, `pairs` |
+| `GET /projects/:id/example?format=csv\|jsonl`                            | Example import file for the project's schema                                      |
+| `GET /client/projects/:id/download?format=&batch=`                       | Finished labels for a client, where the project allows it, or 403                 |
+| `GET /projects/:id/export/files/:fileId?part=`                           | A file a scheduled export wrote (admins, project managers); 410 if gone           |
+| `GET /projects/:id/quality.csv`                                          | Annotator quality table                                                           |
+| `GET /projects/:id/results.csv?table=models\|pairs`                      | Results by model, with the filter of the page (admins, project managers)          |
+| `GET /projects/:id/audits/:auditId/results.csv`                          | Quality audit, one row per item (admins, project managers)                        |
+| `GET /payouts/export?from=&to=`                                          | Pay CSV: a row per person, project, rate; reviews; pay lines                      |
+| `GET /payouts/runs/:runId/export`                                        | The CSV of a closed pay run, read from its copied lines                           |
+| `GET /audit/export?person=&action=&project=&from=&to=`                   | Audit CSV with the filters of `/audit`, oldest first (admins)                     |
+| `GET /templates/:templateId/export`                                      | A project template as a JSON file, without its rate (managers)                    |
 
 Projects from another organisation answer 404, not 403, so their ids cannot
 be probed.

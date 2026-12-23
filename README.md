@@ -26,17 +26,17 @@ or fix the work.
   comes from a CSV. A preview beside it can be tried out on an example or on a
   task of the project, with undo and redo and the JSON one tab away
 - **Project templates**: save a project's setup (task page, instructions,
-  settings, checks, review stages and rate) and start the next one from it. Ten come with
+  settings, checks, review stages and rate) and start the next one from it. Eleven come with
   the app, from chat response rating to objects in street scenes, each with
   instructions and an example to try. Picking one fills the form of a new
   project and creates nothing yet. Templates go to another organisation as a
   JSON file, which never holds rates, people, dates or budgets and is checked
   like the form when it comes in
-- **Seven labeling interfaces**: text and image classification (single or
+- **Eight labeling interfaces**: text and image classification (single or
   multi-label), named-entity span highlighting, pairwise response comparison
   with a rubric (A vs B preference, 1-5 scores per dimension for both sides,
-  written rationale), bounding boxes on images, rated conversations and custom
-  forms
+  written rationale), ranking of several responses, bounding boxes on images,
+  rated conversations and custom forms
 - **Labels in a tree** for text and image classification: up to 2,000 labels in
   8 levels. Annotators see one level at a time, the keys 1 to 9 pick what is on
   the screen, and a search finds a label on any level. A project can let an
@@ -48,6 +48,12 @@ or fix the work.
   rewritten; the chat as a whole gets the turn where it went wrong and ratings
   of its own. Each part can be left out. Consensus and agreement are worked
   out turn by turn
+- **Ranking of several responses**: two to six answers to one prompt, put in
+  order with number keys and arrows, with buttons or by dragging, with shared
+  places where the project allows them. The order stays in sight above the
+  responses, and every annotator sees them in an order of their own. Consensus
+  by average place, Kendall's W for the agreement, and an export of preference
+  pairs (chosen, rejected) for training
 - **Custom forms**: a page put together from texts, Markdown, code and
   pictures of the task and from questions (single and multiple choice, rating,
   yes/no, text, number), in sections of one or two columns. A question can
@@ -178,7 +184,8 @@ or fix the work.
   columns of its import file that say which model wrote each side. Those are
   hidden from everyone who judges, and a page for managers shows wins, losses
   and ties for each pair, mean scores and an order with a range for each
-  place, for all tasks or a part of them, with a CSV
+  place, for all tasks or a part of them, with a CSV. For rankings it shows the
+  average place of each model and how often it came first
 - **Progress, forecast and cost**: answers per day, what is left by stage, how
   long work waits for review, the median time per task, and a range of dates
   for the end from the pace of the last two weeks, or the reason why there is
@@ -333,13 +340,14 @@ docker compose up --build
 ```
 
 Open http://localhost:4421. On first start the database is migrated and a demo
-organisation, _Harbor Data Labs_, is created with thirteen projects. Seven are
+organisation, _Harbor Data Labs_, is created with fourteen projects. Seven are
 there for the labeling kinds, one each, with a few weeks of reviewed work,
 gold tasks and a qualification test. The others show one thing each:
 
 - _Support ticket topics_: the middle of a run, for the Progress tab
 - _Incident report severity_: two review stages
 - _Four assistants compared_: results by model
+- _Answers put in order_: several responses ranked, and results by model for them
 - _Product categories_: labels in a tree, with half-right answers
 - _Reasons for returns_: a sign of careless work to look at
 - _Travel support messages_: a client who accepts batches
