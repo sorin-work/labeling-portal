@@ -339,6 +339,7 @@ describe('questions about boxes and entities', () => {
         kind: 'bbox',
         imageField: 'image',
         labels: ['car', 'person'],
+        minBoxSize: 4,
         attributes: { car: [{ key: 'hidden', label: 'Hidden', type: 'yes_no', required: false }] },
       }),
     );
@@ -354,7 +355,13 @@ describe('questions about boxes and entities', () => {
     const plate = { key: 'plate', label: 'Plate', type: 'short_text', required: false } as const;
     const { user } = await open(
       existing(
-        { kind: 'bbox', imageField: 'image', labels: ['car'], attributes: { car: [plate] } },
+        {
+          kind: 'bbox',
+          imageField: 'image',
+          labels: ['car'],
+          minBoxSize: 4,
+          attributes: { car: [plate] },
+        },
         {
           tasks: 2,
           answers: { submission: 2 },

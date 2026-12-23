@@ -1,3 +1,4 @@
+import type { Attribute } from './attributes';
 import type { Check } from './checks';
 import { USUAL_SETUP, type ProjectSetup } from './project-setup';
 import type { TemplateFile } from './template-file';
@@ -815,12 +816,18 @@ Do not guess what the product is or whether the customer is right.`,
   ],
 };
 
-const cutOff = { key: 'partly_hidden', label: 'Partly hidden', type: 'yes_no' };
-const facing = {
+const cutOff: Attribute = {
+  key: 'partly_hidden',
+  label: 'Partly hidden',
+  type: 'yes_no',
+  required: false,
+};
+const facing: Attribute = {
   key: 'seen_from',
   label: 'Seen from',
   type: 'single_choice',
   choices: ['the front', 'the back', 'the side'],
+  required: false,
 };
 
 const streetObjects: BuiltinTemplate = {
@@ -885,7 +892,11 @@ Zoom in for the small ones, and leave out anything smaller than about 8 pixels. 
       ],
       minBoxSize: 8,
       attributes: {
-        car: [cutOff, facing, { key: 'plate', label: 'Number plate', type: 'short_text' }],
+        car: [
+          cutOff,
+          facing,
+          { key: 'plate', label: 'Number plate', type: 'short_text', required: false },
+        ],
         'truck or bus': [cutOff, facing],
         person: [cutOff],
         'bicycle or motorbike': [cutOff],
