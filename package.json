@@ -27,6 +27,7 @@
     "test:integration": "vitest run --project integration",
     "test:dom": "vitest run --project dom",
     "test:browser": "npm run build && playwright test",
+    "test:python": "npm run build && tsx tests/python/run.ts",
     "db:seed": "tsx prisma/seed.ts",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
     "db:studio": "prisma studio",
