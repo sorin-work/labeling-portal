@@ -170,3 +170,9 @@ export const forgotEmailLimiter = new RateLimiter('forgot-email', 3, 60 * 60_000
 
 /** Five invitations per email per hour, from every organisation together. */
 export const inviteLimiter = new RateLimiter('invite', 5, 60 * 60_000);
+
+/**
+ * Searches per person per minute. Somebody who types asks a few times in a
+ * second, and only when they pause; this is for a script or a stuck key.
+ */
+export const searchLimiter = new RateLimiter('search', 150, 60_000);

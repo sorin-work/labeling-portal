@@ -28,6 +28,7 @@ const OPEN: Record<string, string> = {
   'routes/dashboard.tsx': 'sends them on to /client',
   'routes/account.tsx': 'their own password and two-step sign-in',
   'routes/notifications.tsx': 'only the kinds in CLIENT_NOTIFICATIONS',
+  'routes/search.ts': 'only their projects, pages and batches',
   'routes/client-projects.tsx': 'a page for clients',
   'routes/client-project.tsx': 'a page for clients',
   'routes/client-overview.tsx': 'a page for clients',
