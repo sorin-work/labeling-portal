@@ -2,6 +2,7 @@ import { Form, Link } from 'react-router';
 
 import { VersionsCard } from '~/components/instructions/versions-card';
 import { MarkdownBody } from '~/components/markdown';
+import { PracticeCard } from '~/components/practice/links';
 import { Alert, Button, Card, EmptyState } from '~/components/ui';
 import { formInputs } from '~/domain/form-answer';
 import { mustReadFirst, readComparison } from '~/domain/instructions';
@@ -64,6 +65,7 @@ import {
   listVersions,
   standingOf,
 } from '~/models/instructions.server';
+import { practiceRound } from '~/models/practice.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import { projectProgress } from '~/models/progress.server';
 import { qualificationStatus } from '~/models/qualification.server';
@@ -89,8 +91,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const queue = search.get('queue');
   const versions = await listVersions(project.id);
   const pair = readComparison(search, versions.at(0)?.number ?? null);
+  const practice = canAnnotate ? await practiceRound(project, current.user.id) : [];
   return {
     canAnnotate,
+    practice: {
+      of: practice.length,
+      done: practice.filter((step) => step.state !== 'open').length,
+    },
     activeAssignmentId: active?.id ?? null,
     queueMessage: queueMessage(queue, { dailyTaskLimit: project.dailyTaskLimit, now: new Date() }),
     needsQualification: qualification ? !qualification.qualified : false,
@@ -214,6 +221,9 @@ export default function ProjectOverview({ loaderData }: Route.ComponentProps) {
             <Button>{activeAssignmentId ? 'Continue' : 'Start labeling'}</Button>
           </Form>
         </Card>
+      )}
+      {loaderData.practice.of > 0 && (
+        <PracticeCard projectId={project.id} {...loaderData.practice} />
       )}
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">

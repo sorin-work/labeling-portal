@@ -5,6 +5,7 @@ import { KeyboardHelp } from '~/components/keyboard-help';
 import { LabelingInterface } from '~/components/labeling';
 import { KeyScopeProvider, useKeyScope, useKeysUnclaimed } from '~/components/labeling/use-hotkeys';
 import { MarkdownBody } from '~/components/markdown';
+import { PracticeHint } from '~/components/practice/links';
 import { Alert, Button, Card, cx, EmptyState, PageHeader } from '~/components/ui';
 import { emptyAnswer, type Answer, type ImageSize } from '~/domain/answers';
 import { packTestAnswers, restoreTestAnswers, testAnswersKey } from '~/domain/drafts';
@@ -14,6 +15,7 @@ import { requireUser } from '~/lib/auth.server';
 import { forbidden } from '~/lib/http';
 import { can } from '~/lib/permissions';
 import { pageData } from '~/models/files.server';
+import { countPractice } from '~/models/practice.server';
 import { projectSchema, requireProject } from '~/models/projects.server';
 import {
   qualificationStatus,
@@ -41,6 +43,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     schema: projectSchema(project),
     status,
     justFailed: result === 'failed',
+    practice: status.qualified ? 0 : await countPractice(project),
     instructionsHtml: renderMarkdown(project.instructions),
     // never send gold answers to the browser
     tasks: (await pageData(current.user.id, project, tasks)).map((shown, i) => ({
@@ -180,6 +183,7 @@ export default function Qualification({ loaderData, actionData }: Route.Componen
           </Alert>
         )}
         {actionData?.error && <Alert>{actionData.error}</Alert>}
+        <PracticeHint projectId={project.id} tasks={loaderData.practice} />
         {status.qualified ? (
           <Alert tone="success">
             You are qualified for this project.{' '}

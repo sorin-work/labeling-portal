@@ -147,6 +147,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     actions: {
       move: manages ? await moveTargets(project.id) : null,
       gold: manages ? await openBatches(project.id) : null,
+      practice: manages && project.status !== 'ARCHIVED',
       export: exportFormatsFor(projectSchema(project).kind).map(({ name, label, hint }) => ({
         name,
         label,

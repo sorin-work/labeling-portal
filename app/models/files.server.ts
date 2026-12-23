@@ -1,5 +1,5 @@
 import { clientProjectsWhere, FINISHED_TASKS } from './client-access.server';
-import type { Prisma, Project } from '@prisma/client';
+import type { PracticeTask, Prisma, Project } from '@prisma/client';
 
 import {
   fileFinder,
@@ -17,6 +17,7 @@ import {
 } from '~/domain/files';
 import { MAX_REPORTED_ERRORS, type ImportError, type ImportRow } from '~/domain/import';
 import { HEADER_BYTES, pictureSize } from '~/domain/moving/picture-size';
+import { notReady } from '~/domain/practice';
 import { sha256Hex } from '~/domain/s3-signature';
 import { pictureFields } from '~/domain/task-picture';
 import type { TaskSchema } from '~/domain/task-schema';
@@ -36,9 +37,9 @@ import { qualificationStatus } from './qualification.server';
  * Pictures the installation keeps itself (`StoredFile`), from the upload over
  * the import and the page that shows them to the end of their last task.
  *
- * A task holds the name of a file and nothing else. So a gold copy of a task, or
- * a task moved to another batch, needs nothing done here, and whether a file is
- * still in use is asked of the tasks and never counted.
+ * A task holds the name of a file and nothing else. So a gold or practice copy
+ * of a task, or a task moved to another batch, needs nothing done here, and
+ * whether a file is still in use is asked of the tasks and never counted.
  *
  * Locks: an import holds its project `FOR SHARE`, then the project's advisory
  * lock for names, then the files it uses again `FOR SHARE`. The job that looks
@@ -144,6 +145,20 @@ async function maySeeTask(
 }
 
 /**
+ * A practice task is for whoever can open the project, a client never; one
+ * that is not in the round is for its managers.
+ */
+async function maySeePractice(
+  current: CurrentUser,
+  project: Project,
+  task: PracticeTask,
+): Promise<boolean> {
+  const { role } = current.membership;
+  if (role === 'CLIENT' || !(await mayOpenProject(current, project.id))) return false;
+  return can(role, 'manageProjects') || notReady(projectSchema(project), task) === null;
+}
+
+/**
  * The file behind the sealed part of an address, or null: made for somebody
  * else, of another organisation, not in that task any more, or the task is not
  * theirs to see any more. Which of these it was is not said.
@@ -160,14 +175,21 @@ async function fileForUser(current: CurrentUser, sealed: string, now: Date) {
     include: { project: true },
   });
   if (!file) return null;
+  const { project } = file;
+  const named = { id: grant.taskId, projectId: project.id };
   const task = await prisma.task.findFirst({
-    where: { id: grant.taskId, projectId: file.projectId },
+    where: named,
     select: { id: true, data: true, isQualification: true },
   });
-  if (!task || !fileNamesOf(projectSchema(file.project), task.data).includes(file.name!)) {
-    return null;
+  if (!task) {
+    const practice = await prisma.practiceTask.findFirst({ where: named });
+    if (!practice || !fileNamesOf(projectSchema(project), practice.data).includes(file.name!)) {
+      return null;
+    }
+    return (await maySeePractice(current, project, practice)) ? { file, grant } : null;
   }
-  return (await maySeeTask(current, file.project, task, now)) ? { file, grant } : null;
+  if (!fileNamesOf(projectSchema(project), task.data).includes(file.name!)) return null;
+  return (await maySeeTask(current, project, task, now)) ? { file, grant } : null;
 }
 
 /** The content for an address whose date and signature were found right. */
@@ -611,12 +633,15 @@ async function dropUnused(projectId: string, now: Date): Promise<void> {
     await tx.$executeRaw`
       WITH used AS (
         SELECT DISTINCT s.id
-        FROM "Task" t
+        FROM (
+          SELECT data FROM "Task" WHERE "projectId" = ${projectId}
+          UNION ALL
+          SELECT data FROM "PracticeTask" WHERE "projectId" = ${projectId}
+        ) AS t
         CROSS JOIN LATERAL jsonb_each_text(
           CASE WHEN jsonb_typeof(t.data) = 'object' THEN t.data ELSE '{}'::jsonb END
         ) AS cell
         JOIN "StoredFile" s ON s."projectId" = ${projectId} AND s.name = cell.value
-        WHERE t."projectId" = ${projectId}
       )
       UPDATE "StoredFile" SET name = NULL, "droppedAt" = ${utc(now)}
       WHERE "projectId" = ${projectId} AND name IS NOT NULL AND id NOT IN (SELECT id FROM used)`;

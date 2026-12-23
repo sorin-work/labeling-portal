@@ -32,17 +32,20 @@ export type BulkTargets = {
     audience?: string | null;
   }> | null;
   gold: Array<{ id: string; name: string; audience?: string | null }> | null;
+  /** whether finished tasks can be copied for practice */
+  practice?: boolean;
   export: Array<{ name: string; label: string; hint: string }> | null;
 };
 
 /** The `target` of a move that makes its batch; `newBatch` is then its name. */
 export const NEW_BATCH = 'new';
 
-type Action = 'move' | 'gold' | 'export';
+type Action = 'move' | 'gold' | 'practice' | 'export';
 
 const TITLES: Record<Action, string> = {
   move: 'Move to another batch',
   gold: 'Use as gold',
+  practice: 'Use for practice',
   export: 'Export',
 };
 
@@ -105,7 +108,8 @@ function BulkDialog({
 
   const options = action === 'move' ? targets.move : targets.gold;
   // a move can always make its batch
-  const choices = action === 'move' || (options !== null && options.length > 0);
+  const choices =
+    action === 'move' || action === 'practice' || (options !== null && options.length > 0);
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4">
       <div
@@ -143,6 +147,8 @@ function BulkDialog({
                   'None of these tasks would move.'
                 ) : action === 'gold' ? (
                   'None of these tasks can be used as gold.'
+                ) : action === 'practice' ? (
+                  'None of these tasks can become practice.'
                 ) : (
                   'None of these tasks can be exported.'
                 )
@@ -159,6 +165,12 @@ function BulkDialog({
                   This makes <strong>{plan.tasks.toLocaleString('en-US')} gold</strong>{' '}
                   {plan.tasks === 1 ? 'copy' : 'copies'} among the open tasks of “{plan.target}”,
                   with the consensus as the expected answer. The tasks themselves stay as they are.
+                </>
+              ) : action === 'practice' ? (
+                <>
+                  This makes <strong>{tasksWord(plan.tasks)} for practice</strong>, copies with the
+                  result as the right answer. The tasks themselves stay as they are, but none of
+                  them can be gold after that.
                 </>
               ) : (
                 <>
@@ -219,7 +231,9 @@ function BulkDialog({
                     <Button name="intent" value={action} disabled={busy}>
                       {action === 'move'
                         ? `Move ${tasksWord(plan.tasks)}`
-                        : `Make ${plan.tasks} gold task${plan.tasks === 1 ? '' : 's'}`}
+                        : action === 'practice'
+                          ? `Make ${plan.tasks} practice task${plan.tasks === 1 ? '' : 's'}`
+                          : `Make ${plan.tasks} gold task${plan.tasks === 1 ? '' : 's'}`}
                     </Button>
                   </fetcher.Form>
                 ))}
@@ -290,6 +304,11 @@ function BulkDialog({
                   </p>
                 )}
               </>
+            ) : action === 'practice' ? (
+              <p className="text-slate-600">
+                Finished tasks make good examples. People get a copy with the right answer and your
+                explanation, outside the queue.
+              </p>
             ) : choices ? (
               <>
                 <label className="block font-medium text-slate-700">
@@ -371,7 +390,9 @@ export function BulkActions({
   const everything = selection.kind === 'filter';
   const picked = selection.kind === 'picked' ? selection.ids.length : 0;
   const some = everything || picked > 0;
-  const actions = (['move', 'gold', 'export'] as const).filter((a) => targets[a] !== null);
+  const actions = (['move', 'gold', 'practice', 'export'] as const).filter((a) =>
+    a === 'practice' ? targets.practice : targets[a] !== null,
+  );
 
   return (
     <>
