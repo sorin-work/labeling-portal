@@ -287,7 +287,6 @@ async function read(
   });
   if (!outcome.ok) return fail(outcome.error);
   const { prepared } = outcome;
-  const leftOut = prepared.problems.filter((one) => one.loss === 'left_out').length;
   const labels = countLabels(schema, found.rows);
   const examples = prepared.rows
     .filter((row) => answerOf(row) !== undefined)
@@ -308,7 +307,7 @@ async function read(
     rows: found.rows.length,
     answered: prepared.answered,
     open: prepared.open,
-    leftOut,
+    leftOut: prepared.leftOut,
     merged: prepared.merged,
     blank: found.rows.filter((row) => row.blank).length,
     notes: found.notes,

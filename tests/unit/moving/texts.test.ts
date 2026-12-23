@@ -235,6 +235,15 @@ describe('what the answers become', () => {
     expect(left.problems).toEqual([
       { line: 3, loss: 'left_out', message: 'It has no answer in the file' },
     ]);
+    // one whose answer could not be read is left out as well, and says so
+    const broken = await found(fixture('label-studio-entities.json'), 'x.json');
+    const without = prepared(broken, { open: 'leave' });
+    expect(without).toMatchObject({ answered: 2, open: 0, leftOut: 2 });
+    expect(without.problems.map((one) => [one.line, one.loss])).toEqual([
+      [1, 'part'],
+      [3, 'left_out'],
+      [4, 'left_out'],
+    ]);
   });
 
   it('refuses a project of another kind and names labels it does not have', async () => {

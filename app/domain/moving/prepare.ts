@@ -32,6 +32,8 @@ export type Prepared = {
   /** rows with an answer, and those without one that still become tasks */
   answered: number;
   open: number;
+  /** tasks of the file that are none here */
+  leftOut: number;
   /** tasks with several answers that became one */
   merged: number;
   problems: MoveProblem[];
@@ -202,11 +204,28 @@ export function prepareRows(
     // a task without its answer is one to label here, unless that is not wanted
     if (options.open === 'keep') rows.push(kept);
     else if (!reported.has(line)) lose('left_out', 'It has no answer in the file');
+    else {
+      // it was listed as a task without its answer, and now it is no task at all
+      problems.forEach((one, i) => {
+        if (one.line === line && one.loss === 'no_answer') {
+          problems[i] = { ...one, loss: 'left_out' };
+        }
+      });
+    }
   }
   problems.sort((a, b) => a.line - b.line);
+  const gone = problems.filter((one) => one.loss === 'left_out');
   return {
     ok: true,
-    prepared: { rows, answered, open: rows.length - answered, merged, problems },
+    prepared: {
+      rows,
+      answered,
+      open: rows.length - answered,
+      // a line can have two reasons, and is one task all the same
+      leftOut: new Set(gone.map((one) => one.line)).size,
+      merged,
+      problems,
+    },
   };
 }
 
