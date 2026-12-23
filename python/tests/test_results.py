@@ -106,9 +106,9 @@ def test_pandas_is_only_asked_for_when_it_is_used() -> None:
         "import sys\n"
         "sys.modules['pandas'] = None\n"
         "import labeling_portal as lp\n"
-        "from labeling_portal._results import _frame\n"
         "list(lp.split_rows([{'text': 'a'}]))\n"
-        "try:\n    _frame([])\n"
+        "results = lp.Client('http://localhost:1', 'lp_x').project('p').results()\n"
+        "try:\n    results.frame()\n"
         "except lp.LabelingError as error:\n    print(error)\n"
     )
     said = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)

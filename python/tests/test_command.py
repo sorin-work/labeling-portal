@@ -71,6 +71,7 @@ def test_import_then_status(
     again = labeling("import", project.id, "tasks.jsonl")
     assert again.returncode == 1
     assert "409" in again.stderr
+    assert "--duplicates skip" in again.stderr
     skipped = labeling("import", project.id, "tasks.jsonl", "--duplicates", "skip", "--json")
     assert json.loads(skipped.stdout) == {
         "batch": None,

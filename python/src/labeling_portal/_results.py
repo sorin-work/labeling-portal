@@ -78,19 +78,27 @@ class Results:
         The columns are the fields of the export. The fields a task was imported
         with are columns too: `text` is `data.text`.
         """
+        _pandas()
         return _frame(list(self))
 
     def frames(self, size: int = 1000) -> Iterator[pandas.DataFrame]:
         """The same in data frames of `size` tasks, for more than fits in memory."""
+        _pandas()
         for number, page in enumerate(self.pages(size)):
             yield _frame(page, first=number * size)
 
 
-def _frame(rows: list[Row], first: int = 0) -> pandas.DataFrame:
+def _pandas() -> None:
+    """Says that it is missing before anything is downloaded for it."""
     try:
-        import pandas
+        import pandas  # noqa: F401
     except ImportError:
         raise LabelingError("Data frames need pandas: pip install pandas") from None
+
+
+def _frame(rows: list[Row], first: int = 0) -> pandas.DataFrame:
+    import pandas
+
     flat: list[dict[str, Any]] = []
     for row in rows:
         data = row.get("data") or {}

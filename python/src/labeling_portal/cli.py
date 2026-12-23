@@ -241,6 +241,10 @@ def import_file(args: argparse.Namespace) -> int:
     except (ApiError, ConnectionFailed) as error:
         if error.key is not None:
             say(f"labeling: Run it again with --key {key} and nothing is imported twice.")
+        if args.duplicates == "stop" and isinstance(error, ApiError) and "duplicates" in error.body:
+            say(
+                "labeling: --duplicates skip leaves those rows out, --duplicates import takes them."
+            )
         raise
     except KeyboardInterrupt:
         say(f"\nlabeling: It may have been imported. Run it again with --key {key} to find out.")
