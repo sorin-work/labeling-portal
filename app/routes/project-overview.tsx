@@ -11,13 +11,18 @@ import { describeReviewPolicy } from '~/domain/review-sampling';
 import { describeStages, readStages } from '~/domain/review-stages';
 import type { TaskSchema } from '~/domain/task-schema';
 
+/** As many as a list can have. */
+const MOST_SHOWN = 30;
+
 /** A tree by its top level: hundreds of labels would push everything else off the page. */
 function topLabels(tree: LabelNode[]): string[] {
   const { roots, byId } = labelTree(tree);
-  return roots.map((id) => {
+  const shown = roots.slice(0, MOST_SHOWN).map((id) => {
     const { name, under } = byId.get(id)!;
     return under === 0 ? name : `${name} (${under} under it)`;
   });
+  const more = roots.length - shown.length;
+  return more > 0 ? [...shown, `and ${more} more`] : shown;
 }
 
 function schemaChoices(schema: TaskSchema): { title: string; items: string[] } {
