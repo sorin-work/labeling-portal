@@ -17,15 +17,17 @@ const loaderData: Awaited<ReturnType<typeof moveLoader>> = {
   projects: [{ id: 'p1', name: 'Reviews', kind: 'Text classification' }],
   target: '',
   takesFiles: false,
-  once: 'once-1',
+  once: '0-0-0-0-1',
 };
 
 const preview: MovePreview = {
   tool: 'label_studio',
   kind: 'Named entities',
+  rows: 43,
   answered: 40,
   open: 2,
   leftOut: 1,
+  asks: [],
   merged: 3,
   blank: 0,
   labels: [
@@ -45,7 +47,7 @@ const preview: MovePreview = {
   missingPictures: 0,
   canKeepPictures: false,
   seen: 'hash-1',
-} as MovePreview;
+};
 
 /** Opens the page; the n-th sent form gets the n-th answer. Returns the pressed buttons. */
 function show(answers: Array<ReturnType<typeof data>>, over: Partial<typeof loaderData> = {}) {
