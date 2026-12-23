@@ -21,6 +21,7 @@ import { mainField, requiredFields, type TaskSchema } from '~/domain/task-schema
 import { restOf, taskStage } from '~/domain/task-stage';
 import { prisma, utc } from '~/lib/db.server';
 
+import { runWhere } from './model-run-query.server';
 import { projectSchema } from './projects.server';
 import { atStage } from './task-stage.server';
 
@@ -228,6 +229,7 @@ export function taskWhere(
   if (filter.agreementMin !== null) all.push(Prisma.sql`${shown} >= ${filter.agreementMin}::int`);
   if (filter.agreementMax !== null) all.push(Prisma.sql`${shown} <= ${filter.agreementMax}::int`);
   for (const field of filter.fields) all.push(fieldCondition(field));
+  if (filter.run) all.push(runWhere(filter.run));
 
   const dated = filter.from !== null || filter.to !== null;
   if (dated && filter.dateField === 'imported') {

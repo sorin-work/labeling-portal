@@ -53,6 +53,11 @@ that name clients.
 | `.../export/versions/new`           | Make a version of the dataset            | admin, project manager                       |
 | `.../export/versions/:number`       | A version: download, rename, delete      | the same (delete: admins, whoever made it)   |
 | `.../export/compare?from=&to=`      | What changed between two versions        | admin, project manager                       |
+| `.../quality/runs`                  | Model runs, and which to compare         | admin, project manager                       |
+| `.../quality/runs/new`              | Upload the answers of a model            | admin, project manager                       |
+| `.../quality/runs/:modelRunId`      | A run: numbers, rename, delete           | admin, project manager                       |
+| `.../quality/runs/:id/tasks?of=`    | The tasks behind a number                | admin, project manager                       |
+| `.../quality/runs/compare?run=`     | Two to four runs side by side            | admin, project manager                       |
 | `/projects/:id/activity`            | What managers changed                    | admin, project manager                       |
 | `/projects/:id/settings`            | Edit, launch, pause, archive, duplicate  | admin, project manager                       |
 | `/projects/:id/llm-check`           | Language model check: rules, use, try it | admin, project manager                       |
@@ -159,6 +164,15 @@ meanwhile with other shares. `/projects/:id/export/versions/:number` takes
 `intent=rename`, `delete` and `retry` (409 unless it failed). A deleted version
 answers 410 with who deleted it, on every address. The comparison takes
 `show=changed`, `added`, `gone` or `details`, and `page`.
+
+`/projects/:id/quality/runs/new` takes `name`, `note`, `target` (`project`,
+`batch:<id>` or `version:<id>`), `requestKey` and the `file`; `?batch=` and
+`?version=` in the address choose the target. It answers 400 for a file that
+cannot be read, 409 for a name that is taken and 413 above 20 MB. A run takes
+`intent=rename`, `delete` and `retry` (409 unless it failed). `of` is a slice as
+in `domain/model-run-slices.ts`, `["wrong"]` when left out. In the task table
+`intent=plan-move` and `move` take `target=new` with `newBatch`, the name of a
+batch to make.
 
 The review stages are saved with `intent=stages`: `stages` (how many),
 `base` (the list the form started from, as the loader gave it), and per stage

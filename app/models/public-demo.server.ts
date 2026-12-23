@@ -197,6 +197,8 @@ export async function removeDemo(
               WHERE p."orgId" = ${orgId}
             UNION ALL SELECT v.id FROM "DatasetVersion" v JOIN "Project" p ON p.id = v."projectId"
               WHERE p."orgId" = ${orgId}
+            UNION ALL SELECT m.id FROM "ModelRun" m JOIN "Project" p ON p.id = m."projectId"
+              WHERE p."orgId" = ${orgId}
             UNION ALL SELECT a.id FROM "Automation" a JOIN "Project" p ON p.id = a."projectId"
               WHERE p."orgId" = ${orgId}
             UNION ALL SELECT r.id FROM "AutomationRun" r JOIN "Automation" a ON a.id = r."automationId"

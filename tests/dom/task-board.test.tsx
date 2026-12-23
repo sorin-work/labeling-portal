@@ -52,6 +52,7 @@ function page(query: string, more: Partial<Data> = {}): Data {
     view: readTaskView(new URLSearchParams(query)),
     views: [],
     viewId: null,
+    run: null,
     displays: ['table', 'board', 'gallery'],
     board: null,
     gallery: null,

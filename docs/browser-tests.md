@@ -61,10 +61,11 @@ some other database.
   next to the other one (`labeling_empty_e2e`), and `TRUST_PROXY` on.
 - **`boxes.spec.ts`**, **`builder.spec.ts`**, **`stages.spec.ts`**,
   **`comments.spec.ts`**, **`sign-in.spec.ts`**, **`mail.spec.ts`**,
-  **`versions.spec.ts`**, **`error-page.spec.ts`**, **`search.spec.ts`** and
+  **`versions.spec.ts`**, **`model-runs.spec.ts`**, **`error-page.spec.ts`**, **`search.spec.ts`** and
   **`set-up-first.spec.ts`**: boxes with the pointer and with keys, forms by
   dragging and with keys, two review stages, a question about a task, signing
-  in, an invitation and a forgotten password by mail, comparing two versions,
+  in, an invitation and a forgotten password by mail, comparing two versions, the
+  answers of a model next to the labels,
   the number on an error page, getting around with Ctrl+K and on a phone, and
   pages that need something set up.
 

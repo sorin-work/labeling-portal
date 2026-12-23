@@ -60,6 +60,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
       delete: mayDeleteVersion(current, version),
     },
     version: {
+      id: version.id,
       number: version.number,
       name: version.name,
       note: version.note,
@@ -262,6 +263,17 @@ export default function DatasetVersionPage({ loaderData, actionData }: Route.Com
             <Card>
               <h3 className="mb-3 font-semibold">Download</h3>
               <DownloadForm action={`${here}/download`} formats={formats} parts={parts} />
+              {loaderData.can.change && (
+                <p className="mt-4 text-sm text-slate-600">
+                  Trained a model?{' '}
+                  <Link
+                    to={`/projects/${projectId}/quality/runs/new?version=${version.id}`}
+                    className="text-indigo-700 hover:underline"
+                  >
+                    Compare its answers with this version
+                  </Link>
+                </p>
+              )}
             </Card>
           )}
           {version.state === 'READY' && (

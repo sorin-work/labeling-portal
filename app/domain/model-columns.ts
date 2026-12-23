@@ -125,9 +125,11 @@ export function withoutModels(
 /**
  * A view of the task table for someone who may not see the columns: neither
  * as a column nor as a condition, since the tasks a condition finds tell what
- * the row says.
+ * the row says. What a model run found (`filter.run`) is not for them either:
+ * it says what a model answered to work they still judge.
  */
-export function viewWithoutModels(project: { modelColumns: unknown }, view: TaskView): TaskView {
+export function viewWithoutModels(project: { modelColumns: unknown }, asked: TaskView): TaskView {
+  const view = { ...asked, filter: { ...asked.filter, run: null } };
   const hidden = savedColumns(project);
   if (!hidden) return view;
   const columns = view.columns.filter(

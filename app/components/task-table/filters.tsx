@@ -23,6 +23,7 @@ import {
   type TaskView,
 } from '~/domain/task-filters';
 import { STAGE_KEYS, TASK_STAGES } from '~/domain/task-stage';
+import { writeRunFilter } from '~/domain/model-run-slices';
 import { REVIEW_BADGES, TASK_STATUS_BADGES } from '~/lib/format';
 
 import { DisplaySwitch } from './display-switch';
@@ -142,6 +143,7 @@ export function TaskFilters({
   batches,
   annotators,
   labels,
+  run,
   fields,
   displays,
   href,
@@ -152,6 +154,8 @@ export function TaskFilters({
   batches: Array<{ id: string; name: string }>;
   annotators: Array<{ id: string; name: string }>;
   labels: string[];
+  /** the slice of a model run in the filter, in words */
+  run: string | null;
   fields: string[];
   /** the ways this project's tasks can be shown */
   displays: TaskDisplay[];
@@ -168,6 +172,7 @@ export function TaskFilters({
     annotator: nameIn(annotators),
     status: (status) => TASK_STATUS_BADGES[status].label,
     review: (status) => REVIEW_BADGES[status].label,
+    run,
   });
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -199,6 +204,8 @@ export function TaskFilters({
       <Form method="get" onSubmit={onSubmit} role="search" aria-label="Tasks">
         {viewId && <input type="hidden" name="view" value={viewId} />}
         <input type="hidden" name="show" value={show} />
+        {/* comes from the page of a run and has no field here; its label below takes it off */}
+        {filter.run && <input type="hidden" name="run" value={writeRunFilter(filter.run)} />}
         {/* the table is sorted by its headers; the gallery has none, so its form asks */}
         {show !== 'gallery' && (
           <>

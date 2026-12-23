@@ -133,6 +133,8 @@ export const PROJECT_PARTS = {
   // the labels of this project
   datasetVersions: 'own',
   datasetAnswers: 'own',
+  // a model's answers to the tasks of this project
+  modelRuns: 'own',
   // they belong to its tasks
   storedFiles: 'own',
   fileUploads: 'own',

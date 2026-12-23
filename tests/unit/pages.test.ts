@@ -31,6 +31,7 @@ const NOT_IN_PROJECT: Record<string, string> = {
   '/qualification': 'where the next task leads who has not passed the test',
   '/automations/new': 'a button on the automations',
   '/export/compare': 'needs two versions in its address',
+  '/quality/runs/compare': 'needs the runs in its address',
 };
 
 describe('the pages somebody can go to', () => {

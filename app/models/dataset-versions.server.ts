@@ -41,6 +41,7 @@ import {
   exportTasks,
   type ExportOptions,
 } from './export.server';
+import { runFilterWords } from './model-runs.server';
 
 /**
  * Versions of a dataset. A version is made by a job in one read of the
@@ -105,8 +106,8 @@ function contentKey(value: unknown): string {
 // Making one ------------------------------------------------------------------
 
 /** The filter in words, with the names as they are now. Finished tasks are a given. */
-async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): Promise<string> {
-  const [batches, people] = await Promise.all([
+async function filterInWords(project: Project, filter: TaskFilter): Promise<string> {
+  const [batches, people, run] = await Promise.all([
     prisma.batch.findMany({
       where: { projectId: project.id, id: { in: filter.batches } },
       select: { id: true, name: true },
@@ -118,6 +119,7 @@ async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): 
       },
       select: { id: true, name: true },
     }),
+    filter.run ? runFilterWords(project, filter.run) : null,
   ]);
   const nameIn = (list: Array<{ id: string; name: string }>) => (id: string) =>
     list.find((entry) => entry.id === id)?.name ?? 'one that is not in this project';
@@ -128,6 +130,7 @@ async function filterInWords(project: Pick<Project, 'id'>, filter: TaskFilter): 
       annotator: nameIn(people),
       status: (status) => TASK_STATUS_BADGES[status].label,
       review: (status) => REVIEW_BADGES[status].label,
+      run,
     },
   )
     .map((part) => part.label)

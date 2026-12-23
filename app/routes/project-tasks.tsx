@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { data, Link } from 'react-router';
 
 import { TaskBoard, type BoardData } from '~/components/task-table/board';
-import { BulkActions, type BulkReply } from '~/components/task-table/bulk-actions';
+import { BulkActions, NEW_BATCH, type BulkReply } from '~/components/task-table/bulk-actions';
 import { TaskFilters } from '~/components/task-table/filters';
 import { TaskGallery } from '~/components/task-table/gallery';
 import { TaskTable } from '~/components/task-table/table';
@@ -32,6 +32,7 @@ import { badRequest, forbidden, notFound } from '~/lib/http';
 import { projectTitle } from '~/lib/meta';
 import { can } from '~/lib/permissions';
 import { openBatches } from '~/models/gold.server';
+import { openRunFilter } from '~/models/model-runs.server';
 import { projectSchema, requireProject, requireTaskViewer } from '~/models/projects.server';
 import {
   moveTargets,
@@ -42,6 +43,7 @@ import {
   makeGoldCopies,
   type GoldPlan,
   type MovePlan,
+  type MoveTarget,
 } from '~/models/task-bulk.server';
 import {
   countTasks,
@@ -99,6 +101,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
   const { show, filter, sort, columns } = view;
   const before = readCursor(sort, query.get('before'));
   const after = before ? null : readCursor(sort, query.get('after'));
+  // the numbers behind a model run follow the results; the list has to be as new
+  const run = filter.run ? await openRunFilter(project, filter.run) : null;
   const now = new Date();
   const where = taskWhere(project, filter, now);
 
@@ -157,6 +161,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     ),
     batches,
     annotators,
+    run,
     labels: resultLabels(schema),
     manages,
     actions: {
@@ -254,6 +259,8 @@ export async function action({ request, params }: Route.ActionArgs) {
   const selection = readSelection(form);
   if (!selection) return reply({ error: 'Tick the tasks first.' }, 400);
   const target = form.get('target') ?? '';
+  const moveTo: MoveTarget =
+    target === NEW_BATCH ? { name: (form.get('newBatch') ?? '').trim().slice(0, 200) } : target;
   const digest = form.get('digest') ?? '';
 
   switch (intent) {
@@ -262,7 +269,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       return reply({ plan: { tasks, target: '', from: [], leftOut, notes: [], digest: '' } });
     }
     case 'plan-move': {
-      const planned = await planMove(project, selection, target);
+      const planned = await planMove(project, selection, moveTo);
       if (!planned.ok) return reply({ error: planned.message }, 409);
       return reply({ plan: movePlan(planned.plan) });
     }
@@ -272,7 +279,7 @@ export async function action({ request, params }: Route.ActionArgs) {
       return reply({ plan: goldPlan(planned.plan) });
     }
     case 'move': {
-      const moved = await moveTasks(project, selection, target, digest, current.user.id);
+      const moved = await moveTasks(project, selection, moveTo, digest, current.user.id);
       if (!moved.ok && moved.error === 'changed') {
         return reply({ plan: movePlan(moved.plan), changed: true }, 409);
       }
@@ -376,6 +383,7 @@ export default function ProjectTasks({ loaderData, actionData }: Route.Component
         batches={loaderData.batches}
         annotators={loaderData.annotators}
         labels={loaderData.labels}
+        run={loaderData.run}
         fields={loaderData.fields}
         displays={loaderData.displays}
         href={href}

@@ -35,6 +35,7 @@ const NOT_BY_LINK = new Set([
   'routes/dataset-compare.tsx',
   // only while there is no organisation
   'routes/setup.tsx',
+  'routes/model-run-compare.tsx',
   // from the sign-in page and from a mail
   'routes/forgot-password.tsx',
   'routes/set-password.tsx',

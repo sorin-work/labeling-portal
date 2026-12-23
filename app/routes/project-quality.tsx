@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { BarChart } from '~/components/bar-chart';
 import { CategoryCounts } from '~/components/category-counts';
 import { CheckCounts } from '~/components/check-counts';
+import { ModelRunsLink } from '~/components/model-runs/common';
 import { QualityByVersion } from '~/components/instructions/quality-by-version';
 import { Card, EmptyState, StatCard as Stat } from '~/components/ui';
 import { formatDuration } from '~/components/use-active-time';
@@ -57,6 +58,7 @@ export async function loader({ request, params }: Route.LoaderArgs) {
     resultsLink:
       comparedSides(projectSchema(project)) !== null &&
       can(current.membership.role, 'exportLabels'),
+    runsLink: can(current.membership.role, 'exportLabels'),
     ...(byVersion.length > 0 ? { byVersion } : {}),
   };
 }
@@ -112,9 +114,12 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
   });
   if (annotators.length === 0) {
     return (
-      <EmptyState title="No submissions yet">
-        Quality numbers appear once people start labeling.
-      </EmptyState>
+      <div className="space-y-6">
+        {loaderData.runsLink && <ModelRunsLink projectId={projectId} />}
+        <EmptyState title="No submissions yet">
+          Quality numbers appear once people start labeling.
+        </EmptyState>
+      </div>
     );
   }
 
@@ -132,6 +137,7 @@ export default function ProjectQuality({ loaderData }: Route.ComponentProps) {
           says which model won the comparisons.
         </p>
       )}
+      {loaderData.runsLink && <ModelRunsLink projectId={projectId} />}
       <div className="grid gap-4 sm:grid-cols-3">
         {agreement.categorical ? (
           <Stat

@@ -218,6 +218,19 @@ export async function clientWorld() {
       totalCents: 7313,
     },
   });
+  // what a model said about the task the client may see
+  const modelRun = await prisma.modelRun.create({
+    data: {
+      projectId: project.id,
+      name: 'Model run nobody may see',
+      scope: 'PROJECT',
+      state: 'READY',
+      fileName: 'answers.jsonl',
+      requestKey: 'model-run-1',
+      createdById: pm.id,
+      createdByName: pm.name,
+    },
+  });
   // from a time before they were a client
   await prisma.notification.create({
     data: {
@@ -273,6 +286,7 @@ export async function clientWorld() {
       disputeId: dispute.id,
       templateId: template.id,
       runId: payRun.id,
+      modelRunId: modelRun.id,
       userId: ann.id,
       number: '1',
       sealed: 'none',

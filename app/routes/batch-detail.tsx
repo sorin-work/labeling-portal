@@ -313,6 +313,12 @@ export async function action({ request, params }: Route.ActionArgs) {
   );
 }
 
+/** Where the tasks of a batch came from, for the line under its name. */
+function madeFrom({ format, importedFrom }: { format: string; importedFrom: string | null }) {
+  if (format === 'TASKS') return 'Made from tasks of other batches';
+  return `${importedFrom ? toolName(importedFrom) : format} import`;
+}
+
 export default function BatchDetail({ loaderData, actionData }: Route.ComponentProps) {
   const { projectId, batch, tasks, page, status, q, openBatches, standing } = loaderData;
   const filters = [
@@ -326,7 +332,7 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
     <div>
       <PageHeader
         title={batch.name}
-        subtitle={`${batch.importedFrom ? toolName(batch.importedFrom) : batch.format} import · ${formatDate(batch.createdAt)} · ${page.total} tasks`}
+        subtitle={`${madeFrom(batch)} · ${formatDate(batch.createdAt)} · ${page.total} tasks`}
         actions={
           <Form
             method="post"
@@ -423,6 +429,12 @@ export default function BatchDetail({ loaderData, actionData }: Route.ComponentP
             `; ${standing.claims} being worked on${batch.pausedAt ? ', which can be finished' : ''}`}
           .
         </p>
+        <Link
+          to={`/projects/${projectId}/quality/runs/new?batch=${batch.id}`}
+          className="text-indigo-700 hover:underline"
+        >
+          Compare a model with this batch
+        </Link>
       </div>
       {loaderData.problem && (
         <div className="mb-4">

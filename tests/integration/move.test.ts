@@ -56,6 +56,8 @@ import {
   statusOf,
   submitWork,
 } from './helpers';
+import { createRun, runNumbers } from '~/models/model-runs.server';
+import { runDueJobs } from '~/models/jobs.server';
 
 type Shown = {
   error?: string;
@@ -231,6 +233,34 @@ describe('moving work over', () => {
       seen: again.preview!.seen,
     });
     expect(payload<Shown>(inProject).duplicates).toMatchObject({ inProject: 2 });
+  });
+
+  it('compares a model with answers from elsewhere, on which nobody here agreed', async () => {
+    const w = await office();
+    const file = texts([
+      ['a b', 'x'],
+      ['c d', 'y'],
+    ]);
+    const { projectId } = await w.move(file, 'x.jsonl');
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
+    const answers = (await w.tasksOf(projectId)).map((task) =>
+      JSON.stringify({ task_id: task.id, prediction: 'x' }),
+    );
+    const made = await createRun(project, w.pm, {
+      name: 'always x',
+      note: '',
+      target: { scope: 'PROJECT' },
+      bytes: new TextEncoder().encode(answers.join('\n')),
+      fileName: 'run.jsonl',
+      requestKey: 'run-1',
+    });
+    if (!made.ok) throw new Error(made.error);
+    await runDueJobs(new Date(Date.now() + 60_000));
+    expect((await runNumbers([made.id])).get(made.id)).toMatchObject({
+      judged: 2,
+      right: 1,
+      agreed: 0,
+    });
   });
 
   it('brings answers as suggestions or as gold', async () => {

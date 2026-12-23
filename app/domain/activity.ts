@@ -96,6 +96,9 @@ export const ACTIVITY_ACTIONS = {
   'dataset.created': 'Version of the dataset made',
   'dataset.renamed': 'Version of the dataset renamed',
   'dataset.deleted': 'Version of the dataset deleted',
+  'model_run.created': 'Model run uploaded',
+  'model_run.renamed': 'Model run renamed',
+  'model_run.deleted': 'Model run deleted',
   'export.labels': 'Labels downloaded',
   'export.quality': 'Quality table downloaded',
   'export.model_results': 'Results by model downloaded',
@@ -441,7 +444,7 @@ function sentenceOf(action: string, d: Detail): string {
       const from = Array.isArray(d.from)
         ? (d.from as Array<{ name?: unknown; tasks?: unknown }>)
         : [];
-      return `moved ${plural(d.tasks, 'task')} to “${String(d.to)}” from ${
+      return `moved ${plural(d.tasks, 'task')} to ${d.newBatch ? 'the new batch ' : ''}“${String(d.to)}” from ${
         from.map((b) => `“${String(b.name)}” (${String(b.tasks)})`).join(', ') || 'other batches'
       }${typeof d.numbers === 'string' ? `: ${d.numbers}` : ''}`;
     }
@@ -579,6 +582,14 @@ function sentenceOf(action: string, d: Detail): string {
         : `renamed version ${String(d.number)} of the dataset from “${String(d.from)}” to “${String(d.name)}”`;
     case 'dataset.deleted':
       return `deleted version ${String(d.number)} of the dataset, “${String(d.name)}”, with ${plural(d.tasks, 'task')}`;
+    case 'model_run.created':
+      return `uploaded the model run “${String(d.name)}”, ${plural(d.lines, 'line')}, to compare it with ${typeof d.version === 'number' ? `version ${d.version} of the dataset` : d.batch ? `the batch “${String(d.batch)}”` : 'the finished tasks'}`;
+    case 'model_run.renamed':
+      return d.from === d.name
+        ? `changed the note of the model run “${String(d.name)}”`
+        : `renamed the model run “${String(d.from)}” to “${String(d.name)}”`;
+    case 'model_run.deleted':
+      return `deleted the model run “${String(d.name)}” with ${plural(d.answers, 'answer')}`;
     case 'export.labels':
       return `downloaded the labels${project}${typeof d.version === 'number' ? ` of version ${d.version} of the dataset` : ''}${typeof d.part === 'string' ? ` (${d.part})` : ''} as ${String(d.format)}${d.batch ? ', one batch' : ''}${typeof d.tasks === 'number' ? `, ${plural(d.tasks, 'task')} chosen in the task table` : ''}${d.annotators === 'email' ? ', with email addresses' : ''}${d.via === 'api' ? ', through the API' : ''}${d.via === 'client' ? ', as a client' : ''}`;
     case 'export.quality':

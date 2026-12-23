@@ -57,6 +57,7 @@ function page(query = '', more: Partial<Data> = {}): Data {
       },
     ],
     viewId: null,
+    run: null,
     displays: ['table', 'board'],
     board: null,
     gallery: null,

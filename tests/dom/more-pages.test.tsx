@@ -276,6 +276,7 @@ const annotator = (userId: string, name: string, flagged: boolean) => ({
 
 const quality: Data<typeof qualityLoader> = {
   resultsLink: true,
+  runsLink: true,
   wrong: {
     decisions: 4,
     named: 3,

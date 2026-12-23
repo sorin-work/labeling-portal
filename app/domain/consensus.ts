@@ -154,28 +154,45 @@ export function nerConsensus(answers: NerAnswer[]): Consensus {
 }
 
 /**
- * F1 between two box sets. Boxes match one to one on label and IoU >= 0.5,
- * taking the best-overlapping pairs first, so one box can never count for two.
+ * Puts the things of two lists together one to one, the best-overlapping pairs
+ * first, as pairs of their places in the lists. `overlap` says how much two of
+ * them share, 0 to 1; under one half they are not the same thing.
  */
-export function boxF1(a: Box[], b: Box[]): number {
-  if (a.length === 0 && b.length === 0) return 1;
+export function bestPairs<T>(
+  a: readonly T[],
+  b: readonly T[],
+  overlap: (a: T, b: T) => number,
+): Array<[number, number]> {
   const pairs: Array<{ i: number; j: number; score: number }> = [];
-  a.forEach((box, i) =>
+  a.forEach((one, i) =>
     b.forEach((other, j) => {
-      if (other.label !== box.label) return;
-      const score = iou(box, other);
+      const score = overlap(one, other);
       if (score >= BOX_MATCH_IOU) pairs.push({ i, j, score });
     }),
   );
   pairs.sort((x, y) => y.score - x.score);
   const usedA = new Set<number>();
   const usedB = new Set<number>();
+  const matched: Array<[number, number]> = [];
   for (const { i, j } of pairs) {
     if (usedA.has(i) || usedB.has(j)) continue;
     usedA.add(i);
     usedB.add(j);
+    matched.push([i, j]);
   }
-  return (2 * usedA.size) / (a.length + b.length);
+  return matched;
+}
+
+/** How much two boxes of one label overlap; boxes of two labels never match. */
+export const sameLabelOverlap = (a: Box, b: Box): number => (a.label === b.label ? iou(a, b) : 0);
+
+/**
+ * F1 between two box sets. Boxes match one to one on label and IoU >= 0.5,
+ * taking the best-overlapping pairs first, so one box can never count for two.
+ */
+export function boxF1(a: Box[], b: Box[]): number {
+  if (a.length === 0 && b.length === 0) return 1;
+  return (2 * bestPairs(a, b, sameLabelOverlap).length) / (a.length + b.length);
 }
 
 export function bboxConsensus(answers: BboxAnswer[]): Consensus {

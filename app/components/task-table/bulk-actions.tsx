@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useFetcher } from 'react-router';
 
-import { Alert, Button } from '~/components/ui';
+import { Alert, Button, Input } from '~/components/ui';
 import { useDialogFocus } from '~/components/use-dialog-focus';
 import { filterParams, selectionParams, type TaskSelection } from '~/domain/task-filters';
 
@@ -34,6 +34,9 @@ export type BulkTargets = {
   gold: Array<{ id: string; name: string; audience?: string | null }> | null;
   export: Array<{ name: string; label: string; hint: string }> | null;
 };
+
+/** The `target` of a move that makes its batch; `newBatch` is then its name. */
+export const NEW_BATCH = 'new';
 
 type Action = 'move' | 'gold' | 'export';
 
@@ -78,6 +81,9 @@ function BulkDialog({
   const titleId = useId();
   // the selection as it was when the dialog opened
   const [params] = useState(() => selectionParams(selection));
+  // the page this is on may be another one than the task table, which has the action
+  const post = `/projects/${projectId}/tasks`;
+  const [newBatch, setNewBatch] = useState('');
   const [target, setTarget] = useState(action === 'gold' ? (targets.gold?.[0]?.id ?? '') : '');
   const [format, setFormat] = useState(targets.export?.[0]?.name ?? '');
   const [annotators, setAnnotators] = useState('pseudonym');
@@ -98,6 +104,8 @@ function BulkDialog({
   }, [reply]);
 
   const options = action === 'move' ? targets.move : targets.gold;
+  // a move can always make its batch
+  const choices = action === 'move' || (options !== null && options.length > 0);
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4">
       <div
@@ -203,9 +211,10 @@ function BulkDialog({
                     <Button>Download {tasksWord(plan.tasks)}</Button>
                   </form>
                 ) : (
-                  <fetcher.Form method="post">
+                  <fetcher.Form method="post" action={post}>
                     <Hidden params={params} />
                     <input type="hidden" name="target" value={target} />
+                    <input type="hidden" name="newBatch" value={newBatch} />
                     <input type="hidden" name="digest" value={plan.digest} />
                     <Button name="intent" value={action} disabled={busy}>
                       {action === 'move'
@@ -217,7 +226,12 @@ function BulkDialog({
             </div>
           </div>
         ) : (
-          <fetcher.Form method="post" className="mt-3 space-y-3" onSubmit={() => setBack(false)}>
+          <fetcher.Form
+            method="post"
+            action={post}
+            className="mt-3 space-y-3"
+            onSubmit={() => setBack(false)}
+          >
             <Hidden params={params} />
             {action === 'export' ? (
               <>
@@ -263,38 +277,50 @@ function BulkDialog({
                   </p>
                 )}
               </>
-            ) : options && options.length > 0 ? (
-              <label className="block font-medium text-slate-700">
-                {action === 'move' ? 'Move to' : 'Put the gold tasks among the open tasks of'}
-                <select
-                  name="target"
-                  required
-                  value={target}
-                  onChange={(event) => setTarget(event.target.value)}
-                  className={selectClass}
-                >
-                  {action === 'move' && <option value="">Choose a batch</option>}
-                  {options.map((batch) => (
-                    <option key={batch.id} value={batch.id}>
-                      {batch.name}
-                      {'pausedAt' in batch && batch.pausedAt ? ' (paused)' : ''}
-                      {batch.audience ? `, for ${batch.audience}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            ) : choices ? (
+              <>
+                <label className="block font-medium text-slate-700">
+                  {action === 'move' ? 'Move to' : 'Put the gold tasks among the open tasks of'}
+                  <select
+                    name="target"
+                    required
+                    value={target}
+                    onChange={(event) => setTarget(event.target.value)}
+                    className={selectClass}
+                  >
+                    {action === 'move' && <option value="">Choose a batch</option>}
+                    {action === 'move' && <option value={NEW_BATCH}>A new batch</option>}
+                    {options?.map((batch) => (
+                      <option key={batch.id} value={batch.id}>
+                        {batch.name}
+                        {'pausedAt' in batch && batch.pausedAt ? ' (paused)' : ''}
+                        {batch.audience ? `, for ${batch.audience}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {action === 'move' && target === NEW_BATCH && (
+                  <label className="block font-medium text-slate-700">
+                    Name of the new batch
+                    <Input
+                      name="newBatch"
+                      required
+                      maxLength={200}
+                      value={newBatch}
+                      onChange={(event) => setNewBatch(event.target.value)}
+                      className="mt-1"
+                    />
+                  </label>
+                )}
+              </>
             ) : (
-              <p className="text-slate-600">
-                {action === 'move'
-                  ? 'There is no batch to move tasks to.'
-                  : 'No batch has open tasks to put gold tasks among.'}
-              </p>
+              <p className="text-slate-600">No batch has open tasks to put gold tasks among.</p>
             )}
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="ghost" onClick={onClose}>
                 Cancel
               </Button>
-              {(action === 'export' || (options && options.length > 0)) && (
+              {(action === 'export' || choices) && (
                 <Button name="intent" value={`plan-${action}`} disabled={busy}>
                   {busy ? 'Counting…' : 'Continue'}
                 </Button>

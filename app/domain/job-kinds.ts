@@ -15,6 +15,7 @@ export type JobOwner =
   | 'messageId'
   | 'automationRunId'
   | 'suggestionRunId'
+  | 'modelRunId'
   /** a daily job for every organisation together */
   | 'server'
   /** a mail to an address somebody typed; nobody is told about it */
@@ -46,6 +47,7 @@ export const JOB_KINDS = {
   'task-hashes': { label: 'Preparing the search for duplicates', owner: 'projectId' },
   'work-signs-day': { label: 'Planning the search for careless work', owner: 'server' },
   'work-signs': { label: 'The search for careless work', owner: 'projectId' },
+  'model-run': { label: 'Comparing the answers of a model', owner: 'modelRunId' },
   'files-unused': { label: 'Removing pictures nobody uses', owner: 'projectId' },
   'files-cleanup': { label: 'The daily clean-up of pictures', owner: 'server' },
   'demo-tend': { label: 'Making and removing demos', owner: 'server' },

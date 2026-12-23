@@ -191,7 +191,9 @@ audit trail, like the download on the quality page. The words are explained in
 
 The batches, as their list has them: `id`, `name`, `priority`, `pausedAt`,
 `format`, `createdAt`, and how many `tasks` there are, are `complete`, wait
-for `adjudication`, are `gold` or are `qualification` questions.
+for `adjudication`, are `gold` or are `qualification` questions. `format` is
+`JSONL`, `CSV`, `TSV` or `JSON`, or `TASKS` for a batch made from tasks of
+other batches.
 
 ### `GET /api/v1/projects/:id/batches/:batchId` (`read`)
 

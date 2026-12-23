@@ -463,6 +463,71 @@ They do not allow for how hard a model's tasks were.
 With more than 40 different names the page shows no order: such a column most
 likely holds something else.
 
+## Model runs
+
+How good a model is on tasks that people labeled. An admin or a project manager
+uploads its answers under Quality, "Model runs". Nobody else sees them.
+
+**The file** is CSV, TSV, JSON or JSON Lines with a line per task. `task_id` is
+the id an export gives. `external_id`, `_id` or `id` is the id from the import,
+or else the task id. The answer is under `prediction` or `_prediction`, in the
+form [an import takes](import-export.md#suggested-answers-_prediction). Lines
+that name no task, or no single one, a task that is not compared, a gold task,
+a task that came before, or that hold an answer the schema does not allow are
+left out and listed with the reason. They do not count as wrong, so look at how
+many there are.
+
+**What it is compared with** is the result of each finished task, as the label
+formats of an export have it. A **version of the dataset** never changes, and
+neither do numbers made with one. The finished tasks **of the project** or **of
+a batch** are the ones of the moment you look. Gold tasks and test questions are
+left out. The page says which it is, how many answers had nothing to be compared
+with and how many results the model gave no answer to.
+
+**Right** is a whole task that would score 1 as a gold task, and the mean score
+is the [gold score](#gold-scores). The range next to the share of tasks right is
+the 95% Wilson interval.
+
+| Kind           | What is compared, and when it is the same                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| One label      | The label                                                                                                   |
+| Several labels | Each label, there or not. Which one was taken for which nobody can say                                      |
+| Entities       | Type, first and last character. The same type on nearly the same spot is counted as missed, and named apart |
+| Boxes          | Label and an overlap of one half (IoU 0.5), one to one, the best pairs first                                |
+| Two responses  | The preference. Rubric scores and reasons are left out                                                      |
+| Form           | Each question the result answers. Numbers have to be equal, free text is left out                           |
+| Conversation   | Each rating, the tags, and the turn where it went wrong. Rewrites are left out                              |
+
+An entity or a box that is left over on both sides and shares half of its place
+with one of another label was taken for something else. A project that asks for
+free text only gets a sentence in place of numbers.
+
+**Per label**: precision is the share of what the model said that is in the
+results, recall the share of the results it found, F1 is 2 × found / (in the
+results + said by the model). With 90 bugs in the results, 80 called a bug and
+72 of those right: precision 72/80 = 90%, recall 72/90 = 80%, F1 144/170 = 85%.
+A dash means there was nothing to divide by. The mean F1 counts rare labels as
+much as frequent ones. For ratings the page says how many steps the model is
+away instead. Up to twelve values stand in a table of what was taken for what;
+with more, each label lists what it was taken for and the most frequent mix-ups
+follow.
+
+**Wrong, people agreed** are the tasks where at least two people gave the
+result, all of them the same, and the model said something else. Look there
+first for what the model has not learned, and at the tasks every model gets
+wrong for results that may be wrong themselves.
+
+**Each number leads to its tasks**, with the result and the model's answer. Tick
+some or take all, and move them to another or a new batch, export them or use
+them as gold. For a second look by people, move them to a new batch and draw a
+[quality audit](#quality-audits) from it. Reviewers and clients can see the name
+of a batch, so do not write into it what the model said.
+
+**Side by side**, runs are compared only on the tasks all of them answered and
+met the same result for; the page says how many that are and how many it leaves
+out. It shows what one got right and the other did not. Look at the ranges
+before you pick a winner: with a hundred tasks, a few points are chance.
+
 ## Checks before a submission
 
 A manager can set rules under Settings that look at an answer when it is
