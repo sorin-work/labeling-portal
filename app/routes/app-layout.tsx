@@ -129,6 +129,7 @@ export default function AppLayout({ loaderData }: Route.ComponentProps) {
             <svg viewBox="0 0 20 20" className="h-5 w-5 xl:hidden" fill="currentColor" aria-hidden>
               <path d="M10 2a5 5 0 0 0-5 5v3.5L3.5 13v1h13v-1L15 10.5V7a5 5 0 0 0-5-5zM8 15.5a2 2 0 0 0 4 0z" />
             </svg>
+            {/* not seen in a row of flex; without it the text reads "Notifications2" */}{' '}
             {unread > 0 && (
               <span
                 aria-hidden
