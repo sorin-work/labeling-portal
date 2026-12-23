@@ -68,6 +68,20 @@ const PEOPLE: Array<{ email: string; name: string; role: Role }> = [
   { email: 'client@example.com', name: 'Carla Menezes', role: 'CLIENT' },
 ];
 
+/** The projects as the lists show them, apart from two that are older. */
+const NEWEST_FIRST = [
+  'Travel support messages',
+  'Incident report severity',
+  'Four assistants compared',
+  'Assistant conversations',
+  'Support reply check',
+  'Street scene check',
+  'Street scene objects',
+  'Assistant response comparison',
+  'News entity tagging',
+  'Product review sentiment',
+];
+
 async function main() {
   const existing = await prisma.organization.findUnique({ where: { slug: 'harbor-data' } });
   if (existing) {
@@ -361,6 +375,15 @@ async function main() {
 
   // last: every task is there now
   await seedContentHashes(prisma, org.id);
+
+  // The lists show the newest project first. The order is fixed here, so that it
+  // is the same whatever the clock did while the data was made.
+  for (const [i, name] of NEWEST_FIRST.entries()) {
+    await prisma.project.updateMany({
+      where: { orgId: org.id, name },
+      data: { createdAt: new Date(org.createdAt.getTime() - i * 1000) },
+    });
+  }
 
   console.log(
     `seeded ${org.name}: ${PEOPLE.length} users, ${await prisma.project.count()} projects (password: ${DEMO_PASSWORD})`,

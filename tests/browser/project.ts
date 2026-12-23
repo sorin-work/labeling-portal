@@ -53,7 +53,8 @@ export async function launch(
   });
   if (qualification) await page.getByRole('checkbox', { name: /qualification test/ }).check();
   await page.getByRole('button', { name: 'Import' }).click();
-  await expect(page.getByText(`Imported ${rows.length} tasks.`)).toBeVisible();
+  const imported = `Imported ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}.`;
+  await expect(page.getByText(imported)).toBeVisible();
 
   await open(page, `${project}/members`);
   for (const { name } of people) {
