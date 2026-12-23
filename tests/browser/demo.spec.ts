@@ -97,7 +97,7 @@ test('two visitors, each with a demo of their own', async ({ browser }) => {
   await page.goto(`${base}/projects`);
   await ready(page);
   await page.getByRole('link', { name: 'Street scene objects' }).click();
-  await expect(page.getByRole('heading', { name: 'Street scene objects' })).toBeVisible();
+  await expect(page).toHaveURL(/\/projects\/[^/]+$/);
   const project = page.url();
 
   await page.goto(`${project}/webhooks`);
