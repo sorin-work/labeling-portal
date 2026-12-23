@@ -32,4 +32,10 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // what the app prints goes through one place, which keeps out what people entered
+    files: ['app/**/*.{ts,tsx}'],
+    ignores: ['app/lib/log.server.ts'],
+    rules: { 'no-console': 'error' },
+  },
 );

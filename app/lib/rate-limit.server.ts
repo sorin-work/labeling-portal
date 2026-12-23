@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { prisma, utc } from './db.server';
+import { logError } from './log.server';
 
 /** What is stored for a key: hex SHA-256, so the row's key has a fixed length. */
 export function rateLimitHash(text: string): string {
@@ -109,7 +110,7 @@ function maybePrune(now: Date) {
   if (sincePrune < PRUNE_EVERY) return;
   sincePrune = 0;
   pruneRateLimits(now).catch((error: unknown) =>
-    console.error('could not remove old rate limit rows', error),
+    logError('could not remove old rate limit rows', error),
   );
 }
 

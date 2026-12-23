@@ -112,3 +112,30 @@ export function trustProxy(): boolean {
 export function anthropicKey(): string | null {
   return process.env.ANTHROPIC_API_KEY?.trim() || null;
 }
+
+export type MetricsSetting =
+  | { on: true; token: string }
+  /** why, when a token is set that cannot be used; null without one */
+  | { on: false; reason: string | null };
+
+/**
+ * The token `/metrics` asks for (`METRICS_TOKEN`, 16 or more characters).
+ * Without one the address does not exist.
+ */
+export function metricsSetting(): MetricsSetting {
+  const token = process.env.METRICS_TOKEN?.trim() ?? '';
+  if (!token) return { on: false, reason: null };
+  if (token.length < 16 || /change-me/.test(token)) {
+    return {
+      on: false,
+      reason: 'METRICS_TOKEN needs 16 or more characters of your own, so the numbers stay off.',
+    };
+  }
+  return { on: true, token };
+}
+
+/** Where the `worker` service answers `/metrics` (`METRICS_PORT`, 9464 unless set). */
+export function workerMetricsPort(): number {
+  const port = Number(process.env.METRICS_PORT || 9464);
+  return Number.isInteger(port) && port > 0 && port < 65_536 ? port : 9464;
+}

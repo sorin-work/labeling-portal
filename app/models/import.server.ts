@@ -13,6 +13,7 @@ import { countUnnamed, savedColumns, type ModelColumns } from '~/domain/model-co
 import type { CurrentUser } from '~/lib/auth.server';
 import { prisma } from '~/lib/db.server';
 import { internalImageHosts } from '~/lib/env.server';
+import { logError } from '~/lib/log.server';
 
 import { createBatch, earlierBatch, type CreateBatchResult } from './batches.server';
 import { followTaskHashes } from './duplicates.server';
@@ -174,7 +175,7 @@ export async function importFile(
 
 /** Removes files that are not needed. What fails is found again by the daily clean-up. */
 async function undoFiles(remove: (() => Promise<void>) | undefined): Promise<void> {
-  await remove?.().catch((error: unknown) => console.error('could not remove files', error));
+  await remove?.().catch((error: unknown) => logError('could not remove files', error));
 }
 
 function settled(result: CreateBatchResult): ImportFileResult {

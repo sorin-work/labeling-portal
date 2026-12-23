@@ -8,8 +8,12 @@ import {
   ScrollRestoration,
 } from 'react-router';
 
+import { RequestIdNote, RequestIdTag, rememberFailedRequests } from '~/components/request-id';
+
 import type { Route } from './+types/root';
 import './app.css';
+
+rememberFailedRequests();
 
 export function Layout({ children }: { children: React.ReactNode }) {
   // Buttons, keys and pointer drags of a page work once React has taken it
@@ -24,6 +28,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <RequestIdTag />
         <Meta />
         <Links />
       </head>
@@ -57,6 +62,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     <main className="mx-auto max-w-3xl px-4 py-16">
       <h1 className="text-2xl font-semibold">{message}</h1>
       <p className="mt-2 text-slate-600">{details}</p>
+      <RequestIdNote error={error} />
       {stack && (
         <pre className="mt-6 overflow-x-auto rounded bg-slate-900 p-4 text-xs text-slate-100">
           <code>{stack}</code>

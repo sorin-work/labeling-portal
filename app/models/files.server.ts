@@ -25,6 +25,7 @@ import { prisma, utc } from '~/lib/db.server';
 import { fileAddress, openSealed } from '~/lib/file-address.server';
 import { fileStorage, storageKey, type FileStorage } from '~/lib/file-storage.server';
 import { enqueueJob, type JobHandler } from '~/lib/jobs.server';
+import { logError } from '~/lib/log.server';
 import { can } from '~/lib/permissions';
 
 import { mayOpenProject, projectSchema } from './projects.server';
@@ -510,7 +511,7 @@ async function keepFiles(
       files.push({ id: file.id, name, fresh: true });
     });
   } catch (error) {
-    await undo().catch((e: unknown) => console.error('could not take back stored files', e));
+    await undo().catch((e: unknown) => logError('could not take back stored files', e));
     throw error;
   }
   if (errors.length > 0) {
